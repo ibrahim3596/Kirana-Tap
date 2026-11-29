@@ -1,20 +1,20 @@
 # RetailPOS V3
 
-RetailPOS is an Android app for a single shop owner. The first release is designed around a simple daily loop:
+RetailPOS is an Android shop-management app for a shop owner, with a code-based path for trusted partners or colleagues to join the same shop. The UI is being rebuilt around the walkthrough-led daily loop:
 
-**Add products → Sell → Track stock → Collect Udhaar → Understand profit.**
+**Set up shop → Stock barcode/loose items → Make Bill → Complete Pending Items → My Sales / Best Items.**
 
 ## Current milestone: UI-first rebuild
 
 The `rebuild/v3-foundation` branch is the V3 working line. The V2 Android source implementation has been removed from this branch so the new UI can be built cleanly. Earlier V2 branches and Git history remain available as references.
 
-The current UI prototype uses seeded, in-memory data. It is not a production POS yet: no sale, collection, stock change, expense, receipt or shop setting is persisted. Camera/OCR, UPI, WhatsApp and backup actions are previews until connected and tested.
+The current UI prototype uses seeded, in-memory data. It is not a production POS yet: no sale, collection, stock change, expense, receipt or shop setting is persisted. Camera/barcode scanning, UPI, WhatsApp, PIN security, shop invitations, multi-device sync and backup actions are previews until connected and tested. The 30-day trial and monthly/annual plans are placeholder UI only; pricing and subscription billing are not live.
 
 ## Product scope
 
-**Included:** fast barcode/name billing, product catalogue, intelligent product-capture review, simple stock, customer Udhaar, returns, expenses, sales/profit reports, shop identity, offline-first operation and encrypted local backup.
+**Included:** mobile/PIN onboarding UI, tutorial, Set Up Shop/Join a Shop, barcode and loose stock entry, unknown-barcode quick sale, Pending Items completion, customer Udhaar by mobile, My Sales, Best Items, language/trial/profile UI, returns, expenses and cost-aware reporting.
 
-**Removed:** GST/tax, HSN, expiry/batches/FEFO, suppliers/purchasing, staff accounts/roles, multi-store, cloud sync and editing a product's master selling price from inside checkout.
+**Removed:** GST/tax, HSN, expiry/batches/FEFO, supplier invoice/ledger workflows, complex staff roles, multi-store and editing a product's master selling price from inside checkout. Shared-shop sync is required for real multi-device use but is not connected in this UI prototype.
 
 See:
 - `docs/REBUILD_V3_SCOPE_DECISIONS.md`
@@ -24,13 +24,13 @@ See:
 
 ## UI navigation
 
-- Home
-- Sell
-- Products
-- Stock
-- Customers
-- Reports
-- Settings and owner tools
+- Dashboard
+- Make Bill
+- Stock Barcode Items / Stock Loose Items
+- Pending Items
+- My Sales
+- Best Items
+- Profile
 
 The prototype is built with Kotlin and Jetpack Compose. The local domain/database layer will be implemented only after the UI is complete and reviewed.
 

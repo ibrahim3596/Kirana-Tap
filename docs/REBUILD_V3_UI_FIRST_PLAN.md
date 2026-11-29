@@ -15,13 +15,13 @@ The UI stage must not create the illusion that simulated operations are persiste
 
 ### What "backend" means for this first release
 
-The approved V3 product is single-user and offline-first. Its first real backend stage means the app's **domain/business layer, Room database, repositories, transactions, migration and backup logic**. A hosted cloud server, Supabase, multi-device sync and remote accounts are not required for the first release.
+The V3 core is offline-first for one shop. Its first backend stage means the app's **domain/business layer, Room database, repositories, transactions, migration and backup logic**. The walkthrough additionally requires a shared-shop experience across phones. Implement secure remote accounts, joining-code validation and data sync as a separate backend stage after local transactions are stable; do not claim that stage is complete in the UI prototype.
 
 If a remote server is approved in a later product decision, design it as a separate integration after local workflows are stable. Do not make the UI depend on an assumed server API.
 
 ## 2. UI completion principles
 
-- Design the app around one shop owner and one shop.
+- Design the app around one shop and an owner who can invite trusted members to join from other phones.
 - Build one consistent design system before duplicating components across screens.
 - Use realistic Indian retail examples, INR amounts, quantity units and product names.
 - Make Sell the primary action and the fastest path through the app.
@@ -174,7 +174,7 @@ No GST, HSN or tax fields.
 - Owner app lock settings.
 - Backup and restore entry points with explanation/confirmation states.
 - App information, help and privacy.
-- No GST/tax controls, no staff/roles, no suppliers, no cloud-sync controls.
+- No GST/tax controls, no complex staff-role administration, no supplier invoicing; keep the simple joining-code and sync-status UI.
 
 **Prototype behaviour:** editable shop name/receipt preferences in mock state, app-lock configuration mock and backup/restore confirmation flows. Do not simulate a successful backup as though a real file was created.
 
@@ -252,3 +252,8 @@ After sign-off, implement in this order:
 10. Full offline, process-death, migration, financial reconciliation and physical-device verification.
 
 The backend stage must not change a frozen UI flow without a documented usability or correctness reason. If a data rule exposes a genuine UX issue, revise the UI deliberately and update the sign-off record.
+
+
+## Walkthrough transcript requirements added
+
+Treat the supplied video transcript as a required UX reference. The UI prototype now needs first-run mobile/PIN entry, tutorial skip/replay, Set Up Shop/Join a Shop, barcode and loose stock forms based on total purchase amounts, unknown-barcode quick sale, Pending Items completion, phone-based Udhaar, My Sales with Paid/WhatsApp actions, Best Items, language/trial/plans and joining-code preview. Secure authentication, subscription billing, invitation validation and cross-device data sync remain backend/provider work.

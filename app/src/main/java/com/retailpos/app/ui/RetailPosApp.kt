@@ -18,17 +18,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 enum class MainTab(val label: String, val symbol: String) {
-    Home("Home", "⌂"),
-    Sell("Sell", "＋"),
+    Home("Dashboard", "⌂"),
+    Sell("Make Bill", "＋"),
     Products("Products", "▦"),
     Stock("Stock", "▤"),
-    Customers("Customers", "♡"),
-    Reports("Reports", "▥")
+    Customers("Udhaar", "♡"),
+    Reports("My Sales", "▥")
 }
 
 sealed interface RetailOverlay {
+    data object OwnerAuth : RetailOverlay
+    data object Tutorial : RetailOverlay
+    data object ShopChoice : RetailOverlay
+    data object JoinShop : RetailOverlay
     data object Settings : RetailOverlay
     data object ShopSetup : RetailOverlay
+    data object BarcodeStockEntry : RetailOverlay
+    data object LooseStockEntry : RetailOverlay
+    data object PendingItems : RetailOverlay
+    data class UnknownBarcodeSale(val barcode: String) : RetailOverlay
+    data object BestItems : RetailOverlay
     data object BarcodeScanner : RetailOverlay
     data class Capture(val initialBarcode: String? = null) : RetailOverlay
     data object Payment : RetailOverlay
@@ -45,11 +54,22 @@ sealed interface RetailOverlay {
 fun RetailPosApp() {
     val store = remember { RetailMockStore() }
     var selectedTab by remember { mutableStateOf(MainTab.Home) }
-    var overlay by remember { mutableStateOf<RetailOverlay?>(if (!store.setupComplete) RetailOverlay.ShopSetup else null) }
+    var overlay by remember {
+        mutableStateOf<RetailOverlay?>(
+            when {
+                !store.pinConfigured -> RetailOverlay.OwnerAuth
+                !store.tutorialSeen -> RetailOverlay.Tutorial
+                !store.setupComplete -> RetailOverlay.ShopChoice
+                else -> null
+            }
+        )
+    }
     var shopSetupFromSettings by remember { mutableStateOf(false) }
+    var tutorialFromSettings by remember { mutableStateOf(false) }
 
     BackHandler(enabled = overlay != null) {
         when {
+            overlay == RetailOverlay.OwnerAuth || overlay == RetailOverlay.Tutorial || overlay == RetailOverlay.ShopChoice || overlay == RetailOverlay.JoinShop -> Unit
             overlay == RetailOverlay.ShopSetup && !store.setupComplete -> Unit
             overlay == RetailOverlay.ShopSetup && shopSetupFromSettings -> {
                 overlay = RetailOverlay.Settings
@@ -86,6 +106,31 @@ fun RetailPosApp() {
         ) {
             val closeOverlay: () -> Unit = { overlay = null }
             when (val page = overlay) {
+                RetailOverlay.OwnerAuth -> OwnerAuthPage(store) {
+                    overlay = RetailOverlay.Tutorial
+                }
+                RetailOverlay.Tutorial -> TutorialPage(
+                    store = store,
+                    onSkip = {
+                        store.tutorialSeen = true
+                        overlay = if (tutorialFromSettings) RetailOverlay.Settings else RetailOverlay.ShopChoice
+                        tutorialFromSettings = false
+                    },
+                    onDone = {
+                        store.tutorialSeen = true
+                        overlay = if (tutorialFromSettings) RetailOverlay.Settings else RetailOverlay.ShopChoice
+                        tutorialFromSettings = false
+                    }
+                )
+                RetailOverlay.ShopChoice -> ShopChoicePage(
+                    onSetupShop = { overlay = RetailOverlay.ShopSetup },
+                    onJoinShop = { overlay = RetailOverlay.JoinShop }
+                )
+                RetailOverlay.JoinShop -> JoinShopPage(
+                    store = store,
+                    onBack = { overlay = RetailOverlay.ShopChoice },
+                    onJoined = { overlay = null; selectedTab = MainTab.Home }
+                )
                 null -> when (selectedTab) {
                     MainTab.Home -> HomeTab(
                         store = store,
@@ -93,7 +138,12 @@ fun RetailPosApp() {
                         onSettings = { overlay = RetailOverlay.Settings },
                         onNavigate = { selectedTab = it },
                         onCustomer = { overlay = RetailOverlay.CustomerDetail(it) },
-                        onReceipt = { overlay = RetailOverlay.Receipt(it) }
+                        onReceipt = { overlay = RetailOverlay.Receipt(it) },
+                        onStockBarcode = { overlay = RetailOverlay.BarcodeStockEntry },
+                        onStockLoose = { overlay = RetailOverlay.LooseStockEntry },
+                        onPending = { overlay = RetailOverlay.PendingItems },
+                        onMySales = { selectedTab = MainTab.Reports },
+                        onBestItems = { overlay = RetailOverlay.BestItems }
                     )
                     MainTab.Sell -> SellTab(
                         store = store,
@@ -109,7 +159,10 @@ fun RetailPosApp() {
                     MainTab.Stock -> StockTab(
                         store = store,
                         onReceive = { overlay = RetailOverlay.StockReceive(it) },
-                        onAdjust = { overlay = RetailOverlay.StockAdjust(it) }
+                        onAdjust = { overlay = RetailOverlay.StockAdjust(it) },
+                        onStockBarcode = { overlay = RetailOverlay.BarcodeStockEntry },
+                        onStockLoose = { overlay = RetailOverlay.LooseStockEntry },
+                        onEditProduct = { overlay = RetailOverlay.ProductEditor(it) }
                     )
                     MainTab.Customers -> CustomersTab(
                         store = store,
@@ -119,18 +172,49 @@ fun RetailPosApp() {
                     MainTab.Reports -> ReportsTab(
                         store = store,
                         onReceipt = { overlay = RetailOverlay.Receipt(it) },
-                        onExpense = { overlay = RetailOverlay.Expense }
+                        onExpense = { overlay = RetailOverlay.Expense },
+                        onCustomer = { overlay = RetailOverlay.CustomerDetail(it) },
+                        onPaid = { store.markCreditBillPaid(it) },
+                        onBestItems = { overlay = RetailOverlay.BestItems }
                     )
                 }
                 RetailOverlay.Settings -> SettingsPage(
                     store = store,
                     onBack = closeOverlay,
-                    onShopProfile = { shopSetupFromSettings = true; overlay = RetailOverlay.ShopSetup }
+                    onShopProfile = { shopSetupFromSettings = true; overlay = RetailOverlay.ShopSetup },
+                    onTutorial = { tutorialFromSettings = true; overlay = RetailOverlay.Tutorial }
                 )
-                RetailOverlay.ShopSetup -> ShopSetupPage(store = store, onBack = {
-                    overlay = if (shopSetupFromSettings) RetailOverlay.Settings else null
-                    shopSetupFromSettings = false
-                })
+                RetailOverlay.ShopSetup -> ShopSetupPage(
+                    store = store,
+                    onBack = {
+                        overlay = if (shopSetupFromSettings) RetailOverlay.Settings else RetailOverlay.ShopChoice
+                        shopSetupFromSettings = false
+                    },
+                    onSaved = {
+                        store.setupComplete = true
+                        overlay = if (shopSetupFromSettings) RetailOverlay.Settings else null
+                        shopSetupFromSettings = false
+                    }
+                )
+                RetailOverlay.BarcodeStockEntry -> BarcodeStockEntryPage(
+                    store = store,
+                    initialBarcode = null,
+                    onBack = closeOverlay,
+                    onSaved = { overlay = null; selectedTab = MainTab.Stock }
+                )
+                RetailOverlay.LooseStockEntry -> LooseStockEntryPage(
+                    store = store,
+                    onBack = closeOverlay,
+                    onSaved = { overlay = null; selectedTab = MainTab.Stock }
+                )
+                RetailOverlay.PendingItems -> PendingItemsPage(store = store, onBack = closeOverlay)
+                RetailOverlay.BestItems -> BestItemsPage(store = store, onBack = closeOverlay)
+                is RetailOverlay.UnknownBarcodeSale -> UnknownBarcodeSalePage(
+                    store = store,
+                    barcode = page.barcode,
+                    onBack = closeOverlay,
+                    onAdded = { selectedTab = MainTab.Sell; overlay = null }
+                )
                 is RetailOverlay.Capture -> CaptureReviewPage(
                     store = store,
                     initialBarcode = page.initialBarcode,
@@ -161,7 +245,7 @@ fun RetailPosApp() {
                         selectedTab = MainTab.Sell
                         overlay = null
                     },
-                    onUnknownBarcode = { barcode -> overlay = RetailOverlay.Capture(barcode) }
+                    onUnknownBarcode = { barcode -> overlay = RetailOverlay.UnknownBarcodeSale(barcode) }
                 )
                 RetailOverlay.Payment -> PaymentPage(
                     store = store,

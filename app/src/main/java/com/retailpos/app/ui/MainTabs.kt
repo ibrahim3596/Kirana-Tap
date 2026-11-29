@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -42,7 +43,12 @@ fun HomeTab(
     onSettings: () -> Unit,
     onNavigate: (MainTab) -> Unit,
     onCustomer: (String) -> Unit,
-    onReceipt: (String) -> Unit
+    onReceipt: (String) -> Unit,
+    onStockBarcode: () -> Unit,
+    onStockLoose: () -> Unit,
+    onPending: () -> Unit,
+    onMySales: () -> Unit,
+    onBestItems: () -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.padding(horizontal = 18.dp),
@@ -51,40 +57,55 @@ fun HomeTab(
         item {
             ScreenTitle(
                 store.shopName,
-                "Your shop at a glance",
-                trailing = { TextButton(onClick = onSettings) { Text("Settings") } }
+                "Your shop dashboard",
+                trailing = { TextButton(onClick = onSettings) { Text("Profile") } }
             )
         }
         item {
             SurfaceCard {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("TODAY", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("TODAY'S SALES", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(moneyPaise(store.todaySalesPaise()), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
                         Text("${store.bills.count { it.dateLabel == "Today" }} bills completed", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    PrimaryAction("New sale", onClick = onSell)
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text("Known profit", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(moneyPaise(store.todayProfitPaise()), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary)
+                    }
                 }
+                PrimaryAction("Make Bill", Modifier.fillMaxWidth(), onClick = onSell)
+            }
+        }
+        item {
+            SectionTitle("Add stock")
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PrimaryAction("Stock Barcode Items", Modifier.weight(1f), onClick = onStockBarcode)
+                PrimaryAction("Stock Loose Items", Modifier.weight(1f), onClick = onStockLoose)
+            }
+        }
+        item {
+            SurfaceCard {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Pending Items", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("Products sold before their purchase cost and remaining stock were recorded.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    StatusTag(store.pendingProducts().size.toString(), if (store.pendingProducts().isNotEmpty()) TagTone.Warning else TagTone.Success)
+                }
+                SecondaryAction("Review pending items", Modifier.fillMaxWidth(), onClick = onPending)
             }
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MetricCard("Gross profit", moneyPaise(store.todayProfitPaise()), "Based on demo cost data", Modifier.weight(1f), MaterialTheme.colorScheme.tertiary)
-                MetricCard("Customers owe", moneyPaise(store.totalReceivablePaise()), "${store.customers.count { it.balancePaise > 0 }} customers", Modifier.weight(1f))
-            }
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MetricCard("Customers owe", moneyPaise(store.totalReceivablePaise()), "${store.customers.count { it.balancePaise > 0 }} credit accounts", Modifier.weight(1f))
                 MetricCard("Low stock", store.lowStockProducts().size.toString(), "Need attention", Modifier.weight(1f), ColorToken.Warning)
-                MetricCard("Products", store.products.size.toString(), "In your catalogue", Modifier.weight(1f))
             }
         }
         item {
-            SectionTitle("Quick actions")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                QuickAction("Add product", "＋", Modifier.weight(1f)) { onNavigate(MainTab.Products) }
-                QuickAction("Receive stock", "↧", Modifier.weight(1f)) { onNavigate(MainTab.Stock) }
-                QuickAction("Collect", "₹", Modifier.weight(1f)) { onNavigate(MainTab.Customers) }
+                SecondaryAction("My Sales", Modifier.weight(1f), onClick = onMySales)
+                SecondaryAction("Best Items", Modifier.weight(1f), onClick = onBestItems)
             }
         }
         item {
@@ -93,15 +114,17 @@ fun HomeTab(
         }
         items(store.lowStockProducts().take(4), key = { it.id }) { product ->
             SurfaceCard {
-                ItemRow(product.image, product.name, "${quantityLabel(product.stock)} ${product.unit} left", moneyPaise(product.sellingPricePaise))
+                ItemRow(product.image, product.name, "${quantityLabel(product.stock)} ${product.unit} left", moneyPaise(product.sellingPricePaise)) {
+                    onNavigate(MainTab.Stock)
+                }
                 StatusTag(if (product.stock <= 0) "Out of stock" else "Low stock", if (product.stock <= 0) TagTone.Danger else TagTone.Warning)
             }
         }
         item {
-            SectionTitle("Recent bills", "See reports") { onNavigate(MainTab.Reports) }
-            if (store.bills.isEmpty()) EmptyPanel("No bills yet", "Your completed sales will appear here.", "Start a sale", onSell)
+            SectionTitle("Recent bills", "My Sales") { onMySales() }
+            if (store.bills.isEmpty()) EmptyPanel("No bills yet", "Your completed sales will appear here.", "Make a Bill", onSell)
         }
-        items(store.bills.take(4), key = { it.id }) { bill ->
+        items(store.bills.take(3), key = { it.id }) { bill ->
             SurfaceCard {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     Column(modifier = Modifier.weight(1f)) {
@@ -115,7 +138,7 @@ fun HomeTab(
                 }
             }
         }
-        item { InfoBanner("Prototype data only. Sales, balances and profit shown here are sample values and are not saved.") }
+        item { InfoBanner("UI prototype only. Shop activity is sample data held in memory; sign-in, shop joining and payment integrations are not connected.") }
         item { Spacer(Modifier.height(14.dp)) }
     }
 }
@@ -127,6 +150,16 @@ fun SellTab(
     onPayment: () -> Unit
 ) {
     var discountInput by remember { mutableStateOf("") }
+    var productMode by remember { mutableStateOf("All") }
+    var cartError by remember { mutableStateOf<String?>(null) }
+    var showRecoveryPreview by remember { mutableStateOf(false) }
+    val billProducts = store.filteredProducts().filter { product ->
+        when (productMode) {
+            "Barcode" -> !product.isLoose
+            "Loose" -> product.isLoose
+            else -> true
+        }
+    }
     LazyColumn(
         modifier = Modifier.padding(horizontal = 18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -136,11 +169,21 @@ fun SellTab(
             SearchField(store.searchQuery, { store.searchQuery = it }, "Search product, SKU or barcode")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SecondaryAction("Scan barcode", Modifier.weight(1f), onScanBarcode)
-                SecondaryAction("Clear bill", Modifier.weight(1f)) { store.clearCart(); discountInput = "" }
+                SecondaryAction("Clear bill", Modifier.weight(1f)) { store.clearCart(); discountInput = ""; cartError = null }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("All", "Barcode Items", "Loose Items").forEach { option ->
+                    val key = when (option) { "Barcode Items" -> "Barcode"; "Loose Items" -> "Loose"; else -> "All" }
+                    if (productMode == key) Button(onClick = { productMode = key }) { Text(option) }
+                    else OutlinedButton(onClick = { productMode = key }) { Text(option) }
+                }
             }
         }
-        item { SectionTitle("Products", "${store.filteredProducts().size} items") }
-        items(store.filteredProducts(), key = { it.id }) { product ->
+        item { SectionTitle(if (productMode == "Loose") "Loose Items" else if (productMode == "Barcode") "Barcode Items" else "Products", "${billProducts.size} items") }
+        if (billProducts.isEmpty()) {
+            item { EmptyPanel("No matching items", "Choose another item type or search term.") }
+        }
+        items(billProducts, key = { it.id }) { product ->
             SurfaceCard {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ProductAvatar(product.image, size = 48)
@@ -149,7 +192,14 @@ fun SellTab(
                         Text("${product.stock.toString().removeSuffix(".0")} ${product.unit} available", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(moneyPaise(product.sellingPricePaise), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
-                    Button(onClick = { store.addToCart(product.id) }, enabled = product.stock > 0) { Text("Add") }
+                    Button(
+                        onClick = {
+                            if (!store.addToCart(product.id)) {
+                                cartError = "Only ${quantityLabel(product.stock)} ${product.unit} of ${product.name} is available."
+                            } else cartError = null
+                        },
+                        enabled = product.stock > 0
+                    ) { Text("Add") }
                 }
                 if (product.stock <= product.lowStockAt) {
                     StatusTag(if (product.stock <= 0) "Out of stock" else "Low stock", if (product.stock <= 0) TagTone.Danger else TagTone.Warning)
@@ -158,7 +208,12 @@ fun SellTab(
         }
         item {
             SectionTitle("Current bill", "${store.cart.size} lines")
-            if (store.cart.isEmpty()) EmptyPanel("Your bill is empty", "Add products above to start billing.")
+            if (store.cart.isEmpty()) EmptyPanel(
+                "Your bill is empty",
+                "Add products above to start billing.",
+                "Preview interrupted bill recovery"
+            ) { showRecoveryPreview = true }
+            if (cartError != null) Text(cartError.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
         items(store.cart.toList(), key = { it.productId }) { line ->
             val product = store.product(line.productId)
@@ -170,16 +225,26 @@ fun SellTab(
                         Text("${moneyPaise(product.sellingPricePaise)} / ${product.unit}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (product.unit == "pc") {
-                        TextButton(onClick = { store.setCartQuantity(product.id, line.quantity - 1) }) { Text("−") }
+                        TextButton(onClick = {
+                            if (!store.setCartQuantity(product.id, line.quantity - 1)) cartError = "Quantity could not be updated."
+                            else cartError = null
+                        }) { Text("−") }
                         Text(quantityLabel(line.quantity), fontWeight = FontWeight.Bold)
-                        TextButton(onClick = { store.setCartQuantity(product.id, line.quantity + 1) }) { Text("+") }
+                        TextButton(onClick = {
+                            if (!store.setCartQuantity(product.id, line.quantity + 1)) cartError = "Only ${quantityLabel(product.stock)} ${product.unit} is available."
+                            else cartError = null
+                        }) { Text("+") }
                     } else {
                         var looseQuantity by remember(line.quantity) { mutableStateOf(quantityLabel(line.quantity)) }
                         OutlinedTextField(
                             value = looseQuantity,
                             onValueChange = { value ->
                                 looseQuantity = value
-                                value.toDoubleOrNull()?.takeIf { it > 0 }?.let { store.setCartQuantity(product.id, it) }
+                                value.toDoubleOrNull()?.takeIf { it > 0 }?.let {
+                                    if (!store.setCartQuantity(product.id, it)) cartError = "Requested quantity exceeds available stock."
+                                    else cartError = null
+                                }
+                                if (value.isNotBlank() && value.toDoubleOrNull() == null) cartError = "Enter a valid decimal quantity."
                             },
                             modifier = Modifier.width(78.dp),
                             singleLine = true,
@@ -206,7 +271,10 @@ fun SellTab(
                         onValueChange = { value ->
                             discountInput = value
                             val amount = if (value.isBlank()) 0L else value.toDoubleOrNull()?.takeIf { it >= 0.0 }?.let { (it * 100.0).roundToLong() }
-                            if (amount != null) store.setBillDiscountPaise(amount)
+                            if (amount != null) {
+                                if (!store.setBillDiscountPaise(amount)) cartError = "Bill discount cannot exceed the current subtotal."
+                                else cartError = null
+                            }
                         },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
@@ -224,9 +292,20 @@ fun SellTab(
                         Text(moneyPaise(store.cartTotalPaise()), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     }
                     Spacer(Modifier.height(10.dp))
-                    PrimaryAction("Collect payment · " + moneyPaise(store.cartTotalPaise()), Modifier.fillMaxWidth(), enabled = store.cartTotalPaise() > 0L, onClick = onPayment)
+                    PrimaryAction("Update · Create digital bill · " + moneyPaise(store.cartTotalPaise()), Modifier.fillMaxWidth(), enabled = store.cartTotalPaise() > 0L, onClick = onPayment)
+                    if (cartError != null) Text(cartError.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     MutedText("Product selling prices come from Product details. A bill discount applies to this bill only.")
                 }
+            }
+        }
+        item {
+            if (showRecoveryPreview) {
+                AlertDialog(
+                    onDismissRequest = { showRecoveryPreview = false },
+                    title = { Text("Interrupted bill recovery") },
+                    text = { Text("In the production app, an unpaid bill interrupted by an app close will be restored after checking current stock and saved prices. This is a preview only; no cart is stored or recovered in this build.") },
+                    confirmButton = { TextButton(onClick = { showRecoveryPreview = false }) { Text("Got it") } }
+                )
             }
         }
         item { InfoBanner("Prototype mode: adding items and completing a demo sale only changes temporary in-memory sample data.") }
@@ -271,32 +350,57 @@ fun ProductsTab(
 fun StockTab(
     store: RetailMockStore,
     onReceive: (String) -> Unit,
-    onAdjust: (String) -> Unit
+    onAdjust: (String) -> Unit,
+    onStockBarcode: () -> Unit,
+    onStockLoose: () -> Unit,
+    onEditProduct: (String) -> Unit
 ) {
+    var stockType by remember { mutableStateOf("All") }
+    var stockFilter by remember { mutableStateOf("All") }
+    val visibleStock = store.filteredProducts().filter { product ->
+        val typeMatches = when (stockType) {
+            "Barcode" -> !product.isLoose
+            "Loose" -> product.isLoose
+            else -> true
+        }
+        val statusMatches = when (stockFilter) {
+            "Low" -> product.stock > 0 && product.stock <= product.lowStockAt
+            "Out" -> product.stock <= 0
+            else -> true
+        }
+        typeMatches && statusMatches
+    }
     LazyColumn(modifier = Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
-            ScreenTitle("Stock", "Know what is on your shelf")
+            ScreenTitle("Stock", "Barcode items and loose items")
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetricCard("Low stock", store.lowStockProducts().size.toString(), "Below threshold", Modifier.weight(1f), ColorToken.Warning)
-                MetricCard("Out of stock", store.products.count { it.stock <= 0 }.toString(), "Unavailable", Modifier.weight(1f), MaterialTheme.colorScheme.error)
+                MetricCard("Out of stock", store.products.count { !it.archived && !it.pendingSetup && it.stock <= 0 }.toString(), "Unavailable", Modifier.weight(1f), MaterialTheme.colorScheme.error)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PrimaryAction("Stock Barcode Items", Modifier.weight(1f), onClick = onStockBarcode)
+                PrimaryAction("Stock Loose Items", Modifier.weight(1f), onClick = onStockLoose)
             }
             SearchField(store.searchQuery, { store.searchQuery = it }, "Search stock items")
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("All", "Barcode", "Loose").forEach { option ->
+                    if (stockType == option) Button(onClick = { stockType = option }) { Text(option) }
+                    else OutlinedButton(onClick = { stockType = option }) { Text(option) }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("All", "Low", "Out").forEach { option ->
+                    if (stockFilter == option) Button(onClick = { stockFilter = option }) { Text(option) }
+                    else OutlinedButton(onClick = { stockFilter = option }) { Text(option) }
+                }
+            }
         }
-        item { SectionTitle("Stock on hand") }
-        items(store.filteredProducts(), key = { it.id }) { product ->
+        item { SectionTitle("Stock on hand", "${visibleStock.size} items") }
+        if (visibleStock.isEmpty()) item { EmptyPanel("No matching stock", "Try another search or filter, or add a new item.") }
+        items(visibleStock, key = { it.id }) { product ->
             SurfaceCard {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ProductAvatar(product.image)
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(product.name, fontWeight = FontWeight.SemiBold)
-                        Text("${quantityLabel(product.stock)} ${product.unit} · cost ${moneyPaise(product.unitCostPaise)} / ${product.unit}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(moneyPaise(product.sellingPricePaise), fontWeight = FontWeight.Bold)
-                        if (product.stock <= 0) StatusTag("Out", TagTone.Danger)
-                        else if (product.stock <= product.lowStockAt) StatusTag("Low", TagTone.Warning)
-                        else StatusTag("In stock", TagTone.Success)
-                    }
+                ItemRow(product.image, product.name, "${quantityLabel(product.stock)} ${product.unit} · cost ${moneyPaise(product.unitCostPaise)} / ${product.unit}", moneyPaise(product.sellingPricePaise)) {
+                    onEditProduct(product.id)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SecondaryAction("Receive", Modifier.weight(1f)) { onReceive(product.id) }
@@ -316,7 +420,7 @@ fun StockTab(
                 }
             }
         }
-        item { InfoBanner("No batches or expiry tracking. Stock receiving is a direct shop-owner action and does not require a supplier.") }
+        item { InfoBanner("Stock purchase entry records total batch cost and quantity, then calculates an average unit cost. Supplier invoices are not part of this flow.") }
         item { Spacer(Modifier.height(14.dp)) }
     }
 }
@@ -355,36 +459,54 @@ fun CustomersTab(
 fun ReportsTab(
     store: RetailMockStore,
     onReceipt: (String) -> Unit,
-    onExpense: () -> Unit
+    onExpense: () -> Unit,
+    onCustomer: (String) -> Unit,
+    onPaid: (String) -> Unit,
+    onBestItems: () -> Unit
 ) {
     var reportRange by remember { mutableStateOf("Today") }
-    val todayExpenses = store.expenses.filter { it.timeLabel.startsWith("Today") }.sumOf { it.amountPaise }
-    val operatingResult = store.todayProfitPaise() - todayExpenses
-    val todayBills = store.bills.filter { it.dateLabel == "Today" }
-    val cashTotal = todayBills.filter { it.method == "Cash" }.sumOf { it.totalPaise }
-    val upiTotal = todayBills.filter { it.method == "UPI" }.sumOf { it.totalPaise }
-    val udhaarTotal = todayBills.filter { it.method == "Udhaar" }.sumOf { it.totalPaise }
-    val todayItemsSold = todayBills.sumOf { it.itemCount }
+    var reminderCustomer by remember { mutableStateOf<DemoCustomer?>(null) }
+    val periodBills = when (reportRange) {
+        "Today" -> store.bills.filter { it.dateLabel == "Today" }
+        "Week" -> store.bills.filter { it.dateLabel == "Today" || it.dateLabel == "Yesterday" }
+        else -> store.bills.toList()
+    }
+    val periodExpenses = if (reportRange == "Today") {
+        store.expenses.filter { it.timeLabel.startsWith("Today") }
+    } else store.expenses.toList()
+    val periodSales = store.netSalesPaise(periodBills)
+    val periodProfit = store.grossProfitPaise(periodBills)
+    val costCoverage = store.knownCostCoveragePercent(periodBills)
+    val periodExpenseTotal = periodExpenses.sumOf { it.amountPaise }
+    val operatingResult = periodProfit - periodExpenseTotal
+    val periodIds = periodBills.map { it.id }.toSet()
+    val returnedUnits = store.returns.filter { it.billId in periodIds }.sumOf { it.quantity }
+    val returnedValue = store.returnedRefundPaise(periodBills)
+    val cashTotal = store.paymentTotalPaise(periodBills, "Cash")
+    val upiTotal = store.paymentTotalPaise(periodBills, "UPI")
+    val udhaarTotal = store.paymentTotalPaise(periodBills, "Udhaar")
+    val netItemsSold = (periodBills.sumOf { it.itemCount } - returnedUnits).coerceAtLeast(0.0)
     LazyColumn(modifier = Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
-            ScreenTitle("Reports", "Understand how your shop is doing", trailing = { TextButton(onClick = onExpense) { Text("＋ Expense") } })
+            ScreenTitle("My Sales", "Today's sales, credit and profit", trailing = { TextButton(onClick = onExpense) { Text("＋ Expense") } })
+            SecondaryAction("View Best Items", Modifier.fillMaxWidth(), onClick = onBestItems)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MetricCard("Today's sales", moneyPaise(store.todaySalesPaise()), "${store.bills.count { it.dateLabel == "Today" }} bills", Modifier.weight(1f))
-                MetricCard("Gross profit", moneyPaise(store.todayProfitPaise()), "Demo cost coverage", Modifier.weight(1f), MaterialTheme.colorScheme.tertiary)
+                MetricCard("${reportRange} sales", moneyPaise(periodSales), "${periodBills.size} bills", Modifier.weight(1f))
+                MetricCard("Known gross profit", moneyPaise(periodProfit), "${costCoverage}% of lines have cost", Modifier.weight(1f), MaterialTheme.colorScheme.tertiary)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetricCard("Udhaar", moneyPaise(store.totalReceivablePaise()), "Customers owe", Modifier.weight(1f))
-                MetricCard("Expenses", moneyPaise(store.expenses.sumOf { it.amountPaise }), "${store.expenses.size} entries", Modifier.weight(1f), ColorToken.Warning)
+                MetricCard("Expenses", moneyPaise(periodExpenseTotal), "${periodExpenses.size} entries", Modifier.weight(1f), ColorToken.Warning)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MetricCard("Items sold", quantityLabel(todayItemsSold), "Today", Modifier.weight(1f))
-                MetricCard("Bills", todayBills.size.toString(), "Today", Modifier.weight(1f))
+                MetricCard("Net items sold", quantityLabel(netItemsSold), reportRange, Modifier.weight(1f))
+                MetricCard("Bills", periodBills.size.toString(), reportRange, Modifier.weight(1f))
             }
             SurfaceCard {
-                Text("Payment mix", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                ItemRow("₹", "Cash", "Collected today", moneyPaise(cashTotal))
-                ItemRow("↗", "UPI", "Collected today", moneyPaise(upiTotal))
-                ItemRow("📒", "Udhaar", "Added to customer balances", moneyPaise(udhaarTotal))
+                Text("Payment mix · ${reportRange}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                ItemRow("₹", "Cash", "Cash sales after refunds", moneyPaise(cashTotal))
+                ItemRow("↗", "UPI", "UPI sales after refunds", moneyPaise(upiTotal))
+                ItemRow("📒", "Udhaar", "Credit sales after adjustments", moneyPaise(udhaarTotal))
             }
         }
         item {
@@ -416,8 +538,17 @@ fun ReportsTab(
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MetricCard("Operating result", moneyPaise(operatingResult), "Gross profit less today’s recorded expenses", Modifier.weight(1f), if (operatingResult >= 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error)
-                MetricCard("Cost coverage", "Demo data", "Real reports will disclose unknown cost", Modifier.weight(1f))
+                MetricCard("Known operating result", moneyPaise(operatingResult), "Known gross profit less expenses", Modifier.weight(1f), if (operatingResult >= 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error)
+                MetricCard("Cost coverage", "${costCoverage}%", "Sale lines with purchase cost recorded", Modifier.weight(1f))
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MetricCard("Returns", moneyPaise(returnedValue), "${quantityLabel(returnedUnits)} units", Modifier.weight(1f), MaterialTheme.colorScheme.error)
+                MetricCard("Net items", quantityLabel(netItemsSold), "After returns", Modifier.weight(1f))
+            }
+            if (costCoverage < 100) {
+                InfoBanner("Purchase cost is missing for some sold items. Known gross profit excludes those lines and is not the shop's complete profit.")
             }
         }
         item {
@@ -432,24 +563,38 @@ fun ReportsTab(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(item.product.name, fontWeight = FontWeight.SemiBold)
                             Text("${quantityLabel(item.quantity)} sold · ${moneyPaise(item.revenuePaise)} revenue", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("Profit ${moneyPaise(item.profitPaise)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                            Text("Known profit ${moneyPaise(item.profitPaise)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                         }
                     }
                 }
             }
         }
         item { SectionTitle("Recent bills") }
-        items(store.bills.take(8), key = { it.id }) { bill ->
+        items(store.bills.take(12), key = { it.id }) { bill ->
+            val customer = bill.customerId?.let { store.customer(it) }
             SurfaceCard {
                 Row(horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(bill.number, fontWeight = FontWeight.SemiBold)
                         Text("${bill.dateLabel} · ${bill.timeLabel} · ${bill.method}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("Profit ${moneyPaise(bill.profitPaise)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                        Text("Known profit ${moneyPaise(store.grossProfitPaise(listOf(bill)))}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                        if (bill.method == "Udhaar" && customer != null) {
+                            Text("${customer.name} · ${customer.phone}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            StatusTag(if (bill.id in store.paidCreditBillIds) "Paid" else "Credit pending", if (bill.id in store.paidCreditBillIds) TagTone.Success else TagTone.Warning)
+                        }
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(moneyPaise(bill.totalPaise), fontWeight = FontWeight.Bold)
                         TextButton(onClick = { onReceipt(bill.id) }) { Text("View bill") }
+                    }
+                }
+                if (bill.method == "Udhaar" && customer != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SecondaryAction("Account", Modifier.weight(1f)) { onCustomer(customer.id) }
+                        SecondaryAction("WhatsApp", Modifier.weight(1f)) { reminderCustomer = customer }
+                    }
+                    if (bill.id !in store.paidCreditBillIds) {
+                        SecondaryAction("Paid", Modifier.fillMaxWidth()) { onPaid(bill.id) }
                     }
                 }
             }
@@ -460,7 +605,17 @@ fun ReportsTab(
         }
         items(store.expenses.take(5), key = { it.id }) { expense ->
             SurfaceCard {
-                ItemRow("₹", expense.title, "${expense.category} · ${expense.timeLabel}", moneyPaise(expense.amountPaise))
+                ItemRow("₹", expense.title, "${expense.category} · ${expense.paymentMethod} · ${expense.timeLabel}", moneyPaise(expense.amountPaise))
+            }
+        }
+        item {
+            reminderCustomer?.let { customer ->
+                AlertDialog(
+                    onDismissRequest = { reminderCustomer = null },
+                    title = { Text("WhatsApp reminder preview") },
+                    text = { Text("Hi ${customer.name}, your current outstanding shop balance is ${moneyPaise(customer.balancePaise)}. Please let us know when you can settle it.\n\nNo WhatsApp message has been sent from this prototype.") },
+                    confirmButton = { TextButton(onClick = { reminderCustomer = null }) { Text("Close") } }
+                )
             }
         }
         item { InfoBanner("Demo figures only. Real profit will use sale-time cost snapshots. Missing historical cost will be shown as unknown, never zero.") }

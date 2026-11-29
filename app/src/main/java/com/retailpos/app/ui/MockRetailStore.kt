@@ -23,7 +23,9 @@ data class DemoProduct(
     val category: String,
     val sku: String = "",
     val mrpPaise: Long? = null,
-    val archived: Boolean = false
+    val archived: Boolean = false,
+    val pendingSetup: Boolean = false,
+    val isLoose: Boolean = false
 )
 
 data class DemoCustomer(
@@ -42,7 +44,8 @@ data class DemoBillLine(
     val quantity: Double,
     val unit: String,
     val unitPricePaise: Long,
-    val unitCostPaise: Long
+    val unitCostPaise: Long,
+    val costKnown: Boolean = true
 )
 
 data class DemoBill(
@@ -65,7 +68,8 @@ data class DemoExpense(
     val title: String,
     val category: String,
     val amountPaise: Long,
-    val timeLabel: String
+    val timeLabel: String,
+    val paymentMethod: String = "Cash"
 )
 
 data class DemoMovement(
@@ -97,6 +101,16 @@ data class DemoReturn(
     val timeLabel: String
 )
 
+data class DemoCustomerEntry(
+    val id: String,
+    val customerId: String,
+    val kind: String,
+    val title: String,
+    val amountPaise: Long,
+    val timeLabel: String,
+    val billNumber: String? = null
+)
+
 /**
  * In-memory UI prototype only. Nothing in this class is durable or a production financial record.
  * The later data stage will replace this provider with tested Room-backed repositories.
@@ -107,6 +121,13 @@ class RetailMockStore {
     var receiptHeader by mutableStateOf("")
     var receiptFooter by mutableStateOf("Thank you for shopping with us!")
     var setupComplete by mutableStateOf(false)
+    var ownerPhone by mutableStateOf("")
+    var pinConfigured by mutableStateOf(false)
+    var tutorialSeen by mutableStateOf(false)
+    var selectedLanguage by mutableStateOf("English")
+    var joiningCode by mutableStateOf<String?>(null)
+    var joinedShopCode by mutableStateOf<String?>(null)
+    var trialDaysRemaining by mutableStateOf(30)
     var searchQuery by mutableStateOf("")
     var lastReceiptId by mutableStateOf<String?>(null)
     var billDiscountPaise by mutableStateOf(0L)
@@ -114,13 +135,13 @@ class RetailMockStore {
     val products = mutableStateListOf(
         DemoProduct("p1", "Maggi 2-Minute Noodles", "Maggi", "8901058001234", "pc", 1400, 1050, 113.0, 12.0, "🍜", "Packaged"),
         DemoProduct("p2", "Peanut Butter", "Pintola", "8906090001234", "pc", 29900, 24200, 3.0, 8.0, "🥜", "Packaged"),
-        DemoProduct("p3", "Basmati Rice", "India Gate", "8901057001234", "kg", 12000, 9800, 24.5, 5.0, "🍚", "Loose"),
-        DemoProduct("p4", "Coconut", "Fresh", "", "kg", 48000, 39000, 12.0, 3.0, "🥥", "Loose"),
+        DemoProduct("p3", "Basmati Rice", "India Gate", "8901057001234", "kg", 12000, 9800, 24.5, 5.0, "🍚", "Loose", isLoose = true),
+        DemoProduct("p4", "Coconut", "Fresh", "", "kg", 48000, 39000, 12.0, 3.0, "🥥", "Loose", isLoose = true),
         DemoProduct("p5", "Dark Fantasy Bourbon", "Sunfeast", "8901725186302", "pc", 3000, 2250, 54.0, 10.0, "🍪", "Packaged"),
         DemoProduct("p6", "Uji Coconut Water", "Uji", "8906012345678", "pc", 6000, 4500, 15.0, 5.0, "🥤", "Packaged"),
-        DemoProduct("p7", "Potato", "Fresh", "", "kg", 3000, 1900, 18.0, 4.0, "🥔", "Loose"),
+        DemoProduct("p7", "Potato", "Fresh", "", "kg", 3000, 1900, 18.0, 4.0, "🥔", "Loose", isLoose = true),
         DemoProduct("p8", "Jimjam Pops", "Sunfeast", "8901725186326", "pc", 2000, 1450, 142.0, 15.0, "🍭", "Packaged"),
-        DemoProduct("p9", "Moong Dal", "Local", "", "kg", 65000, 56000, 9.0, 3.0, "🫘", "Loose")
+        DemoProduct("p9", "Moong Dal", "Local", "", "kg", 65000, 56000, 9.0, 3.0, "🫘", "Loose", isLoose = true)
     )
 
     val customers = mutableStateListOf(
@@ -133,6 +154,12 @@ class RetailMockStore {
     val cart = mutableStateListOf<DemoCartLine>()
 
     val returns = mutableStateListOf<DemoReturn>()
+    val paidCreditBillIds = mutableStateListOf<String>()
+    val customerEntries = mutableStateListOf(
+        DemoCustomerEntry("ce1", "c1", "Credit", "Credit sale · INV-1046", 30000, "Today · 10:28 AM", "INV-1046"),
+        DemoCustomerEntry("ce2", "c1", "Collection", "Payment received", -4700, "Yesterday"),
+        DemoCustomerEntry("ce3", "c2", "Credit", "Previous balance", 11800, "Yesterday")
+    )
 
     val bills = mutableStateListOf(
         DemoBill(
@@ -186,19 +213,21 @@ class RetailMockStore {
 
     fun filteredProducts(query: String = searchQuery): List<DemoProduct> {
         val q = query.trim().lowercase(Locale.ROOT)
-        if (q.isBlank()) return products.filterNot { it.archived }
-        return products.filter { !it.archived &&
-            it.name.lowercase(Locale.ROOT).contains(q) ||
-                it.brand.lowercase(Locale.ROOT).contains(q) ||
-                it.sku.lowercase(Locale.ROOT).contains(q) ||
-                it.barcode.contains(q)
+        if (q.isBlank()) return products.filterNot { it.archived || it.pendingSetup }
+        return products.filter { product ->
+            !product.archived && !product.pendingSetup && (
+                product.name.lowercase(Locale.ROOT).contains(q) ||
+                product.brand.lowercase(Locale.ROOT).contains(q) ||
+                product.sku.lowercase(Locale.ROOT).contains(q) ||
+                product.barcode.contains(q)
+            )
         }
     }
 
     fun addToCart(productId: String): Boolean {
         val p = product(productId) ?: return false
         val current = cart.firstOrNull { it.productId == productId }?.quantity ?: 0.0
-        if (current + 1.0 > p.stock) return false
+        if (!p.pendingSetup && current + 1.0 > p.stock) return false
         val index = cart.indexOfFirst { it.productId == productId }
         if (index >= 0) cart[index] = cart[index].copy(quantity = cart[index].quantity + 1.0)
         else cart.add(DemoCartLine(productId, 1.0))
@@ -212,7 +241,7 @@ class RetailMockStore {
             billDiscountPaise = billDiscountPaise.coerceAtMost(cartSubtotalPaise())
             return true
         }
-        if (quantity > p.stock) return false
+        if (!p.pendingSetup && quantity > p.stock) return false
         val index = cart.indexOfFirst { it.productId == productId }
         if (index < 0) return false
         cart[index] = cart[index].copy(quantity = quantity)
@@ -248,13 +277,16 @@ class RetailMockStore {
         if (method == "Udhaar" && customerId == null) return null
         val lines = cart.mapNotNull { line ->
             val p = product(line.productId) ?: return@mapNotNull null
-            if (line.quantity > p.stock) return null
-            DemoBillLine(p.id, p.name, line.quantity, p.unit, p.sellingPricePaise, p.unitCostPaise)
+            if (!p.pendingSetup && line.quantity > p.stock) return null
+            DemoBillLine(
+                p.id, p.name, line.quantity, p.unit, p.sellingPricePaise, p.unitCostPaise,
+                costKnown = !p.pendingSetup
+            )
         }
         if (lines.size != cart.size) return null
         lines.forEach { line ->
             val index = products.indexOfFirst { it.id == line.productId }
-            if (index >= 0) {
+            if (index >= 0 && !products[index].pendingSetup) {
                 products[index] = products[index].copy(stock = (products[index].stock - line.quantity).coerceAtLeast(0.0))
                 movements.add(0, DemoMovement("m${System.nanoTime()}", line.name, "Sale", -line.quantity, "Just now"))
             }
@@ -262,11 +294,16 @@ class RetailMockStore {
         val subtotal = lines.sumOf { (it.unitPricePaise * it.quantity).roundToLong() }
         val discount = billDiscountPaise.coerceAtMost(subtotal)
         val total = (subtotal - discount).coerceAtLeast(0L)
-        val profit = (lines.sumOf { ((it.unitPricePaise - it.unitCostPaise) * it.quantity).roundToLong() } - discount).coerceAtLeast(0L)
+        val knownLines = lines.filter { it.costKnown }
+        val knownProfit = knownLines.sumOf { ((it.unitPricePaise - it.unitCostPaise) * it.quantity).roundToLong() }
+        val knownSales = knownLines.sumOf { (it.unitPricePaise * it.quantity).roundToLong() }
+        val discountShare = if (subtotal <= 0L) 0L else
+            (discount.toDouble() * knownSales.toDouble() / subtotal.toDouble()).roundToLong()
+        val profit = knownProfit - discountShare
         val id = "b${System.nanoTime()}"
         val bill = DemoBill(
             id = id,
-            number = "DEMO-${(bills.size + 1049)}",
+            number = "INV-${(bills.size + 1049)}",
             dateLabel = "Today",
             timeLabel = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date()),
             method = method,
@@ -280,10 +317,114 @@ class RetailMockStore {
         if (method == "Udhaar" && customerId != null) {
             val index = customers.indexOfFirst { it.id == customerId }
             if (index >= 0) customers[index] = customers[index].copy(balancePaise = customers[index].balancePaise + total, lastActivity = "Just now")
+            customerEntries.add(0, DemoCustomerEntry("ce${System.nanoTime()}", customerId, "Credit", "Credit sale · ${bill.number}", total, "Just now", bill.number))
         }
         clearCart()
         lastReceiptId = id
         return bill
+    }
+
+    fun updateProductSellingPrice(productId: String, sellingPricePaise: Long): Boolean {
+        val index = products.indexOfFirst { it.id == productId && !it.archived }
+        if (index < 0 || sellingPricePaise <= 0L) return false
+        products[index] = products[index].copy(sellingPricePaise = sellingPricePaise)
+        return true
+    }
+
+    fun productByBarcode(barcode: String): DemoProduct? =
+        products.firstOrNull { !it.archived && !it.pendingSetup && it.barcode == barcode.trim() }
+
+    fun createPendingBarcodeProduct(name: String, barcode: String, sellingPricePaise: Long): DemoProduct? {
+        if (name.isBlank() || barcode.isBlank() || sellingPricePaise <= 0) return null
+        if (products.any { !it.archived && it.barcode == barcode.trim() }) return null
+        val item = DemoProduct(
+            id = "p${System.nanoTime()}",
+            name = name.trim(),
+            brand = "",
+            barcode = barcode.trim(),
+            unit = "pc",
+            sellingPricePaise = sellingPricePaise,
+            unitCostPaise = 0L,
+            stock = 0.0,
+            lowStockAt = 0.0,
+            image = "📦",
+            category = "Packaged",
+            pendingSetup = true,
+            isLoose = false
+        )
+        products.add(0, item)
+        return item
+    }
+
+    fun pendingProducts(): List<DemoProduct> = products.filter { !it.archived && it.pendingSetup }
+
+    fun completePendingProduct(productId: String, purchasePricePerPiecePaise: Long, remainingStock: Double): Boolean {
+        val index = products.indexOfFirst { it.id == productId && it.pendingSetup }
+        if (index < 0 || purchasePricePerPiecePaise < 0L || remainingStock < 0.0) return false
+        val item = products[index]
+        products[index] = item.copy(
+            unitCostPaise = purchasePricePerPiecePaise,
+            stock = remainingStock,
+            lowStockAt = maxOf(1.0, item.lowStockAt),
+            pendingSetup = false
+        )
+        bills.indices.forEach { billIndex ->
+            val sale = bills[billIndex]
+            val updatedLines = sale.lines.map { line ->
+                if (line.productId == productId && !line.costKnown) {
+                    line.copy(unitCostPaise = purchasePricePerPiecePaise, costKnown = true)
+                } else line
+            }
+            if (updatedLines != sale.lines) {
+                val knownLines = updatedLines.filter { it.costKnown }
+                val knownMargin = knownLines.sumOf { ((it.unitPricePaise - it.unitCostPaise) * it.quantity).roundToLong() }
+                val knownSales = knownLines.sumOf { (it.unitPricePaise * it.quantity).roundToLong() }
+                val allSales = updatedLines.sumOf { (it.unitPricePaise * it.quantity).roundToLong() }
+                val discountShare = if (allSales <= 0L) 0L else
+                    (sale.discountPaise.toDouble() * knownSales.toDouble() / allSales.toDouble()).roundToLong()
+                bills[billIndex] = sale.copy(
+                    lines = updatedLines,
+                    profitPaise = knownMargin - discountShare
+                )
+            }
+        }
+        movements.add(0, DemoMovement("m${System.nanoTime()}", item.name, "Pending item stock completed", remainingStock, "Just now"))
+        return true
+    }
+
+    fun receiveStockBatch(productId: String, quantity: Double, totalPurchaseCostPaise: Long): Boolean {
+        val index = products.indexOfFirst { it.id == productId && !it.pendingSetup }
+        if (index < 0 || quantity <= 0.0 || totalPurchaseCostPaise < 0L) return false
+        val item = products[index]
+        val newStock = item.stock + quantity
+        val oldStockCost = (item.unitCostPaise * item.stock).roundToLong()
+        val averageCost = if (newStock <= 0.0) 0L else
+            ((oldStockCost + totalPurchaseCostPaise).toDouble() / newStock).roundToLong()
+        products[index] = item.copy(stock = newStock, unitCostPaise = averageCost)
+        movements.add(0, DemoMovement("m${System.nanoTime()}", item.name, "Stock received", quantity, "Just now"))
+        return true
+    }
+
+    fun addLooseProduct(name: String, unit: String, quantity: Double, totalPurchaseCostPaise: Long, sellingPricePaise: Long): DemoProduct? {
+        if (name.isBlank() || unit !in listOf("kg", "g", "L", "ml") || quantity <= 0.0 || totalPurchaseCostPaise < 0L || sellingPricePaise <= 0L) return null
+        val unitCost = (totalPurchaseCostPaise.toDouble() / quantity).roundToLong()
+        val item = DemoProduct(
+            id = "p${System.nanoTime()}",
+            name = name.trim(),
+            brand = "Loose",
+            barcode = "",
+            unit = unit,
+            sellingPricePaise = sellingPricePaise,
+            unitCostPaise = unitCost,
+            stock = quantity,
+            lowStockAt = maxOf(1.0, quantity * 0.1),
+            image = "⚖️",
+            category = "Loose",
+            isLoose = true
+        )
+        products.add(0, item)
+        movements.add(0, DemoMovement("m${System.nanoTime()}", item.name, "Opening stock received", quantity, "Just now"))
+        return item
     }
 
     fun saveProduct(
@@ -317,23 +458,15 @@ class RetailMockStore {
             image = image.ifBlank { "📦" },
             category = if (unit == "pc") "Packaged" else "Loose",
             sku = sku.trim(),
-            mrpPaise = mrpPaise
+            mrpPaise = mrpPaise,
+            isLoose = unit != "pc"
         )
         if (existingIndex >= 0) products[existingIndex] = saved else products.add(0, saved)
         return saved
     }
 
-    fun receiveStock(productId: String, quantity: Double, unitCostPaise: Long): Boolean {
-        val index = products.indexOfFirst { it.id == productId }
-        if (index < 0 || quantity <= 0.0 || unitCostPaise < 0) return false
-        val p = products[index]
-        val newStock = p.stock + quantity
-        val newCost = if (newStock <= 0.0) unitCostPaise else
-            ((p.unitCostPaise * p.stock + unitCostPaise * quantity) / newStock).roundToLong()
-        products[index] = p.copy(stock = newStock, unitCostPaise = newCost)
-        movements.add(0, DemoMovement("m${System.nanoTime()}", p.name, "Stock received", quantity, "Just now"))
-        return true
-    }
+    fun receiveStock(productId: String, quantity: Double, unitCostPaise: Long): Boolean =
+        receiveStockBatch(productId, quantity, (unitCostPaise * quantity).roundToLong())
 
     fun adjustStock(productId: String, quantityDelta: Double, reason: String): Boolean {
         val index = products.indexOfFirst { it.id == productId }
@@ -346,9 +479,21 @@ class RetailMockStore {
         return true
     }
 
+    fun customerByPhone(phone: String): DemoCustomer? {
+        val normalized = phone.filter(Char::isDigit).takeLast(10)
+        return customers.firstOrNull { it.phone.filter(Char::isDigit).takeLast(10) == normalized }
+    }
+
+    fun getOrCreateCustomerByPhone(phone: String, name: String = "Customer"): DemoCustomer? {
+        val normalized = phone.filter(Char::isDigit).takeLast(10)
+        if (normalized.length != 10) return null
+        return customerByPhone(normalized) ?: saveCustomer(name, normalized)
+    }
+
     fun saveCustomer(name: String, phone: String): DemoCustomer? {
-        if (name.isBlank() || phone.isBlank()) return null
-        val customer = DemoCustomer("c${System.nanoTime()}", name.trim(), phone.trim(), 0L, "Just now")
+        val normalized = phone.filter(Char::isDigit).takeLast(10)
+        if (name.isBlank() || normalized.length != 10 || customerByPhone(normalized) != null) return null
+        val customer = DemoCustomer("c${System.nanoTime()}", name.trim(), normalized, 0L, "Just now")
         customers.add(0, customer)
         return customer
     }
@@ -360,17 +505,59 @@ class RetailMockStore {
             balancePaise = customers[index].balancePaise - amountPaise,
             lastActivity = "Payment received just now"
         )
+        customerEntries.add(0, DemoCustomerEntry("ce${System.nanoTime()}", customerId, "Collection", "Payment received", -amountPaise, "Just now"))
         return true
     }
 
-    fun addExpense(title: String, category: String, amountPaise: Long): Boolean {
-        if (title.isBlank() || amountPaise <= 0) return false
-        expenses.add(0, DemoExpense("e${System.nanoTime()}", title.trim(), category, amountPaise, "Today · just now"))
+    fun addExpense(title: String, category: String, amountPaise: Long, paymentMethod: String = "Cash"): Boolean {
+        if (title.isBlank() || amountPaise <= 0 || paymentMethod !in listOf("Cash", "UPI", "Bank")) return false
+        expenses.add(0, DemoExpense("e${System.nanoTime()}", title.trim(), category, amountPaise, "Today · just now", paymentMethod))
+        return true
+    }
+
+    fun makeJoiningCode(): String {
+        val code = (100000..999999).random().toString()
+        joiningCode = code
+        return code
+    }
+
+    fun joinShop(code: String): Boolean {
+        if (code.filter(Char::isDigit).length != 6) return false
+        joinedShopCode = code
+        setupComplete = true
+        return true
+    }
+
+    fun markCreditBillPaid(billId: String): Boolean {
+        if (billId in paidCreditBillIds) return false
+        val sale = bill(billId) ?: return false
+        if (sale.method != "Udhaar" || sale.customerId == null) return false
+        val customerIndex = customers.indexOfFirst { it.id == sale.customerId }
+        if (customerIndex < 0) return false
+        val amount = sale.totalPaise.coerceAtMost(customers[customerIndex].balancePaise)
+        if (amount <= 0L) return false
+        customers[customerIndex] = customers[customerIndex].copy(
+            balancePaise = customers[customerIndex].balancePaise - amount,
+            lastActivity = "Payment received just now"
+        )
+        customerEntries.add(0, DemoCustomerEntry("ce${System.nanoTime()}", sale.customerId, "Collection", "Paid · ${sale.number}", -amount, "Just now", sale.number))
+        paidCreditBillIds.add(billId)
         return true
     }
 
     fun returnedQuantity(billId: String, productId: String): Double =
         returns.filter { it.billId == billId && it.productId == productId }.sumOf { it.quantity }
+
+    fun previewReturnRefund(billId: String, productId: String, quantity: Double): Long {
+        val sale = bill(billId) ?: return 0L
+        val line = sale.lines.firstOrNull { it.productId == productId } ?: return 0L
+        if (quantity <= 0.0) return 0L
+        val subtotal = sale.lines.sumOf { (it.unitPricePaise * it.quantity).roundToLong() }
+        val gross = (line.unitPricePaise * quantity).roundToLong()
+        val discountShare = if (subtotal <= 0L) 0L else
+            (sale.discountPaise.toDouble() * gross.toDouble() / subtotal.toDouble()).roundToLong()
+        return (gross - discountShare).coerceAtLeast(0L)
+    }
 
     fun recordDemoReturn(
         billId: String,
@@ -379,65 +566,139 @@ class RetailMockStore {
         reason: String,
         refundMethod: String
     ): Boolean {
-        val bill = bill(billId) ?: return false
-        val originalLine = bill.lines.firstOrNull { it.productId == productId } ?: return false
+        val sale = bill(billId) ?: return false
+        val line = sale.lines.firstOrNull { it.productId == productId } ?: return false
         if (quantity <= 0.0 || reason.isBlank()) return false
-        if (refundMethod !in listOf("Cash", "UPI", "Udhaar reduction")) return false
-        val alreadyReturned = returnedQuantity(billId, productId)
-        val remaining = (originalLine.quantity - alreadyReturned).coerceAtLeast(0.0)
-        if (quantity > remaining + 1e-9) return false
-        if (refundMethod == "Udhaar reduction" && bill.customerId == null) return false
-        val refund = (originalLine.unitPricePaise * quantity).roundToLong()
-        returns.add(
-            0,
-            DemoReturn(
-                id = "r${System.nanoTime()}",
-                billId = billId,
-                billNumber = bill.number,
-                productId = productId,
-                productName = originalLine.name,
-                quantity = quantity,
-                unit = originalLine.unit,
-                refundPaise = refund,
-                reason = reason,
-                refundMethod = refundMethod,
-                timeLabel = "Just now"
-            )
-        )
-        val index = products.indexOfFirst { it.id == productId }
-        if (index >= 0) {
-            products[index] = products[index].copy(stock = products[index].stock + quantity)
-            movements.add(0, DemoMovement("m${System.nanoTime()}", originalLine.name, "Customer return", quantity, "Just now"))
+        val allowedMethods = if (sale.method == "Udhaar" && sale.customerId != null) {
+            listOf("Udhaar reduction")
+        } else {
+            listOf("Cash", "UPI")
         }
-        if (bill.customerId != null) {
-            val customerIndex = customers.indexOfFirst { it.id == bill.customerId }
+        if (refundMethod !in allowedMethods) return false
+        val remaining = (line.quantity - returnedQuantity(billId, productId)).coerceAtLeast(0.0)
+        if (quantity > remaining + 1e-9) return false
+        val refund = previewReturnRefund(billId, productId, quantity)
+        returns.add(0, DemoReturn(
+            id = "r${System.nanoTime()}",
+            billId = billId,
+            billNumber = sale.number,
+            productId = productId,
+            productName = line.name,
+            quantity = quantity,
+            unit = line.unit,
+            refundPaise = refund,
+            reason = reason,
+            refundMethod = refundMethod,
+            timeLabel = "Just now"
+        ))
+        val productIndex = products.indexOfFirst { it.id == productId }
+        if (productIndex >= 0 && !products[productIndex].pendingSetup) {
+            products[productIndex] = products[productIndex].copy(stock = products[productIndex].stock + quantity)
+            movements.add(0, DemoMovement("m${System.nanoTime()}", line.name, "Customer return", quantity, "Just now"))
+        }
+        if (sale.customerId != null && refundMethod == "Udhaar reduction") {
+            val customerIndex = customers.indexOfFirst { it.id == sale.customerId }
             if (customerIndex >= 0) {
                 customers[customerIndex] = customers[customerIndex].copy(
                     balancePaise = (customers[customerIndex].balancePaise - refund).coerceAtLeast(0L),
                     lastActivity = "Return recorded just now"
                 )
             }
+            customerEntries.add(0, DemoCustomerEntry("ce${System.nanoTime()}", sale.customerId, "Return", "Credit return · ${sale.number}", -refund, "Just now", sale.number))
         }
         return true
     }
 
-        fun todaySalesPaise(): Long = bills.filter { it.dateLabel == "Today" }.sumOf { it.totalPaise }
-    fun todayProfitPaise(): Long = bills.filter { it.dateLabel == "Today" }.sumOf { it.profitPaise }
+    fun returnedRefundPaise(periodBills: List<DemoBill>): Long {
+        val ids = periodBills.map { it.id }.toSet()
+        return returns.filter { it.billId in ids }.sumOf { it.refundPaise }
+    }
+
+    fun netSalesPaise(periodBills: List<DemoBill>): Long =
+        (periodBills.sumOf { it.totalPaise } - returnedRefundPaise(periodBills)).coerceAtLeast(0L)
+
+    fun knownCostCoveragePercent(periodBills: List<DemoBill>): Int {
+        val lines = periodBills.flatMap { it.lines }
+        if (lines.isEmpty()) return 100
+        return ((lines.count { it.costKnown }.toDouble() / lines.size.toDouble()) * 100.0).toInt()
+    }
+
+    fun grossProfitPaise(periodBills: List<DemoBill>): Long {
+        val billIds = periodBills.map { it.id }.toSet()
+        val knownProfit = periodBills.sumOf { sale ->
+            val knownLines = sale.lines.filter { it.costKnown }
+            val knownMargin = knownLines.sumOf { ((it.unitPricePaise - it.unitCostPaise) * it.quantity).roundToLong() }
+            val knownSalesValue = knownLines.sumOf { (it.unitPricePaise * it.quantity).roundToLong() }
+            val allSalesValue = sale.lines.sumOf { (it.unitPricePaise * it.quantity).roundToLong() }
+            val discountShare = if (allSalesValue <= 0L) 0L else
+                (sale.discountPaise.toDouble() * knownSalesValue.toDouble() / allSalesValue.toDouble()).roundToLong()
+            knownMargin - discountShare
+        }
+        val returnedMargin = returns.filter { it.billId in billIds }.sumOf { item ->
+            val original = bill(item.billId)?.lines?.firstOrNull { it.productId == item.productId }
+            if (original == null || !original.costKnown) 0L
+            else item.refundPaise - (original.unitCostPaise * item.quantity).roundToLong()
+        }
+        return knownProfit - returnedMargin
+    }
+
+    fun paymentTotalPaise(periodBills: List<DemoBill>, method: String): Long {
+        val ids = periodBills.map { it.id }.toSet()
+        val gross = periodBills.filter { it.method == method }.sumOf { it.totalPaise }
+        val refunds = returns.filter { item ->
+            item.billId in ids &&
+                (if (item.refundMethod == "Udhaar reduction") "Udhaar" else item.refundMethod) == method
+        }.sumOf { it.refundPaise }
+        return (gross - refunds).coerceAtLeast(0L)
+    }
+
+    fun todaySalesPaise(): Long = netSalesPaise(bills.filter { it.dateLabel == "Today" })
+    fun todayProfitPaise(): Long = grossProfitPaise(bills.filter { it.dateLabel == "Today" })
     fun totalReceivablePaise(): Long = customers.sumOf { it.balancePaise }
-    fun lowStockProducts(): List<DemoProduct> = products.filter { it.stock <= it.lowStockAt }
-    fun bestSellerDetails(): List<DemoBestSeller> =
-        bills.flatMap { it.lines }.groupBy { it.productId }.mapNotNull { (id, lines) ->
-            val product = product(id) ?: return@mapNotNull null
+    fun lowStockProducts(): List<DemoProduct> = products.filter { !it.archived && !it.pendingSetup && it.stock <= it.lowStockAt }
+
+    fun bestSellerDetails(): List<DemoBestSeller> {
+        val allLines = bills.flatMap { sale -> sale.lines.map { sale to it } }
+        return allLines.groupBy { it.second.productId }.mapNotNull { (productId, entries) ->
+            val product = product(productId) ?: return@mapNotNull null
+            val soldQuantity = entries.sumOf { it.second.quantity }
+            val grossRevenue = entries.sumOf { (it.second.unitPricePaise * it.second.quantity).roundToLong() }
+            val allocatedDiscount = entries.sumOf { (sale, line) ->
+                val saleGross = sale.lines.sumOf { (it.unitPricePaise * it.quantity).roundToLong() }
+                val lineGross = (line.unitPricePaise * line.quantity).roundToLong()
+                if (saleGross <= 0L) 0L else
+                    (sale.discountPaise.toDouble() * lineGross.toDouble() / saleGross.toDouble()).roundToLong()
+            }
+            val knownProfit = entries.sumOf { (sale, line) ->
+                if (!line.costKnown) 0L else {
+                    val saleGross = sale.lines.sumOf { (it.unitPricePaise * it.quantity).roundToLong() }
+                    val lineGross = (line.unitPricePaise * line.quantity).roundToLong()
+                    val lineDiscount = if (saleGross <= 0L) 0L else
+                        (sale.discountPaise.toDouble() * lineGross.toDouble() / saleGross.toDouble()).roundToLong()
+                    ((line.unitPricePaise - line.unitCostPaise) * line.quantity).roundToLong() - lineDiscount
+                }
+            }
+            val returned = returns.filter { it.productId == productId }
+            val returnedQuantity = returned.sumOf { it.quantity }
+            val returnedRevenue = returned.sumOf { it.refundPaise }
+            val returnedProfit = returned.sumOf { item ->
+                val original = bill(item.billId)?.lines?.firstOrNull { it.productId == productId }
+                if (original == null || !original.costKnown) 0L
+                else item.refundPaise - (original.unitCostPaise * item.quantity).roundToLong()
+            }
+            val quantity = (soldQuantity - returnedQuantity).coerceAtLeast(0.0)
+            if (quantity <= 0.0) return@mapNotNull null
             DemoBestSeller(
                 product = product,
-                quantity = lines.sumOf { it.quantity },
-                revenuePaise = lines.sumOf { (it.unitPricePaise * it.quantity).roundToLong() },
-                profitPaise = lines.sumOf { ((it.unitPricePaise - it.unitCostPaise) * it.quantity).roundToLong() }
+                quantity = quantity,
+                revenuePaise = (grossRevenue - allocatedDiscount - returnedRevenue).coerceAtLeast(0L),
+                profitPaise = knownProfit - returnedProfit
             )
         }.sortedByDescending { it.quantity }
-
+    }
     fun bestSellers(): List<Pair<DemoProduct, Double>> =
         bestSellerDetails().map { it.product to it.quantity }
+
 }
 
 fun moneyPaise(value: Long): String =

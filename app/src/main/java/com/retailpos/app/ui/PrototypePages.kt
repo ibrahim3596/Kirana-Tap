@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -38,10 +39,101 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 
 @Composable
+fun OwnerAuthPage(store: RetailMockStore, onContinue: () -> Unit) {
+    var phone by remember { mutableStateOf(store.ownerPhone) }
+    var pin by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    OverlayFrame("Welcome to RetailPOS", "Create your shop account", onBack = {}, showBack = false) {
+        SurfaceCard {
+            Text("Your mobile number", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            FormField("Mobile number", phone, { phone = it }, "10-digit mobile number", numeric = true)
+            FormField("Create a 4-digit PIN", pin, { pin = it.filter(Char::isDigit).take(4) }, "••••", numeric = true)
+            if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
+            PrimaryAction("Continue", Modifier.fillMaxWidth()) {
+                val cleanPhone = phone.filter(Char::isDigit).takeLast(10)
+                if (cleanPhone.length != 10) error = "Enter a valid 10-digit mobile number."
+                else if (pin.length != 4) error = "Create a 4-digit PIN."
+                else {
+                    store.ownerPhone = cleanPhone
+                    store.pinConfigured = true
+                    onContinue()
+                }
+            }
+        }
+        InfoBanner("Prototype only: this screen does not send an OTP or securely save your PIN yet. Authentication will be implemented in the account/security stage.")
+    }
+}
+
+@Composable
+fun TutorialPage(store: RetailMockStore, onSkip: () -> Unit, onDone: () -> Unit) {
+    var step by remember { mutableStateOf(0) }
+    val steps = listOf(
+        "Add your stock" to "Scan barcoded products or add loose goods by quantity, purchase cost and selling price.",
+        "Make a bill" to "Scan products, edit quantities, collect cash or UPI, or add a sale to customer Udhaar.",
+        "Finish pending items" to "A product sold before stock setup can be completed later with its purchase price and remaining quantity.",
+        "Track your shop" to "My Sales shows bills and profit. Best Items shows the products customers buy most."
+    )
+    OverlayFrame("Quick shop tour", "You can replay this tutorial from Profile", onBack = onSkip, showBack = false) {
+        SurfaceCard {
+            StatusTag("STEP ${step + 1} OF ${steps.size}", TagTone.Neutral)
+            Text(steps[step].first, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(steps[step].second, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                steps.indices.forEach { index ->
+                    if (index == step) StatusTag("●", TagTone.Success) else StatusTag("○", TagTone.Neutral)
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SecondaryAction("Skip tutorial", Modifier.weight(1f), onClick = onSkip)
+            PrimaryAction(if (step == steps.lastIndex) "Finish" else "Next", Modifier.weight(1f)) {
+                if (step == steps.lastIndex) onDone() else step += 1
+            }
+        }
+        InfoBanner("This tutorial is a text walkthrough in the prototype. The original tutorial video can be connected later.")
+    }
+}
+
+@Composable
+fun ShopChoicePage(onSetupShop: () -> Unit, onJoinShop: () -> Unit) {
+    OverlayFrame("Set up your shop", "Choose how you want to get started", onBack = {}, showBack = false) {
+        SurfaceCard {
+            Text("I'm the shop owner", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("Create a new shop and start adding products, billing customers and tracking sales.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            PrimaryAction("Set up a shop", Modifier.fillMaxWidth(), onClick = onSetupShop)
+        }
+        SurfaceCard {
+            Text("I'm joining an existing shop", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("Enter a joining code shared by the shop owner. Partners and shop colleagues can use the same shop on another phone.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SecondaryAction("Join a shop", Modifier.fillMaxWidth(), onJoinShop)
+        }
+        InfoBanner("Shop joining is a UI preview. Shared stock and sales sync require the later multi-device backend.")
+    }
+}
+
+@Composable
+fun JoinShopPage(store: RetailMockStore, onBack: () -> Unit, onJoined: () -> Unit) {
+    var code by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    OverlayFrame("Join a shop", "Ask the owner for a 6-digit joining code", onBack) {
+        SurfaceCard {
+            FormField("Joining code", code, { code = it.filter(Char::isDigit).take(6) }, "6-digit code", numeric = true)
+            if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
+            PrimaryAction("Join shop", Modifier.fillMaxWidth()) {
+                if (store.joinShop(code)) onJoined()
+                else error = "Enter the 6-digit code shared by the shop owner."
+            }
+        }
+        InfoBanner("The prototype accepts a six-digit code format only. It does not yet verify a real shop invitation or sync shop data.")
+    }
+}
+
+@Composable
 private fun OverlayFrame(
     title: String,
     subtitle: String? = null,
     onBack: () -> Unit,
+    showBack: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -49,7 +141,8 @@ private fun OverlayFrame(
             modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TextButton(onClick = onBack) { Text("‹ Back") }
+            if (showBack) TextButton(onClick = onBack) { Text("‹ Back") }
+            else Spacer(Modifier.width(56.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -89,15 +182,22 @@ private fun rupeesToPaise(value: String): Long? =
     value.trim().replace(",", "").toDoubleOrNull()?.takeIf { it >= 0.0 }?.let { (it * 100.0).toLong() }
 
 @Composable
-fun SettingsPage(store: RetailMockStore, onBack: () -> Unit, onShopProfile: () -> Unit) {
+fun SettingsPage(store: RetailMockStore, onBack: () -> Unit, onShopProfile: () -> Unit, onTutorial: () -> Unit) {
     var notice by remember { mutableStateOf<String?>(null) }
+    var showJoiningCode by remember { mutableStateOf(false) }
+    var generatedCode by remember { mutableStateOf<String?>(null) }
     var receiptHeader by remember { mutableStateOf(store.receiptHeader) }
     var receiptFooter by remember { mutableStateOf(store.receiptFooter) }
     OverlayFrame("Settings", "Owner and shop preferences", onBack) {
         SurfaceCard {
             Text(store.shopName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text("Single-owner shop profile", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(if (store.joinedShopCode == null) "Shop owner account" else "Joined shop · code ${store.joinedShopCode}", color = MaterialTheme.colorScheme.onSurfaceVariant)
             PrimaryAction("Edit shop profile", Modifier.fillMaxWidth(), onClick = onShopProfile)
+            SecondaryAction("Create joining code", Modifier.fillMaxWidth()) {
+                generatedCode = store.makeJoiningCode()
+                showJoiningCode = true
+            }
+            Text("Share a joining code with a partner or colleague to connect another phone.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         SurfaceCard {
             SectionTitle("Receipt")
@@ -108,6 +208,26 @@ fun SettingsPage(store: RetailMockStore, onBack: () -> Unit, onShopProfile: () -
                 store.receiptHeader = receiptHeader.trim()
                 store.receiptFooter = receiptFooter.trim()
                 notice = "Receipt preferences updated in temporary preview data."
+            }
+        }
+        SurfaceCard {
+            SectionTitle("Language")
+            Text("Choose the language used by the app.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("English", "हिन्दी", "తెలుగు").forEach { language ->
+                    if (store.selectedLanguage == language) Button(onClick = { store.selectedLanguage = language }) { Text(language) }
+                    else OutlinedButton(onClick = { store.selectedLanguage = language }) { Text(language) }
+                }
+            }
+            SecondaryAction("Watch tutorial again", Modifier.fillMaxWidth(), onTutorial)
+        }
+        SurfaceCard {
+            SectionTitle("Free trial")
+            Text("${store.trialDaysRemaining}-day trial", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text("Try the shop workflow before choosing a plan. Plan activation and billing are not connected in this prototype.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SecondaryAction("Monthly plan", Modifier.weight(1f)) { notice = "Plan selection preview only. No payment has been taken." }
+                SecondaryAction("Annual plan", Modifier.weight(1f)) { notice = "Plan selection preview only. No payment has been taken." }
             }
         }
         SurfaceCard {
@@ -127,10 +247,10 @@ fun SettingsPage(store: RetailMockStore, onBack: () -> Unit, onShopProfile: () -
         }
         SurfaceCard {
             SectionTitle("Help and privacy")
-            Text("The first release is designed for one shop owner and local data on this device.")
+            Text("The app is designed for a shop owner and trusted people who join with an owner-generated code. Shared data sync is not connected in this prototype.")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SecondaryAction("Help", Modifier.weight(1f)) { notice = "Help preview: product setup, billing, stock, customer balances and returns." }
-                SecondaryAction("Privacy", Modifier.weight(1f)) { notice = "Privacy preview: no staff accounts or automatic cloud sync are included in the first release." }
+                SecondaryAction("Privacy", Modifier.weight(1f)) { notice = "Privacy preview: shop joining and cross-device sync are not connected yet; invitation verification and sync will be implemented in the shared-shop stage." }
             }
         }
         SurfaceCard {
@@ -138,6 +258,12 @@ fun SettingsPage(store: RetailMockStore, onBack: () -> Unit, onShopProfile: () -
             Text("RetailPOS · V3 UI prototype")
             Text("This build uses temporary in-memory sample data.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        if (showJoiningCode && generatedCode != null) AlertDialog(
+            onDismissRequest = { showJoiningCode = false },
+            title = { Text("Shop joining code") },
+            text = { Text(generatedCode.orEmpty(), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold) },
+            confirmButton = { TextButton(onClick = { showJoiningCode = false }) { Text("Done") } }
+        )
         if (notice != null) AlertDialog(
             onDismissRequest = { notice = null },
             title = { Text("Preview only") },
@@ -148,7 +274,7 @@ fun SettingsPage(store: RetailMockStore, onBack: () -> Unit, onShopProfile: () -
 }
 
 @Composable
-fun ShopSetupPage(store: RetailMockStore, onBack: () -> Unit) {
+fun ShopSetupPage(store: RetailMockStore, onBack: () -> Unit, onSaved: () -> Unit) {
     var name by remember { mutableStateOf(store.shopName) }
     var phone by remember { mutableStateOf(store.shopPhone) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -164,7 +290,7 @@ fun ShopSetupPage(store: RetailMockStore, onBack: () -> Unit) {
                     store.shopName = name.trim()
                     store.shopPhone = phone.trim()
                     store.setupComplete = true
-                    onBack()
+                    onSaved()
                 }
             }
         }
@@ -254,6 +380,213 @@ fun ProductEditorPage(
 
 
 @Composable
+fun BarcodeStockEntryPage(
+    store: RetailMockStore,
+    initialBarcode: String?,
+    onBack: () -> Unit,
+    onSaved: () -> Unit
+) {
+    var name by remember(initialBarcode) { mutableStateOf("") }
+    var barcode by remember(initialBarcode) { mutableStateOf(initialBarcode.orEmpty()) }
+    var totalCost by remember { mutableStateOf("") }
+    var quantity by remember { mutableStateOf("") }
+    var sellingPrice by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    val existing = store.productByBarcode(barcode)
+
+    LaunchedEffect(barcode) {
+        val match = store.productByBarcode(barcode)
+        if (match != null) {
+            name = match.name
+            sellingPrice = "%.2f".format(match.sellingPricePaise / 100.0)
+        } else {
+            name = ""
+            sellingPrice = ""
+        }
+    }
+
+    OverlayFrame("Stock Barcode Items", "Scan or enter a product barcode", onBack) {
+        SurfaceCard {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth().height(130.dp)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    Text("▥", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.primary)
+                    Text("Barcode scanner preview", fontWeight = FontWeight.Bold)
+                    Text("Camera scanning will be connected after UI approval.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            FormField("Barcode", barcode, { barcode = it }, "Scan or enter barcode")
+            FormField("Product name", name, { name = it }, "Name printed on the pack")
+            if (existing != null) StatusTag("Existing product · stock will be added", TagTone.Success)
+        }
+        SurfaceCard {
+            Text("Purchase details", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            FormField("Total amount paid to distributor (₹)", totalCost, { totalCost = it }, "Total for this entire purchase", numeric = true)
+            FormField("Number of pieces purchased", quantity, { quantity = it }, "e.g. 24", numeric = true)
+            FormField("Selling price per piece (₹)", sellingPrice, { sellingPrice = it }, "Per piece", numeric = true)
+            if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
+            PrimaryAction("Add to shop stock", Modifier.fillMaxWidth()) {
+                val qty = quantity.toDoubleOrNull()
+                val batchCost = rupeesToPaise(totalCost)
+                val selling = rupeesToPaise(sellingPrice)
+                when {
+                    barcode.isBlank() -> error = "Scan or enter the barcode."
+                    name.isBlank() -> error = "Enter the product name."
+                    qty == null || qty <= 0.0 || batchCost == null || selling == null || selling <= 0L ->
+                        error = "Enter valid purchase total, quantity and selling price."
+                    existing != null -> {
+                        val received = store.receiveStockBatch(existing.id, qty, batchCost)
+                        if (received) {
+                            store.updateProductSellingPrice(existing.id, selling)
+                            onSaved()
+                        } else error = "Stock could not be updated."
+                    }
+                    else -> {
+                        val saved = store.saveProduct(null, name, "", barcode, "pc", selling, 0L, 0.0, maxOf(1.0, qty * 0.1), "📦")
+                        if (saved == null) error = "A product with this barcode may already exist."
+                        else if (store.receiveStockBatch(saved.id, qty, batchCost)) onSaved()
+                        else error = "The product was created but its opening stock could not be added."
+                    }
+                }
+            }
+        }
+        InfoBanner("The app calculates purchase cost per piece from total purchase cost ÷ pieces purchased. Existing stock is updated using a weighted average cost.")
+        if (notice != null) AlertDialog(onDismissRequest = { notice = null }, title = { Text("Notice") }, text = { Text(notice.orEmpty()) }, confirmButton = { TextButton(onClick = { notice = null }) { Text("OK") } })
+    }
+}
+
+@Composable
+fun LooseStockEntryPage(store: RetailMockStore, onBack: () -> Unit, onSaved: () -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var unit by remember { mutableStateOf("kg") }
+    var totalCost by remember { mutableStateOf("") }
+    var quantity by remember { mutableStateOf("") }
+    var sellingPrice by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    OverlayFrame("Stock Loose Items", "Add goods sold by weight or volume", onBack) {
+        SurfaceCard {
+            FormField("Item name", name, { name = it }, "e.g. Sugar, Toor Dal, Rice")
+            Text("Unit", style = MaterialTheme.typography.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("kg", "g", "L", "ml").forEach { option ->
+                    if (unit == option) Button(onClick = { unit = option }) { Text(option) }
+                    else OutlinedButton(onClick = { unit = option }) { Text(option) }
+                }
+            }
+        }
+        SurfaceCard {
+            Text("Purchase details", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            FormField("Total amount paid to distributor (₹)", totalCost, { totalCost = it }, "For this entire purchase", numeric = true)
+            FormField("Quantity purchased (${unit})", quantity, { quantity = it }, "e.g. 25", numeric = true)
+            FormField("Selling price per ${unit} (₹)", sellingPrice, { sellingPrice = it }, numeric = true)
+            if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
+            PrimaryAction("Add loose item to stock", Modifier.fillMaxWidth()) {
+                val qty = quantity.toDoubleOrNull()
+                val cost = rupeesToPaise(totalCost)
+                val price = rupeesToPaise(sellingPrice)
+                if (name.isBlank() || qty == null || qty <= 0 || cost == null || price == null || price <= 0L) {
+                    error = "Enter a name, quantity, total purchase cost and selling price."
+                } else {
+                    val saved = store.addLooseProduct(name, unit, qty, cost, price)
+                    if (saved == null) error = "Loose item could not be saved." else onSaved()
+                }
+            }
+        }
+        InfoBanner("Loose-item cost per ${unit} is calculated from the total amount paid ÷ quantity purchased. Change the selling price later from the item details.")
+    }
+}
+
+@Composable
+fun UnknownBarcodeSalePage(store: RetailMockStore, barcode: String, onBack: () -> Unit, onAdded: (String) -> Unit) {
+    var name by remember(barcode) { mutableStateOf("New scanned item") }
+    var price by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    OverlayFrame("Unknown barcode", "Sell it now and complete stock details later", onBack) {
+        SurfaceCard {
+            StatusTag("Not yet in shop stock", TagTone.Warning)
+            Text("Barcode: $barcode", fontWeight = FontWeight.SemiBold)
+            FormField("Product name", name, { name = it }, "Optional product name")
+            FormField("Selling price per piece (₹)", price, { price = it }, "Enter selling price", numeric = true)
+            if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
+            PrimaryAction("Add to current bill", Modifier.fillMaxWidth()) {
+                val amount = rupeesToPaise(price)
+                if (name.isBlank() || amount == null || amount <= 0L) error = "Enter a product name and selling price."
+                else {
+                    val item = store.createPendingBarcodeProduct(name, barcode, amount)
+                    if (item == null) error = "This barcode is already saved or the item details are invalid."
+                    else if (!store.addToCart(item.id)) error = "This item could not be added to the bill."
+                    else onAdded(item.id)
+                }
+            }
+        }
+        InfoBanner("The sale can be completed now. This item will appear in Pending Items so you can add purchase cost and the remaining stock later.")
+    }
+}
+
+@Composable
+private fun PendingItemCard(store: RetailMockStore, product: DemoProduct, onSaved: () -> Unit) {
+    var purchasePrice by remember(product.id) { mutableStateOf("") }
+    var remainingStock by remember(product.id) { mutableStateOf("0") }
+    var error by remember(product.id) { mutableStateOf<String?>(null) }
+    SurfaceCard {
+        Text(product.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text("Barcode: ${product.barcode}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Sold at ${moneyPaise(product.sellingPricePaise)} per piece. Cost and stock are not complete yet.", style = MaterialTheme.typography.bodySmall)
+        FormField("Purchase price per piece (₹)", purchasePrice, { purchasePrice = it }, numeric = true)
+        FormField("Quantity currently left in your shop", remainingStock, { remainingStock = it }, numeric = true)
+        if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
+        PrimaryAction("Save item to stock", Modifier.fillMaxWidth()) {
+            val cost = rupeesToPaise(purchasePrice)
+            val qty = remainingStock.toDoubleOrNull()
+            if (cost == null || qty == null || qty < 0.0) error = "Enter a valid purchase price and remaining quantity."
+            else if (store.completePendingProduct(product.id, cost, qty)) onSaved()
+            else error = "This pending item could not be completed."
+        }
+    }
+}
+
+@Composable
+fun PendingItemsPage(store: RetailMockStore, onBack: () -> Unit) {
+    OverlayFrame("Pending Items", "Complete products sold before stock setup", onBack) {
+        if (store.pendingProducts().isEmpty()) {
+            EmptyPanel("No pending items", "Every scanned product has its purchase cost and stock details.")
+        } else {
+            Text("${store.pendingProducts().size} items need more information.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            store.pendingProducts().forEach { product ->
+                PendingItemCard(store, product) { }
+            }
+        }
+        InfoBanner("Once saved, future scans of the barcode will add the product directly to the bill.")
+    }
+}
+
+@Composable
+fun BestItemsPage(store: RetailMockStore, onBack: () -> Unit) {
+    OverlayFrame("Best Items", "Your most purchased products, ranked by quantity sold", onBack) {
+        val best = store.bestSellerDetails()
+        if (best.isEmpty()) EmptyPanel("No sales yet", "Best-selling products will appear after bills are completed.")
+        else best.forEachIndexed { index, item ->
+            SurfaceCard {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("${index + 1}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    ProductAvatar(item.product.image, size = 52)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(item.product.name, fontWeight = FontWeight.Bold)
+                        Text("${quantityLabel(item.quantity)} sold", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Revenue ${moneyPaise(item.revenuePaise)}", style = MaterialTheme.typography.bodySmall)
+                        Text("Known profit ${moneyPaise(item.profitPaise)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun BarcodeScannerPage(
     store: RetailMockStore,
     onBack: () -> Unit,
@@ -278,14 +611,14 @@ fun BarcodeScannerPage(
             FormField("Test barcode value", barcode, { barcode = it }, "Enter or simulate barcode")
             if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
             PrimaryAction("Resolve barcode", Modifier.fillMaxWidth()) {
-                val match = store.products.firstOrNull { it.barcode.isNotBlank() && it.barcode == barcode.trim() }
+                val match = store.productByBarcode(barcode)
                 if (match != null) onKnownProduct(match.id)
                 else if (barcode.isBlank()) error = "Scan or enter a barcode first."
                 else onUnknownBarcode(barcode.trim())
             }
         }
         SectionTitle("Try sample scans")
-        store.products.filter { it.barcode.isNotBlank() }.take(4).forEach { product ->
+        store.filteredProducts().filter { it.barcode.isNotBlank() }.take(4).forEach { product ->
             SurfaceCard {
                 ItemRow(product.image, product.name, product.barcode, moneyPaise(product.sellingPricePaise)) {
                     barcode = product.barcode
@@ -412,6 +745,8 @@ fun PaymentPage(
 ) {
     var method by remember { mutableStateOf("Cash") }
     var customerId by remember { mutableStateOf<String?>(null) }
+    var customerPhone by remember { mutableStateOf("") }
+    var customerName by remember { mutableStateOf("") }
     var cashReceived by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf<String?>(null) }
     val total = store.cartTotalPaise()
@@ -457,7 +792,7 @@ fun PaymentPage(
             SurfaceCard {
                 Text("Choose customer", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 store.customers.forEach { customer ->
-                    Row(modifier = Modifier.fillMaxWidth().clickable { customerId = customer.id }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(modifier = Modifier.fillMaxWidth().clickable { customerId = customer.id; customerPhone = customer.phone }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected = customerId == customer.id, onClick = { customerId = customer.id })
                         Column {
                             Text(customer.name, fontWeight = FontWeight.SemiBold)
@@ -465,11 +800,34 @@ fun PaymentPage(
                         }
                     }
                 }
+                Text("Or add/find by mobile number", style = MaterialTheme.typography.labelLarge)
+                FormField("Customer mobile number", customerPhone, { customerPhone = it }, "10-digit number", numeric = true)
+                FormField("Customer name (for a new customer)", customerName, { customerName = it }, "Name")
+                SecondaryAction("Contact list (preview)", Modifier.fillMaxWidth()) {
+                    val firstContact = store.customers.firstOrNull()
+                    if (firstContact != null) {
+                        customerPhone = firstContact.phone
+                        customerName = firstContact.name
+                        customerId = firstContact.id
+                    }
+                }
+                SecondaryAction("Use this mobile number", Modifier.fillMaxWidth()) {
+                    val customer = store.getOrCreateCustomerByPhone(customerPhone, customerName.ifBlank { "Customer" })
+                    if (customer == null) notice = "Enter a valid 10-digit mobile number."
+                    else {
+                        customerId = customer.id
+                        notice = "${customer.name} selected for this credit bill."
+                    }
+                }
             }
+        }
+        if (method == "Udhaar" && customerId != null) {
+            val customer = store.customer(customerId.orEmpty())
+            if (customer != null) InfoBanner("This bill will be added to ${customer.name}'s customer balance.")
         }
         if (method == "UPI") InfoBanner("Prototype only: this preview does not open a UPI app, send a payment request or confirm money received.")
         InfoBanner("Demo checkout only. No real payment or permanent sale record will be created.")
-        PrimaryAction("Complete demo sale", Modifier.fillMaxWidth(), enabled = total > 0L && (method != "Udhaar" || customerId != null) && (method != "Cash" || receivedPaise >= total)) {
+        PrimaryAction("Update · Create digital bill", Modifier.fillMaxWidth(), enabled = total > 0L && (method != "Udhaar" || customerId != null) && (method != "Cash" || receivedPaise >= total)) {
             onComplete(method, customerId)
         }
         if (notice != null) Text(notice.orEmpty(), color = MaterialTheme.colorScheme.error)
@@ -512,10 +870,16 @@ fun ReceiptPage(store: RetailMockStore, billId: String, onBack: () -> Unit, onRe
                     Text(moneyPaise(bill.totalPaise), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 }
                 Text("Payment: ${bill.method}")
-                Text("Gross profit (sample): ${moneyPaise(bill.profitPaise)}", color = MaterialTheme.colorScheme.tertiary)
+                bill.customerId?.let { customerId ->
+                    store.customer(customerId)?.let { customer ->
+                        Text("Customer: ${customer.name} · ${customer.phone}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Text("Known gross profit (sample): ${moneyPaise(store.grossProfitPaise(listOf(bill)))}", color = MaterialTheme.colorScheme.tertiary)
                 if (store.receiptFooter.isNotBlank()) Text(store.receiptFooter, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            PrimaryAction("Share receipt (preview)", Modifier.fillMaxWidth()) { notice = "Receipt sharing is not connected in the UI prototype. No message was sent." }
+            PrimaryAction("Share on WhatsApp (preview)", Modifier.fillMaxWidth()) { notice = "The digital bill is ready for review. WhatsApp sharing will be connected after UI sign-off; no message has been sent." }
+            SecondaryAction("Reprint bill (preview)", Modifier.fillMaxWidth()) { notice = "This reopens the same saved bill layout. Printing is not connected, and reprinting does not create another sale." }
             SecondaryAction("Start return", Modifier.fillMaxWidth(), onReturn)
             InfoBanner("This is a temporary demo receipt, not a saved financial record.")
         }
@@ -565,16 +929,38 @@ fun CustomerDetailPage(store: RetailMockStore, customerId: String, onBack: () ->
                 }
             }
             SurfaceCard {
-                Text("Recent credit bills", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                val customerBills = store.bills.filter { it.customerId == customer.id }
+                Text("Account history", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                val entries = store.customerEntries.filter { it.customerId == customer.id }
+                if (entries.isEmpty()) Text("No account activity yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                entries.forEach { entry ->
+                    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(entry.title, fontWeight = FontWeight.SemiBold)
+                            Text("${entry.kind} · ${entry.timeLabel}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text(
+                            (if (entry.amountPaise < 0) "−" else "+") + moneyPaise(kotlin.math.abs(entry.amountPaise)),
+                            fontWeight = FontWeight.Bold,
+                            color = if (entry.amountPaise < 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    ListDivider()
+                }
+            }
+            SurfaceCard {
+                Text("Credit orders", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                val customerBills = store.bills.filter { it.customerId == customer.id && it.method == "Udhaar" }
                 if (customerBills.isEmpty()) Text("No credit bills in this sample account.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 customerBills.forEach { bill ->
-                    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(bill.number, fontWeight = FontWeight.SemiBold)
                             Text("${bill.dateLabel} · ${bill.timeLabel}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Text(moneyPaise(bill.totalPaise), fontWeight = FontWeight.Bold)
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(moneyPaise(bill.totalPaise), fontWeight = FontWeight.Bold)
+                            StatusTag(if (bill.id in store.paidCreditBillIds) "Paid" else "Pending", if (bill.id in store.paidCreditBillIds) TagTone.Success else TagTone.Warning)
+                        }
                     }
                 }
             }
@@ -599,18 +985,25 @@ fun CustomerDetailPage(store: RetailMockStore, customerId: String, onBack: () ->
 
 @Composable
 fun StockReceivePage(store: RetailMockStore, productId: String?, onBack: () -> Unit, onSaved: () -> Unit) {
-    val initial = remember(productId) { productId?.let { store.product(it) } ?: store.products.firstOrNull() }
-    var selectedId by remember { mutableStateOf(initial?.id.orEmpty()) }
-    var quantity by remember { mutableStateOf("1") }
-    var cost by remember { mutableStateOf(initial?.unitCostPaise?.let { "%.2f".format(it / 100.0) } ?: "0") }
+    val initial = remember(productId) { productId?.let { store.product(it) } ?: store.products.firstOrNull { !it.pendingSetup } }
+    var selectedId by remember(productId) { mutableStateOf(initial?.id.orEmpty()) }
+    var quantity by remember { mutableStateOf("") }
+    var totalCost by remember { mutableStateOf("") }
+    var sellingPrice by remember { mutableStateOf(initial?.sellingPricePaise?.let { "%.2f".format(it / 100.0) } ?: "") }
     var error by remember { mutableStateOf<String?>(null) }
     val product = store.product(selectedId)
-    OverlayFrame("Receive stock", "Direct stock entry · no supplier required", onBack) {
+    OverlayFrame("Receive stock", "Enter the total purchase cost for this batch", onBack) {
         SurfaceCard {
             Text("Select product", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            store.products.forEach { item ->
-                Row(modifier = Modifier.fillMaxWidth().clickable { selectedId = item.id; cost = "%.2f".format(item.unitCostPaise / 100.0) }.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = selectedId == item.id, onClick = { selectedId = item.id; cost = "%.2f".format(item.unitCostPaise / 100.0) })
+            store.filteredProducts().forEach { item ->
+                Row(modifier = Modifier.fillMaxWidth().clickable {
+                    selectedId = item.id
+                    sellingPrice = "%.2f".format(item.sellingPricePaise / 100.0)
+                }.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = selectedId == item.id, onClick = {
+                        selectedId = item.id
+                        sellingPrice = "%.2f".format(item.sellingPricePaise / 100.0)
+                    })
                     Text(item.name)
                 }
             }
@@ -619,17 +1012,22 @@ fun StockReceivePage(store: RetailMockStore, productId: String?, onBack: () -> U
             ProductAvatar(product.image)
             Text(product.name, fontWeight = FontWeight.Bold)
             Text("Current stock: ${quantityLabel(product.stock)} ${product.unit}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FormField("Quantity received (${product.unit})", quantity, { quantity = it }, numeric = true)
-            FormField("Cost per ${product.unit} (₹)", cost, { cost = it }, numeric = true)
+            FormField("Quantity purchased (${product.unit})", quantity, { quantity = it }, numeric = true)
+            FormField("Total amount paid (₹)", totalCost, { totalCost = it }, "For this batch", numeric = true)
+            FormField("Selling price per ${product.unit} (₹)", sellingPrice, { sellingPrice = it }, numeric = true)
         }
         if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
         PrimaryAction("Add stock (demo)", Modifier.fillMaxWidth()) {
             val qty = quantity.toDoubleOrNull()
-            val costValue = rupeesToPaise(cost)
-            if (product == null || qty == null || qty <= 0 || costValue == null) error = "Enter a valid product, quantity and cost."
-            else if (store.receiveStock(product.id, qty, costValue)) onSaved()
-            else error = "Stock could not be received."
+            val batchCost = rupeesToPaise(totalCost)
+            val price = rupeesToPaise(sellingPrice)
+            if (product == null || qty == null || qty <= 0.0 || batchCost == null || price == null || price <= 0L) {
+                error = "Enter a valid quantity, total purchase cost and selling price."
+            } else if (store.receiveStockBatch(product.id, qty, batchCost) && store.updateProductSellingPrice(product.id, price)) {
+                onSaved()
+            } else error = "Stock could not be received."
         }
+        InfoBanner("Average purchase cost per unit is recalculated from existing stock value plus this batch's total cost.")
     }
 }
 
@@ -703,22 +1101,34 @@ fun ExpensePage(store: RetailMockStore, onBack: () -> Unit, onSaved: () -> Unit)
 
 @Composable
 fun ReturnPage(store: RetailMockStore, initialBillId: String?, onBack: () -> Unit, onSaved: () -> Unit) {
-    var selectedBillId by remember(initialBillId) { mutableStateOf(initialBillId ?: store.bills.firstOrNull()?.id.orEmpty()) }
-    var selectedProductId by remember { mutableStateOf(store.bills.firstOrNull()?.lines?.firstOrNull()?.productId.orEmpty()) }
+    val firstBillId = initialBillId ?: store.bills.firstOrNull()?.id.orEmpty()
+    var selectedBillId by remember(initialBillId) { mutableStateOf(firstBillId) }
+    var selectedProductId by remember(selectedBillId) { mutableStateOf(store.bill(selectedBillId)?.lines?.firstOrNull()?.productId.orEmpty()) }
     var quantity by remember { mutableStateOf("1") }
     var reason by remember { mutableStateOf("Customer returned item") }
-    var refundMethod by remember { mutableStateOf("Cash") }
+    var refundMethod by remember(initialBillId) {
+        mutableStateOf(
+            store.bill(firstBillId)?.let { sale ->
+                when (sale.method) {
+                    "Udhaar" -> "Udhaar reduction"
+                    "UPI" -> "UPI"
+                    else -> "Cash"
+                }
+            } ?: "Cash"
+        )
+    }
     var notice by remember { mutableStateOf<String?>(null) }
     var successReturn by remember { mutableStateOf<DemoReturn?>(null) }
     val bill = store.bill(selectedBillId)
     OverlayFrame("Process return", "Find the original bill and choose returned items", onBack) {
         SurfaceCard {
             Text("Original sale", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            if (store.bills.isEmpty()) EmptyPanel("No bills to return", "A return must be linked to an original sale.")
             store.bills.forEach { item ->
                 Row(modifier = Modifier.fillMaxWidth().clickable {
                     selectedBillId = item.id
                     selectedProductId = item.lines.firstOrNull()?.productId.orEmpty()
-                    refundMethod = if (item.method == "Udhaar") "Udhaar reduction" else item.method
+                    refundMethod = when (item.method) { "Udhaar" -> "Udhaar reduction"; "UPI" -> "UPI"; else -> "Cash" }
                 }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(selected = selectedBillId == item.id, onClick = {
                         selectedBillId = item.id
@@ -755,18 +1165,22 @@ fun ReturnPage(store: RetailMockStore, initialBillId: String?, onBack: () -> Uni
                 }
             }
             Text("Refund method", style = MaterialTheme.typography.labelLarge)
-            listOf("Cash", "UPI", "Udhaar reduction").forEach { option ->
-                val enabled = option != "Udhaar reduction" || bill.customerId != null
-                Row(modifier = Modifier.fillMaxWidth().clickable(enabled = enabled) { refundMethod = option }.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = refundMethod == option, onClick = { refundMethod = option }, enabled = enabled)
-                    Text(option, color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+            val refundOptions = if (bill.method == "Udhaar" && bill.customerId != null) {
+                listOf("Udhaar reduction")
+            } else {
+                listOf("Cash", "UPI")
+            }
+            refundOptions.forEach { option ->
+                Row(modifier = Modifier.fillMaxWidth().clickable { refundMethod = option }.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = refundMethod == option, onClick = { refundMethod = option })
+                    Text(option)
                 }
             }
             val line = bill.lines.firstOrNull { it.productId == selectedProductId }
             val alreadyReturned = line?.let { store.returnedQuantity(bill.id, it.productId) } ?: 0.0
             val remaining = ((line?.quantity ?: 0.0) - alreadyReturned).coerceAtLeast(0.0)
             val requested = quantity.toDoubleOrNull() ?: 0.0
-            val refund = ((line?.unitPricePaise ?: 0L) * requested.coerceAtLeast(0.0)).toLong()
+            val refund = if (line == null) 0L else store.previewReturnRefund(bill.id, line.productId, requested.coerceAtLeast(0.0))
             Text("Remaining returnable: ${quantityLabel(remaining)} ${line?.unit.orEmpty()}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("Refund preview: ${moneyPaise(refund)}", fontWeight = FontWeight.Bold)
         }
@@ -791,6 +1205,7 @@ fun ReturnPage(store: RetailMockStore, initialBillId: String?, onBack: () -> Uni
                         Column(modifier = Modifier.weight(1f)) {
                             Text(item.productName, fontWeight = FontWeight.SemiBold)
                             Text("${item.billNumber} · ${quantityLabel(item.quantity)} ${item.unit} · ${item.refundMethod}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(item.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Text("−${moneyPaise(item.refundPaise)}", fontWeight = FontWeight.Bold)
                     }

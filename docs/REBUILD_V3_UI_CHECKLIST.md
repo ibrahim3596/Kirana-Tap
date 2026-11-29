@@ -1,7 +1,7 @@
 # RetailPOS V3 — UI Completion Checklist
 
 **Working branch:** `rebuild/v3-foundation`  
-**Rule:** Complete in order. Do not start the production data/backend stage until every UI acceptance item is checked and the UI is reviewed.
+**Rule:** Complete the UI in order. Do not begin production data/domain implementation until the UI is reviewed. The shared-shop sync backend is a later, separate milestone and must not be represented as connected in the UI prototype.
 
 This checklist is the execution tracker. Update it in the same commit as each completed UI slice. A task is complete only when its screen, interaction, navigation and relevant states are implemented—not when a placeholder has merely been added.
 
@@ -49,8 +49,8 @@ This checklist is the execution tracker. Update it in the same commit as each co
 - [x] UI-037 — UPI handoff preview with explicit not-connected state.
 - [x] UI-038 — Udhaar payment path with customer requirement.
 - [x] UI-039 — Checkout summary, validation and demo completion.
-- [ ] UI-040 — Demo receipt details and share/reprint preview.
-- [ ] UI-041 — Cart empty, insufficient-stock, invalid-input and recovery presentation.
+- [x] UI-040 — Demo receipt details and share/reprint preview.
+- [x] UI-041 — Cart empty, insufficient-stock, invalid-input and recovery presentation.
 - [ ] UI-042 — End-to-end Sell → payment → receipt demo journey.
 
 ## 4. Product catalogue
@@ -117,13 +117,13 @@ This checklist is the execution tracker. Update it in the same commit as each co
 
 - [x] UI-110 — Reports overview with date-range affordance.
 - [x] UI-111 — Today's sales, bills, units and payment mix.
-- [ ] UI-112 — Gross profit and cost-coverage state.
+- [x] UI-112 — Gross profit and cost-coverage state.
 - [x] UI-113 — Per-bill sales and profit detail.
 - [x] UI-114 — Best-selling products by units/value/profit.
 - [x] UI-115 — Expense entry and validation.
 - [x] UI-116 — Expense list and total.
 - [x] UI-117 — Gross profit clearly separated from operating result.
-- [ ] UI-118 — Empty, unknown-cost and incomplete-data states.
+- [x] UI-118 — Empty, unknown-cost and incomplete-data states.
 - [ ] UI-119 — Report figures reconcile to the mock bills, returns and expenses.
 
 ## 10. Settings and owner tools
@@ -133,7 +133,7 @@ This checklist is the execution tracker. Update it in the same commit as each co
 - [x] UI-122 — Encrypted backup entry and confirmation state.
 - [x] UI-123 — Restore entry, file-selection preview and warning state.
 - [x] UI-124 — Help, privacy and app information.
-- [x] UI-125 — No staff, supplier, GST/tax, expiry or cloud-sync controls.
+- [x] UI-125 — No complex staff-role, supplier, GST/tax or expiry controls; basic shared-shop joining is in scope.
 
 ## 11. UI-wide quality and sign-off
 
@@ -161,3 +161,70 @@ This checklist is the execution tracker. Update it in the same commit as each co
 - [ ] BE-008 — Build encrypted backup/restore and owner security.
 - [ ] BE-009 — Replace the mock provider with production implementations.
 - [ ] BE-010 — Offline, migration, process-death and financial reconciliation verification.
+
+
+## 13. Walkthrough-led requirements (30 November 2026)
+
+The supplied Vanik/Vaanik walkthrough transcript is now the reference workflow for the V3 UI. These items supersede earlier single-user assumptions.
+
+### Onboarding and shop access
+- [x] WL-001 — Mobile-number entry and four-digit PIN creation screen.
+- [x] WL-002 — Tutorial with Next, Skip and replay-from-Profile entry.
+- [x] WL-003 — Set Up a Shop / Join a Shop choice screen.
+- [x] WL-004 — Shop owner enters a name and proceeds to Dashboard.
+- [x] WL-005 — Profile displays a generated six-digit joining code.
+- [x] WL-006 — Join screen accepts a six-digit code format and shows the preview-only boundary.
+- [ ] WL-007 — Real OTP/PIN authentication, secure PIN storage and reset/recovery.
+- [ ] WL-008 — Server-verified invitation code, expiry/revocation and access control.
+- [ ] WL-009 — Shared-shop data sync, offline queue, conflict resolution and multi-device reconciliation.
+
+### Dashboard and stock setup
+- [x] WL-010 — Dashboard makes Make Bill the primary action.
+- [x] WL-011 — Dashboard has separate Stock Barcode Items and Stock Loose Items actions.
+- [x] WL-012 — Pending Items count and completion entry point on Dashboard.
+- [x] WL-013 — My Sales and Best Items are directly reachable.
+- [x] WL-014 — Barcode stock form captures barcode, name, total distributor cost, piece count and selling price per piece.
+- [x] WL-015 — Existing barcode stock receipt adds quantity and updates moving-average cost.
+- [x] WL-016 — Loose stock form captures name, unit, total cost, purchased quantity and selling price per unit.
+- [x] WL-017 — Loose-item selling price can be edited from Product details.
+- [ ] WL-018 — Physical camera barcode scanning on supported Android devices.
+- [ ] WL-019 — Verify purchase-cost rounding and moving-average cost with automated tests.
+
+### Make Bill and Pending Items
+- [x] WL-020 — Known local barcode resolves to the saved product and adds it to the bill.
+- [x] WL-021 — Unknown barcode can be sold immediately after entering a selling price.
+- [x] WL-022 — Sold-before-stock product does not deduct nonexistent inventory.
+- [x] WL-023 — Unknown-barcode sale creates a Pending Items record.
+- [x] WL-024 — Pending item completion captures purchase price per piece and remaining stock.
+- [x] WL-025 — Completing a pending item makes future barcode scans resolve as a normal stock item.
+- [x] WL-026 — Sell screen keeps loose-item quantity entry and stock validation.
+- [x] WL-027 — Checkout creates a digital receipt in the demo flow and updates demo stock/sales.
+- [ ] WL-028 — Persist the interrupted bill and restore safely after process death.
+- [ ] WL-029 — Real WhatsApp share intent for a digital bill, with user confirmation.
+- [ ] WL-030 — Camera barcode scanning and unknown-item routing tested on physical devices.
+
+### Customers, sales and profile
+- [x] WL-040 — Credit checkout can use an existing customer or enter a mobile number.
+- [x] WL-041 — My Sales lists sales and credit orders with customer phone details.
+- [x] WL-042 — Credit orders have a Paid action that updates demo Khata balance.
+- [x] WL-043 — WhatsApp payment-reminder preview is available from a credit order.
+- [x] WL-044 — Best Items ranks products by sales quantity and shows known revenue/profit.
+- [x] WL-045 — Profile offers language selection and tutorial replay.
+- [x] WL-046 — Profile displays a 30-day trial placeholder and monthly/annual plan preview.
+- [ ] WL-047 — Real Android contact picker and permission handling.
+- [ ] WL-048 — Real WhatsApp handoff and payment reminder verification.
+- [ ] WL-049 — Subscription catalog, trial lifecycle, payment and entitlement backend.
+
+
+- [x] WL-065 — Make Bill has a dedicated Loose Items selector alongside barcode items.
+- [x] WL-066 — Receipt offers separate WhatsApp-share and reprint previews; neither claims an external action was completed.
+- [x] WL-067 — Owner-auth and shop-choice screens do not expose a misleading Back action; setup can be exited deliberately to the choice screen.
+- [x] WL-068 — Completing a pending item backfills its purchase cost into the earlier demo sale line so its known profit can be calculated.
+
+### Walkthrough acceptance
+- [ ] WL-060 — Complete owner signup → tutorial → shop setup → barcode stock → loose stock → Make Bill → Pending Items → My Sales → Udhaar Paid → Best Items → Profile.
+- [ ] WL-061 — Complete the same journey on a second phone using a verified joining code and confirm shared data sync.
+- [ ] WL-062 — Verify all totals after returns, discounts, pending-cost completion and credit collections.
+- [ ] WL-063 — Build and lint the combined walkthrough-led UI on the current branch.
+- [ ] WL-064 — Review screenshots and interaction states on a small Android phone.
+

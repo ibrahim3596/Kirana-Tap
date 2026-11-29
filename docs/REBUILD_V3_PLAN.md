@@ -3,17 +3,17 @@
 **Repository:** `ibrahim3596/retailappgpt`  
 **Working branch:** `rebuild/v3-foundation`  
 **Base:** `retailpos-v2-ui-latest` at `423458b0cdfd72f2e2eb7b74557290feb20c4b32`  
-**Status:** Product scope frozen; implementation has not started.
+**Status:** Walkthrough-led scope update; UI-first implementation is underway.
 
 The authoritative feature decisions are in [REBUILD_V3_SCOPE_DECISIONS.md](./REBUILD_V3_SCOPE_DECISIONS.md). This plan must stay aligned with that scope.
 
 ## 1. Product objective
 
-Rebuild the Android app from a clean foundation as a **single-user, offline-first shop-management app** for one shop owner.
+Rebuild the Android app from a clean foundation as an **offline-first shop-management app** with a fast owner onboarding flow and code-based joining for a trusted second phone. The shared-shop sync service is a separate backend milestone.
 
 The daily product loop is:
 
-**Add products → Sell → Track stock → Collect Udhaar → Understand profit.**
+**Set up shop → Stock barcode/loose items → Make Bill → Complete Pending Items → My Sales / Best Items.**
 
 The priority is speed and reliability at a real shop counter. The app should feel simple to a shop owner who does not want to operate an ERP.
 
@@ -35,11 +35,12 @@ The priority is speed and reliability at a real shop counter. The app should fee
 - GST, tax, HSN and all tax calculation/reporting/receipt logic.
 - Expiry dates, batches/lots, FEFO and expiry alerts.
 - Suppliers, purchase invoices, supplier ledgers/payables and supplier returns.
-- Staff accounts, roles, coworker invitations/joining codes and cashier switching.
+- Complex staff roles, payroll, attendance, staff analytics and cashier switching.
 - Editing master selling price inside the checkout/cart flow.
-- Online storefront, customer delivery ordering, multi-device cloud sync and multi-store operations in the first release.
+- Online storefront, customer delivery ordering and multi-store operations.
+- Multi-device sync is required for the shared-shop feature but is deferred to the backend stage; the UI must not pretend it already syncs.
 
-Stock can still be received without a supplier module. The owner enters the product, quantity and stock cost directly. Cost data is retained so profit can be calculated honestly.
+Stock can still be received without a supplier module. Barcode stock entry captures total batch cost, piece count and selling price per piece; loose stock entry captures item name, unit, total cost, quantity and selling price per unit. Unknown products can be sold immediately and completed later through Pending Items.
 
 ## 3. Architecture target
 
@@ -156,7 +157,7 @@ The delivery sequence is intentionally UI-first. See [REBUILD_V3_UI_FIRST_PLAN.m
 
 ### Stage 2 — implement the app backend/data layer
 
-For the approved single-device offline-first release, "backend" means the local app data and business layer, not a hosted cloud server.
+For the first implementation stage, "backend" means the local app data and business layer, not a hosted cloud server. That makes the core shop usable offline. The walkthrough also requires trusted people to join the same shop from another phone; this is a separate shared-shop backend stage after local transactions are stable.
 
 - Define domain models, integer-paise money, quantity and stock-costing policies.
 - Build Room schema, migrations and transaction tests.
@@ -191,3 +192,17 @@ V3 is ready only when:
 The selected V2 UI baseline was not build-verified. The last recorded Android CI attempt for commit `423458b0cdfd72f2e2eb7b74557290feb20c4b32` failed during Kotlin compilation in `ProductReviewScreen.kt`; later test/lint/APK steps were skipped. The V2 handoff also records that wrapper/device verification was pending.
 
 This environment can update the repository documents, but it does not have a local Android checkout/device with which to claim a V3 build or physical-device test. Implementation and verification must be reported only when actually completed.
+
+
+## 10. Shared-shop sync stage (required before Join a Shop is production-ready)
+
+The walkthrough explicitly allows a partner, colleague or trusted household member to join the same shop from another phone. Do not omit this from the product roadmap.
+
+- Owner identity and secure authentication; PIN is local app unlock, not the only remote authentication factor.
+- Server-backed shop membership and device registration.
+- One-time/expiring joining codes, revocation and audit of membership changes.
+- Shared products, stock movements, sales, credit ledger, collections and reports.
+- Offline mutation queue with idempotent replay and a visible sync state.
+- Conflict detection for concurrent stock changes and bill numbering.
+- Tests with two phones billing and receiving stock concurrently.
+- Do not revive the legacy V2 Supabase stack without auditing the schema/security and deciding whether it is suitable. No provider has been chosen yet.

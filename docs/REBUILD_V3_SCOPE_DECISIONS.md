@@ -3,11 +3,11 @@
 **Repository:** `ibrahim3596/retailappgpt`  
 **Working branch:** `rebuild/v3-foundation`  
 **Decision date:** 30 November 2026  
-**Status:** Product direction narrowed from the V2 audit and competitor reference review. This document supersedes the earlier V3 feature-inventory recommendations wherever they conflict.
+**Status:** Updated 30 November 2026 using the supplied Vanik/Vaanik walkthrough transcript. This update supersedes earlier single-user and generic-POS assumptions wherever they conflict.
 
 ## 1. Product direction
 
-Build a fast, offline-first shop-management app for a single shop owner. It should make the daily loop effortless:
+Build a fast, offline-first shop-management app for a shop owner, with a simple code-based way for trusted partners or colleagues to join the same shop from another phone. The daily loop should be effortless:
 
 **Add products → Sell → Track stock → Collect Udhaar → Understand profit.**
 
@@ -22,7 +22,7 @@ The following are out of V3 scope. Remove their screens, navigation, settings, d
 | GST and tax | **REMOVE COMPLETELY.** No GST modes, tax rates, HSN fields, tax calculations, tax line items, tax reports or tax-specific receipt content. |
 | Expiry and batch management | **REMOVE.** No expiry dates, batch/lot records, FEFO allocation or expiry alerts. |
 | Suppliers and purchasing | **REMOVE.** No supplier directory, supplier ledgers, purchase invoices, supplier payables, purchase returns or supplier workflows. |
-| Staff and coworker access | **REMOVE.** No staff invitations, joining codes, roles, cashier switching, staff PINs or staff activity screens. This is a single-user app. |
+| Shared-shop access | **KEEP A BASIC JOIN FLOW.** The owner can generate a joining code; a partner, colleague or trusted household member can join the same shop from another phone. Do not build complex staff roles, attendance, payroll, cashier switching or staff analytics in this version. Secure code validation and shared data sync are required backend work; UI-only flows must be labelled as previews. |
 | In-checkout price editing | **REMOVE from the billing flow.** Do not let a cashier alter a product's master selling price while preparing a bill. |
 
 Do not retain dormant GST/tax logic as a hidden toggle. The active product has no GST/tax feature.
@@ -31,12 +31,14 @@ Do not retain dormant GST/tax logic as a hidden toggle. The active product has n
 
 ### A. Sell / billing
 
-**Keep and make this the fastest workflow in the app.**
+**Keep and make this the fastest workflow in the app.** The primary entry is Make Bill on the dashboard. Known barcodes should add immediately; an unknown barcode must still be sellable after entering a selling price, then sent to Pending Items for later stock completion.
 
 - Search by product name, SKU and barcode.
 - Scan a barcode using the camera and add the matched product to the current bill.
+- Add an unknown barcode to the current bill after entering its selling price, without forcing full stock setup first.
+- Put such sold-before-stock products in a Pending Items queue; later capture purchase cost per piece and current remaining quantity to activate the product for future scans.
 - Add products manually when no barcode exists.
-- Support count items and loose quantities (for example, kg, g, litre and ml).
+- Support count items and loose quantities (for example, kg, g, litre and ml), with a dedicated Loose Items picker in billing.
 - Edit quantity, remove a line, and review the bill before collecting payment.
 - Support cash, UPI/payment handoff and customer Udhaar. Card recording can remain a later optional payment method.
 - Record cash tendered and calculate change.
@@ -90,12 +92,15 @@ Barcode lookup is the dependable baseline. OCR/image enrichment improves the set
 
 ### D. Stock
 
-**Keep simple stock control; remove expiry complexity.**
+**Keep simple stock control; remove expiry complexity.** Provide separate Stock Barcode Items and Stock Loose Items entry paths.
 
 - Show on-hand quantity for each product.
 - Show healthy, low-stock and out-of-stock states.
 - Decrease stock atomically when a sale is completed.
-- Add stock using a straightforward stock-receive form: product, quantity received and total/unit cost.
+- For barcode items, capture total amount paid for the batch, number of pieces purchased and selling price per piece; derive purchase cost per piece.
+- For loose items, capture item name, unit (kg/g/L/ml), total purchase amount, quantity purchased and selling price per unit.
+- Let an owner change a loose item's selling price from its item details.
+- Add stock to an existing product using total batch purchase cost and quantity received; calculate moving-average unit cost.
 - Allow a manual stock count/adjustment with a reason.
 - Keep a movement history for sale, stock received, adjustment, damage/loss and return.
 - Provide low-stock filtering and a simple shopping/reminder list if it can be built without supplier purchasing.
@@ -151,14 +156,18 @@ Keep this focused on customer receivables. There is no supplier ledger or suppli
 
 Profit definitions must be visible and consistent. Use return-adjusted sales and cost. Mark incomplete cost coverage as unknown/partial; do not turn missing purchase cost into a fake high margin.
 
-### I. Single-user security
+### I. Account, onboarding and shared-shop access
 
-**Remove staff management and all multi-user concepts.**
+**Keep simple owner onboarding and a basic join-by-code flow.**
 
-- One owner profile for one shop on the device.
-- No staff roles, employee invitations, joining codes, cashier switching or role-based screens.
-- Retain a simple owner-level app lock (PIN/device authentication) and safe session handling where appropriate.
-- Do not build staff audit trails. Keep ordinary transaction history and timestamps for business records.
+- First launch: enter mobile number and create a four-digit PIN.
+- Show a short tutorial with Skip and replay-from-Profile options.
+- Offer Set Up a Shop and Join a Shop as the two next actions.
+- Shop setup asks for the shop name and takes the owner to the dashboard.
+- The owner can generate a joining code from Profile. A partner, shop colleague or trusted household member can enter that code on another phone.
+- Do not build complex staff roles, attendance, payroll or employee analytics in this release. Any joined member has shop access in the first shared-shop model.
+- Secure authentication, invitation expiry/revocation and multi-device data sync are backend requirements; the current UI may only preview them.
+- Keep a clear owner PIN reset and account recovery policy for production.
 
 ### J. Store identity, offline use and backup
 
@@ -169,7 +178,7 @@ Profit definitions must be visible and consistent. Use return-adjusted sales and
 - Keep the app local-first: billing, product lookup, stock, customer ledger and reports must work without internet.
 - Keep reliable encrypted backup and restore with integrity checks and a safe rollback path.
 - Do not enable unencrypted Android OS backup for the POS database.
-- Do not add cloud sync, multi-device or multi-store support to the first release.
+- Cross-device shop joining is part of the product requirement. Local-first billing should continue when offline; shared-shop changes must sync safely when connectivity returns. The UI phase only previews joining. Implement secure invitation validation, conflict handling and sync as a separate backend milestone before advertising multi-device support. Multi-store tenancy remains out of scope.
 
 ## 4. Competitor reference: Vittakosh
 
@@ -195,15 +204,14 @@ The owner also supplied this walkthrough URL: https://youtu.be/fVDVS6IfO1A. Dire
 
 ## 5. Simplified app navigation
 
-Use a single-user, shop-owner-first information architecture:
+Use a dashboard-led, shop-owner-first information architecture:
 
-1. **Home** — today's sales/profit, low stock, recent bills and amount customers owe.
-2. **Sell** — search/scan, cart, payment and receipt; make this the primary action.
-3. **Products** — catalogue, product settings, selling price/cost and intelligent capture.
-4. **Stock** — on-hand, stock receive, manual adjustment and movement history.
-5. **Customers** — Udhaar balances, payment collection and statements.
-6. **Reports** — sales, profit, best sellers and expenses.
-7. **Settings** — shop name, owner lock, receipt preferences, backup/restore.
+1. **Dashboard** — Make Bill, Stock Barcode Items, Stock Loose Items, Pending Items, today's summary and shortcuts to My Sales/Best Items.
+2. **Make Bill** — scan known items, quick-sell unknown barcodes, select loose items, change quantity, collect cash/UPI or attach Udhaar.
+3. **Stock** — separate barcode and loose-item lists, product detail, selling-price changes, stock receiving and movement history.
+4. **My Sales** — today's sales/profit, every order, credit order details, WhatsApp reminder and Paid action.
+5. **Best Items** — rank products by quantity sold, then show revenue/profit where known.
+6. **Customers / Profile** — customer mobile numbers and balances; owner profile, language, tutorial, trial/plan information and joining-code generation.
 
 Navigation may be simplified further after usability testing. Do not recreate the competitor's exact three-tab or screen layout.
 
@@ -220,15 +228,15 @@ Navigation may be simplified further after usability testing. Do not recreate th
 - Export Room schemas and test supported migrations/backups.
 - Keep camera, barcode/OCR, speech and backup behind platform interfaces.
 - Do not carry forward V2's large MainActivity orchestration, direct UI-to-DAO calls, hard-coded store IDs, Double-based money, stale backup schema constant or obsolete compatibility wrappers without audit.
-- Do not revive the legacy Supabase/cloud-sync stack for this single-device milestone.
+- Do not revive the legacy Supabase/cloud-sync stack blindly. Shared-shop joining and multi-device sync are a product requirement from the walkthrough, but must be designed as a separate audited backend stage rather than copied from V2.
 
 ## 7. Build order
 
 ### Phase 0 — product and data contract
 - Freeze this scope.
 - Inventory retained V2 business rules and identify code to reuse only after tests.
-- Define the single-user data model, stock costing policy, sales/return snapshots and acceptance tests.
-- Remove GST/tax, expiry/batch, supplier and staff concepts from the V3 target model.
+- Define the one-shop owner/member access model, device identity, stock costing policy, sales/return snapshots and acceptance tests.
+- Remove GST/tax, expiry/batch, supplier and complex staff-role concepts from the V3 target model; retain basic joining-code membership.
 
 ### Phase 1 — clean foundation
 - Establish a reproducible Gradle build, one Activity, navigation, design system, local database and owner profile.
@@ -248,7 +256,15 @@ Navigation may be simplified further after usability testing. Do not recreate th
 - Low-stock insights and reliable backup/restore.
 - Localization plumbing and language selection after product validation.
 
-### Phase 4 — release verification
+### Phase 4 — shared-shop backend
+- Design secure owner accounts, member identity and shop membership.
+- Generate server-verified, expiring/revocable joining codes.
+- Implement shared product, stock, sale, customer and report synchronization.
+- Implement offline operation queue, idempotent replay, conflict detection/resolution and sync status.
+- Test concurrent billing and stock updates from two or more phones.
+- Do not enable the Join a Shop feature in production until access control and sync reconciliation pass.
+
+### Phase 5 — release verification
 - Clean build from a fresh checkout.
 - Unit and database integration tests.
 - Sale/return/payment/stock/Khata reconciliation tests.
@@ -260,7 +276,7 @@ Navigation may be simplified further after usability testing. Do not recreate th
 ## 8. Release acceptance gates
 
 V3 is not ready until:
-- A single owner can set up the shop and start billing without staff setup.
+- An owner can register with mobile/PIN, view or skip the tutorial, choose Set Up Shop, name the shop and reach the dashboard; a second phone can enter an owner-generated joining code once the sync backend is implemented.
 - A product can be found by name or barcode, or created manually.
 - Unknown product capture has a safe review/correction path and avoids duplicate products.
 - Selling-price changes are managed outside checkout and do not alter historical bills.
@@ -271,3 +287,21 @@ V3 is not ready until:
 - Expenses are separated from gross profit and operating result.
 - Core workflows work offline and survive process interruption.
 - Encrypted backup/restore is tested end-to-end.
+
+
+## 9. Walkthrough-led UI requirements
+
+The supplied Vanik/Vaanik walkthrough transcript is an explicit product reference for the UI. These requirements refine the earlier generic navigation:
+
+- Dashboard action order: Make Bill; Stock Barcode Items; Stock Loose Items; Pending Items; My Sales; Best Items.
+- Barcode stock setup captures barcode/product identity, total distributor payment for the batch, pieces purchased and selling price per piece.
+- Loose-item setup captures name, unit, total distributor payment, quantity purchased and selling price per unit.
+- Billing a known barcode is immediate. Billing an unknown barcode is also allowed after entering its selling price; complete its purchase cost and remaining stock later through Pending Items.
+- Loose goods can be added from a dedicated picker, with decimal quantities.
+- A digital bill is generated only after the payment/update action; WhatsApp sharing is a separate owner-initiated handoff.
+- Credit checkout accepts an existing customer mobile or a newly entered phone number. Sales history exposes credit details, WhatsApp reminder and Paid settlement.
+- My Sales and Best Items are first-class destinations, not buried under a generic reports menu.
+- Profile contains language selection, tutorial replay, trial/plan display and joining-code generation.
+- The transcript describes a 30-day free trial. Show this as a prototype placeholder; do not claim subscription billing or plan pricing is live until commercial terms are approved.
+- Shared-shop join and sync UI can be prototyped now. Do not simulate verified invitations, remote access control or successful cross-device sync.
+
