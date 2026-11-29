@@ -1,0 +1,192 @@
+package com.retailpos.app.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+
+enum class MainTab(val label: String, val symbol: String) {
+    Home("Home", "⌂"),
+    Sell("Sell", "＋"),
+    Products("Products", "▦"),
+    Stock("Stock", "▤"),
+    Customers("Customers", "♡"),
+    Reports("Reports", "▥")
+}
+
+sealed interface RetailOverlay {
+    data object Settings : RetailOverlay
+    data object ShopSetup : RetailOverlay
+    data object Capture : RetailOverlay
+    data object Payment : RetailOverlay
+    data object Expense : RetailOverlay
+    data class Return(val billId: String? = null) : RetailOverlay
+    data class ProductEditor(val productId: String?) : RetailOverlay
+    data class CustomerDetail(val customerId: String) : RetailOverlay
+    data class StockReceive(val productId: String?) : RetailOverlay
+    data class StockAdjust(val productId: String?) : RetailOverlay
+    data class Receipt(val billId: String) : RetailOverlay
+}
+
+@Composable
+fun RetailPosApp() {
+    val store = remember { RetailMockStore() }
+    var selectedTab by remember { mutableStateOf(MainTab.Home) }
+    var overlay by remember { mutableStateOf<RetailOverlay?>(if (!store.setupComplete) RetailOverlay.ShopSetup else null) }
+    var shopSetupFromSettings by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = overlay != null) { overlay = null }
+
+    Scaffold(
+        containerColor = androidx.compose.material3.MaterialTheme.colorScheme.background,
+        bottomBar = {
+            if (overlay == null) {
+                NavigationBar {
+                    MainTab.entries.forEach { tab ->
+                        NavigationBarItem(
+                            selected = selectedTab == tab,
+                            onClick = {
+                                selectedTab = tab
+                                store.searchQuery = ""
+                            },
+                            icon = { Text(tab.symbol) },
+                            label = { Text(tab.label, maxLines = 1) }
+                        )
+                    }
+                }
+            }
+        }
+    ) { padding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(if (overlay == null) padding else PaddingValues(0.dp))
+        ) {
+            val closeOverlay: () -> Unit = { overlay = null }
+            when (val page = overlay) {
+                null -> when (selectedTab) {
+                    MainTab.Home -> HomeTab(
+                        store = store,
+                        onSell = { selectedTab = MainTab.Sell },
+                        onSettings = { overlay = RetailOverlay.Settings },
+                        onNavigate = { selectedTab = it },
+                        onCustomer = { overlay = RetailOverlay.CustomerDetail(it) },
+                        onReceipt = { overlay = RetailOverlay.Receipt(it) }
+                    )
+                    MainTab.Sell -> SellTab(
+                        store = store,
+                        onCapture = { overlay = RetailOverlay.Capture },
+                        onPayment = { overlay = RetailOverlay.Payment }
+                    )
+                    MainTab.Products -> ProductsTab(
+                        store = store,
+                        onNewProduct = { overlay = RetailOverlay.ProductEditor(null) },
+                        onCapture = { overlay = RetailOverlay.Capture },
+                        onEditProduct = { overlay = RetailOverlay.ProductEditor(it) }
+                    )
+                    MainTab.Stock -> StockTab(
+                        store = store,
+                        onReceive = { overlay = RetailOverlay.StockReceive(it) },
+                        onAdjust = { overlay = RetailOverlay.StockAdjust(it) }
+                    )
+                    MainTab.Customers -> CustomersTab(
+                        store = store,
+                        onCustomer = { overlay = RetailOverlay.CustomerDetail(it) },
+                        onAddCustomer = { overlay = RetailOverlay.CustomerDetail("new") }
+                    )
+                    MainTab.Reports -> ReportsTab(
+                        store = store,
+                        onReceipt = { overlay = RetailOverlay.Receipt(it) },
+                        onExpense = { overlay = RetailOverlay.Expense }
+                    )
+                }
+                RetailOverlay.Settings -> SettingsPage(
+                    store = store,
+                    onBack = closeOverlay,
+                    onShopProfile = { shopSetupFromSettings = true; overlay = RetailOverlay.ShopSetup }
+                )
+                RetailOverlay.ShopSetup -> ShopSetupPage(store = store, onBack = {
+                    overlay = if (shopSetupFromSettings) RetailOverlay.Settings else null
+                    shopSetupFromSettings = false
+                })
+                RetailOverlay.Capture -> CaptureReviewPage(
+                    store = store,
+                    onBack = closeOverlay,
+                    onSaved = { productId ->
+                        store.searchQuery = ""
+                        overlay = null
+                        selectedTab = MainTab.Products
+                    },
+                    onAddToBill = { productId ->
+                        store.addToCart(productId)
+                        selectedTab = MainTab.Sell
+                        overlay = null
+                    }
+                )
+                RetailOverlay.Payment -> PaymentPage(
+                    store = store,
+                    onBack = closeOverlay,
+                    onComplete = { method, customerId ->
+                        val sale = store.completeDemoSale(method, customerId)
+                        if (sale != null) overlay = RetailOverlay.Receipt(sale.id)
+                    }
+                )
+                RetailOverlay.Expense -> ExpensePage(
+                    store = store,
+                    onBack = closeOverlay,
+                    onSaved = closeOverlay
+                )
+                is RetailOverlay.Return -> ReturnPage(
+                    store = store,
+                    initialBillId = page.billId,
+                    onBack = closeOverlay,
+                    onSaved = closeOverlay
+                )
+                is RetailOverlay.ProductEditor -> ProductEditorPage(
+                    store = store,
+                    productId = page.productId,
+                    onBack = closeOverlay,
+                    onSaved = { saved ->
+                        overlay = null
+                        selectedTab = MainTab.Products
+                    }
+                )
+                is RetailOverlay.CustomerDetail -> CustomerDetailPage(
+                    store = store,
+                    customerId = page.customerId,
+                    onBack = closeOverlay
+                )
+                is RetailOverlay.StockReceive -> StockReceivePage(
+                    store = store,
+                    productId = page.productId,
+                    onBack = closeOverlay,
+                    onSaved = closeOverlay
+                )
+                is RetailOverlay.StockAdjust -> StockAdjustPage(
+                    store = store,
+                    productId = page.productId,
+                    onBack = closeOverlay,
+                    onSaved = closeOverlay
+                )
+                is RetailOverlay.Receipt -> ReceiptPage(
+                    store = store,
+                    billId = page.billId,
+                    onBack = closeOverlay,
+                    onReturn = { overlay = RetailOverlay.Return(page.billId) }
+                )
+            }
+        }
+    }
+}
