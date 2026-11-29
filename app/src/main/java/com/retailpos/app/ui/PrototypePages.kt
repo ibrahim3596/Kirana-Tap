@@ -299,6 +299,82 @@ fun ShopSetupPage(store: RetailMockStore, onBack: () -> Unit, onSaved: () -> Uni
 }
 
 @Composable
+fun ProductDetailPage(
+    store: RetailMockStore,
+    productId: String,
+    onBack: () -> Unit,
+    onEdit: () -> Unit
+) {
+    val product = store.product(productId)
+    OverlayFrame(product?.name ?: "Product details", "Product information and stock history", onBack) {
+        if (product == null || product.archived) {
+            EmptyPanel("Product not found", "This product is no longer in the active catalogue.")
+        } else {
+            SurfaceCard {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ProductAvatar(product.image, size = 64)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(product.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(product.brand.ifBlank { if (product.isLoose) "Loose item" else "Unbranded" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        StatusTag(
+                            when {
+                                product.stock <= 0 -> "Out of stock"
+                                product.stock <= product.lowStockAt -> "Low stock"
+                                else -> "In stock"
+                            },
+                            when {
+                                product.stock <= 0 -> TagTone.Danger
+                                product.stock <= product.lowStockAt -> TagTone.Warning
+                                else -> TagTone.Success
+                            }
+                        )
+                    }
+                }
+                PrimaryAction("Edit selling price and product details", Modifier.fillMaxWidth(), onClick = onEdit)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MetricCard("Selling price", moneyPaise(product.sellingPricePaise), "Per ${product.unit}", Modifier.weight(1f), MaterialTheme.colorScheme.primary)
+                MetricCard("Purchase cost", if (product.unitCostPaise > 0L) moneyPaise(product.unitCostPaise) else "Unknown", "Per ${product.unit}", Modifier.weight(1f), MaterialTheme.colorScheme.tertiary)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MetricCard("Stock on hand", "${quantityLabel(product.stock)} ${product.unit}", "Current quantity", Modifier.weight(1f))
+                MetricCard("Low-stock alert", "${quantityLabel(product.lowStockAt)} ${product.unit}", "Alert threshold", Modifier.weight(1f), MaterialTheme.colorScheme.primary)
+            }
+            SurfaceCard {
+                SectionTitle("Product identifiers")
+                if (product.barcode.isNotBlank()) ItemRow("▥", "Barcode", product.barcode, "")
+                if (product.sku.isNotBlank()) ItemRow("⌗", "Shop SKU", product.sku, "")
+                product.mrpPaise?.let { mrp -> ItemRow("₹", "MRP", "Printed maximum retail price", moneyPaise(mrp)) }
+                ItemRow(if (product.isLoose) "⚖️" else "📦", "Selling unit", if (product.isLoose) "Loose item" else "Packaged item", product.unit)
+            }
+            SurfaceCard {
+                SectionTitle("Movement history")
+                val movements = store.movements.filter { it.productName == product.name }
+                if (movements.isEmpty()) {
+                    EmptyPanel("No stock activity yet", "Stock receipts, sales, adjustments and returns will appear here.")
+                } else {
+                    movements.forEach { movement ->
+                        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(movement.description, fontWeight = FontWeight.SemiBold)
+                                Text(movement.timeLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text(
+                                (if (movement.quantity > 0) "+" else "") + quantityLabel(movement.quantity) + " ${product.unit}",
+                                fontWeight = FontWeight.Bold,
+                                color = if (movement.quantity < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary
+                            )
+                        }
+                        ListDivider()
+                    }
+                }
+            }
+            InfoBanner("This is a UI preview backed by sample data. Production stock history will come from the inventory movement ledger.")
+        }
+    }
+}
+
+@Composable
 fun ProductEditorPage(
     store: RetailMockStore,
     productId: String?,

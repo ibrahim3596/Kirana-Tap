@@ -318,6 +318,7 @@ fun ProductsTab(
     store: RetailMockStore,
     onNewProduct: () -> Unit,
     onCapture: () -> Unit,
+    onProduct: (String) -> Unit,
     onEditProduct: (String) -> Unit
 ) {
     LazyColumn(modifier = Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -333,11 +334,14 @@ fun ProductsTab(
         items(store.filteredProducts(), key = { it.id }) { product ->
             SurfaceCard {
                 ItemRow(product.image, product.name, "${product.brand.ifBlank { "Unbranded" }} · ${product.unit}", moneyPaise(product.sellingPricePaise)) {
-                    onEditProduct(product.id)
+                    onProduct(product.id)
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Stock: ${quantityLabel(product.stock)} ${product.unit}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(onClick = { onEditProduct(product.id) }) { Text("Edit product") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { onProduct(product.id) }) { Text("Details") }
+                        TextButton(onClick = { onEditProduct(product.id) }) { Text("Edit") }
+                    }
                 }
             }
         }

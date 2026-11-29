@@ -43,6 +43,7 @@ sealed interface RetailOverlay {
     data object Payment : RetailOverlay
     data object Expense : RetailOverlay
     data class Return(val billId: String? = null) : RetailOverlay
+    data class ProductDetail(val productId: String) : RetailOverlay
     data class ProductEditor(val productId: String?) : RetailOverlay
     data class CustomerDetail(val customerId: String) : RetailOverlay
     data class StockReceive(val productId: String?) : RetailOverlay
@@ -154,7 +155,8 @@ fun RetailPosApp() {
                         store = store,
                         onNewProduct = { overlay = RetailOverlay.ProductEditor(null) },
                         onCapture = { overlay = RetailOverlay.Capture() },
-                        onEditProduct = { overlay = RetailOverlay.ProductEditor(it) }
+                        onProduct = { overlay = RetailOverlay.ProductDetail(it) },
+                        onEditProduct = { overlay = RetailOverlay.ProductDetail(it) }
                     )
                     MainTab.Stock -> StockTab(
                         store = store,
@@ -266,12 +268,18 @@ fun RetailPosApp() {
                     onBack = closeOverlay,
                     onSaved = closeOverlay
                 )
+                is RetailOverlay.ProductDetail -> ProductDetailPage(
+                    store = store,
+                    productId = page.productId,
+                    onBack = closeOverlay,
+                    onEdit = { overlay = RetailOverlay.ProductEditor(page.productId) }
+                )
                 is RetailOverlay.ProductEditor -> ProductEditorPage(
                     store = store,
                     productId = page.productId,
                     onBack = closeOverlay,
                     onSaved = { saved ->
-                        overlay = null
+                        overlay = if (page.productId == null) null else RetailOverlay.ProductDetail(saved.id)
                         selectedTab = MainTab.Products
                     }
                 )

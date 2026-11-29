@@ -83,7 +83,7 @@ This checklist is the execution tracker. Update it in the same commit as each co
 
 - [x] UI-080 — Stock summary cards: total, low and out of stock.
 - [x] UI-081 — Stock list search/filter.
-- [ ] UI-082 — Product stock detail and movement history.
+- [x] UI-082 — Product stock detail and movement history.
 - [x] UI-083 — Receive stock form with quantity and unit cost.
 - [x] UI-084 — Manual stock adjustment with increase/decrease.
 - [x] UI-085 — Require adjustment reason.
@@ -148,6 +148,8 @@ This checklist is the execution tracker. Update it in the same commit as each co
 - [ ] UI-138 — Remove all dead buttons and placeholder navigation.
 - [ ] UI-139 — Record final UI review notes and known limitations.
 - [ ] UI-140 — UI sign-off: freeze the screen contracts before backend implementation.
+
+- [x] UI-141 — Product detail screen shows selling price, purchase cost, unit, barcode/SKU/MRP, stock status and movement history; master-price changes open the separate editor.
 
 ## 12. Backend gate — do not start before UI-140
 
