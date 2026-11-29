@@ -104,6 +104,8 @@ data class DemoReturn(
 class RetailMockStore {
     var shopName by mutableStateOf("Your Shop")
     var shopPhone by mutableStateOf("")
+    var receiptHeader by mutableStateOf("")
+    var receiptFooter by mutableStateOf("Thank you for shopping with us!")
     var setupComplete by mutableStateOf(false)
     var searchQuery by mutableStateOf("")
     var lastReceiptId by mutableStateOf<String?>(null)

@@ -364,6 +364,7 @@ fun ReportsTab(
     val cashTotal = todayBills.filter { it.method == "Cash" }.sumOf { it.totalPaise }
     val upiTotal = todayBills.filter { it.method == "UPI" }.sumOf { it.totalPaise }
     val udhaarTotal = todayBills.filter { it.method == "Udhaar" }.sumOf { it.totalPaise }
+    val todayItemsSold = todayBills.sumOf { it.itemCount }
     LazyColumn(modifier = Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             ScreenTitle("Reports", "Understand how your shop is doing", trailing = { TextButton(onClick = onExpense) { Text("＋ Expense") } })
@@ -374,6 +375,10 @@ fun ReportsTab(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetricCard("Udhaar", moneyPaise(store.totalReceivablePaise()), "Customers owe", Modifier.weight(1f))
                 MetricCard("Expenses", moneyPaise(store.expenses.sumOf { it.amountPaise }), "${store.expenses.size} entries", Modifier.weight(1f), ColorToken.Warning)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MetricCard("Items sold", quantityLabel(todayItemsSold), "Today", Modifier.weight(1f))
+                MetricCard("Bills", todayBills.size.toString(), "Today", Modifier.weight(1f))
             }
             SurfaceCard {
                 Text("Payment mix", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)

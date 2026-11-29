@@ -5,7 +5,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -96,7 +95,7 @@ fun SurfaceCard(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-    ) { Column(modifier = Modifier.padding(16.dp), content = content) }
+    ) { Column(modifier = Modifier.padding(16.dp)) { content() } }
 }
 
 @Composable
@@ -217,7 +216,7 @@ fun ItemRow(
     trailing: String,
     onClick: (() -> Unit)? = null
 ) {
-    val content: @Composable ColumnScope.() -> Unit = {
+    val content: @Composable () -> Unit = {
         Row(
             modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,

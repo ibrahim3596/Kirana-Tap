@@ -109,14 +109,14 @@ This checklist is the execution tracker. Update it in the same commit as each co
 - [x] UI-102 — Select returned items and quantities.
 - [x] UI-103 — Require return reason.
 - [x] UI-104 — Refund method/amount preview.
-- [ ] UI-105 — Return confirmation and receipt/history.
+- [x] UI-105 — Return confirmation and receipt/history.
 - [x] UI-106 — Update mock stock and customer Udhaar state.
 - [x] UI-107 — Invalid/over-quantity return state.
 
 ## 9. Expenses and reports
 
 - [x] UI-110 — Reports overview with date-range affordance.
-- [ ] UI-111 — Today's sales, bills, units and payment mix.
+- [x] UI-111 — Today's sales, bills, units and payment mix.
 - [ ] UI-112 — Gross profit and cost-coverage state.
 - [x] UI-113 — Per-bill sales and profit detail.
 - [x] UI-114 — Best-selling products by units/value/profit.
@@ -128,11 +128,11 @@ This checklist is the execution tracker. Update it in the same commit as each co
 
 ## 10. Settings and owner tools
 
-- [ ] UI-120 — Shop identity and receipt display settings.
+- [x] UI-120 — Shop identity and receipt display settings.
 - [x] UI-121 — Owner app-lock screen/settings preview.
 - [x] UI-122 — Encrypted backup entry and confirmation state.
 - [x] UI-123 — Restore entry, file-selection preview and warning state.
-- [ ] UI-124 — Help, privacy and app information.
+- [x] UI-124 — Help, privacy and app information.
 - [x] UI-125 — No staff, supplier, GST/tax, expiry or cloud-sync controls.
 
 ## 11. UI-wide quality and sign-off

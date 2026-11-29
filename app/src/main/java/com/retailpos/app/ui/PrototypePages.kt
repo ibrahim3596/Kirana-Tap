@@ -91,6 +91,8 @@ private fun rupeesToPaise(value: String): Long? =
 @Composable
 fun SettingsPage(store: RetailMockStore, onBack: () -> Unit, onShopProfile: () -> Unit) {
     var notice by remember { mutableStateOf<String?>(null) }
+    var receiptHeader by remember { mutableStateOf(store.receiptHeader) }
+    var receiptFooter by remember { mutableStateOf(store.receiptFooter) }
     OverlayFrame("Settings", "Owner and shop preferences", onBack) {
         SurfaceCard {
             Text(store.shopName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -100,8 +102,13 @@ fun SettingsPage(store: RetailMockStore, onBack: () -> Unit, onShopProfile: () -
         SurfaceCard {
             SectionTitle("Receipt")
             Text("Shop name: ${store.shopName}")
-            Text("Tax rows are not part of this product.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            SecondaryAction("Receipt preferences (preview)", Modifier.fillMaxWidth()) { notice = "Receipt preferences will be connected in the persistence stage. This preview does not save a receipt template." }
+            FormField("Receipt header (optional)", receiptHeader, { receiptHeader = it }, "Store contact or short note")
+            FormField("Receipt footer", receiptFooter, { receiptFooter = it }, "Thank you for shopping with us!")
+            PrimaryAction("Save receipt preferences", Modifier.fillMaxWidth()) {
+                store.receiptHeader = receiptHeader.trim()
+                store.receiptFooter = receiptFooter.trim()
+                notice = "Receipt preferences updated in temporary preview data."
+            }
         }
         SurfaceCard {
             SectionTitle("App lock")
@@ -112,10 +119,18 @@ fun SettingsPage(store: RetailMockStore, onBack: () -> Unit, onShopProfile: () -
         SurfaceCard {
             SectionTitle("Backup and restore")
             Text("Encrypted local backup", fontWeight = FontWeight.SemiBold)
-            Text("Your shop data should remain under your control. Backup and restore will be implemented after the UI is frozen.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Backup and restore will be implemented after the UI is frozen. No data is uploaded in this preview.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SecondaryAction("Create backup", Modifier.weight(1f)) { notice = "Demo only: no backup file has been created." }
                 SecondaryAction("Restore", Modifier.weight(1f)) { notice = "Demo only: no file was selected and no data was changed." }
+            }
+        }
+        SurfaceCard {
+            SectionTitle("Help and privacy")
+            Text("The first release is designed for one shop owner and local data on this device.")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SecondaryAction("Help", Modifier.weight(1f)) { notice = "Help preview: product setup, billing, stock, customer balances and returns." }
+                SecondaryAction("Privacy", Modifier.weight(1f)) { notice = "Privacy preview: no staff accounts or automatic cloud sync are included in the first release." }
             }
         }
         SurfaceCard {
@@ -471,6 +486,8 @@ fun ReceiptPage(store: RetailMockStore, billId: String, onBack: () -> Unit, onRe
         } else {
             SurfaceCard {
                 Text(store.shopName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                if (store.shopPhone.isNotBlank()) Text(store.shopPhone, style = MaterialTheme.typography.bodySmall)
+                if (store.receiptHeader.isNotBlank()) Text(store.receiptHeader, style = MaterialTheme.typography.bodySmall)
                 Text("RECEIPT · ${bill.number}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("${bill.dateLabel} · ${bill.timeLabel}")
                 Spacer(Modifier.height(8.dp))
@@ -496,10 +513,11 @@ fun ReceiptPage(store: RetailMockStore, billId: String, onBack: () -> Unit, onRe
                 }
                 Text("Payment: ${bill.method}")
                 Text("Gross profit (sample): ${moneyPaise(bill.profitPaise)}", color = MaterialTheme.colorScheme.tertiary)
+                if (store.receiptFooter.isNotBlank()) Text(store.receiptFooter, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             PrimaryAction("Share receipt (preview)", Modifier.fillMaxWidth()) { notice = "Receipt sharing is not connected in the UI prototype. No message was sent." }
             SecondaryAction("Start return", Modifier.fillMaxWidth(), onReturn)
-            InfoBanner("This is a temporary demo receipt. It is not a tax invoice or a saved financial record.")
+            InfoBanner("This is a temporary demo receipt, not a saved financial record.")
         }
         if (notice != null) AlertDialog(
             onDismissRequest = { notice = null },
@@ -691,6 +709,7 @@ fun ReturnPage(store: RetailMockStore, initialBillId: String?, onBack: () -> Uni
     var reason by remember { mutableStateOf("Customer returned item") }
     var refundMethod by remember { mutableStateOf("Cash") }
     var notice by remember { mutableStateOf<String?>(null) }
+    var successReturn by remember { mutableStateOf<DemoReturn?>(null) }
     val bill = store.bill(selectedBillId)
     OverlayFrame("Process return", "Find the original bill and choose returned items", onBack) {
         SurfaceCard {
@@ -762,7 +781,7 @@ fun ReturnPage(store: RetailMockStore, initialBillId: String?, onBack: () -> Uni
                 notice = "The requested quantity exceeds the remaining returnable quantity."
             } else if (!store.recordDemoReturn(bill.id, selectedProductId, qty, reason, refundMethod)) {
                 notice = "Return could not be recorded. Check the customer and refund method."
-            } else onSaved()
+            } else successReturn = store.returns.firstOrNull()
         }
         if (store.returns.isNotEmpty()) {
             SectionTitle("Recent returns")
@@ -779,6 +798,24 @@ fun ReturnPage(store: RetailMockStore, initialBillId: String?, onBack: () -> Uni
             }
         }
         InfoBanner("Prototype return records are temporary. Production returns will atomically reverse payment, stock and customer ledger entries.")
+        if (successReturn != null) {
+            val item = successReturn!!
+            AlertDialog(
+                onDismissRequest = { successReturn = null; onSaved() },
+                title = { Text("Return recorded") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(item.billNumber, fontWeight = FontWeight.SemiBold)
+                        Text("${item.productName} · ${quantityLabel(item.quantity)} ${item.unit}")
+                        Text("Refund: ${moneyPaise(item.refundPaise)} via ${item.refundMethod}")
+                        Text("Reason: ${item.reason}", style = MaterialTheme.typography.bodySmall)
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { successReturn = null; onSaved() }) { Text("Done") }
+                }
+            )
+        }
         if (notice != null) AlertDialog(
             onDismissRequest = { notice = null },
             title = { Text("Return not recorded") },
