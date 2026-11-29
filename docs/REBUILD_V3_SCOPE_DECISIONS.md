@@ -1,367 +1,273 @@
-# RetailPOS V3 — Feature Inventory & Scope Decisions
+# RetailPOS V3 — Product Scope Freeze
 
 **Repository:** `ibrahim3596/retailappgpt`  
-**V3 branch:** `rebuild/v3-foundation`  
-**Audited V2 baseline:** `retailpos-v2-ui-latest` at `423458b0cdfd72f2e2eb7b74557290feb20c4b32`  
-**Purpose:** Decide what V3 should retain, rebuild, defer or remove before implementation.
+**Working branch:** `rebuild/v3-foundation`  
+**Decision date:** 30 November 2026  
+**Status:** Product direction narrowed from the V2 audit and competitor reference review. This document supersedes the earlier V3 feature-inventory recommendations wherever they conflict.
 
----
+## 1. Product direction
 
-## 1. Executive decision
+Build a fast, offline-first shop-management app for a single shop owner. It should make the daily loop effortless:
 
-V2 was not just a billing app. It already contained a substantial offline-first retail workflow:
+**Add products → Sell → Track stock → Collect Udhaar → Understand profit.**
 
-- Sell / POS, checkout, receipts, discounts, split payment, held bills and cart recovery
-- Product master, SKU, primary/alternate barcodes, product variants and intelligent capture
-- Stock, batch/expiry, FEFO, inventory movements, receiving and adjustments
-- Customers, credit sales and Khata ledger
-- Suppliers, purchase invoices, free quantity/schemes and supplier payables
-- Returns, refunds and stock/Khata reversal
-- Expenses and owner analytics
-- Local staff PIN access and role-based permissions
-- GST/tax settings, receipt/store settings and encrypted backup/restore
-- Voice billing in Indian languages, barcode scanning, OCR and catalog matching
+The product is not an ERP. Do not add modules just because they exist in the old code or in a competitor's app. Make the retained workflows complete and dependable.
 
-**Recommendation:** Keep nearly all of the real retail capabilities in the V3 product scope. Rebuild the client, application architecture, navigation and user experience from a clean foundation. Port business rules only after reviewing them and writing tests around their intended behaviour. Do not copy the old Compose screens, root navigation/orchestration, old Room schema or compatibility layers wholesale.
+## 2. Confirmed removals
 
-A capability being present in source code does not automatically make it release-ready. The status distinctions below are intentional.
+The following are out of V3 scope. Remove their screens, navigation, settings, data-entry fields, calculations, reports and unused domain models rather than merely hiding menu items.
 
-## 2. What the audited V2 branch actually contains
+| Area | Decision |
+|---|---|
+| GST and tax | **REMOVE COMPLETELY.** No GST modes, tax rates, HSN fields, tax calculations, tax line items, tax reports or tax-specific receipt content. |
+| Expiry and batch management | **REMOVE.** No expiry dates, batch/lot records, FEFO allocation or expiry alerts. |
+| Suppliers and purchasing | **REMOVE.** No supplier directory, supplier ledgers, purchase invoices, supplier payables, purchase returns or supplier workflows. |
+| Staff and coworker access | **REMOVE.** No staff invitations, joining codes, roles, cashier switching, staff PINs or staff activity screens. This is a single-user app. |
+| In-checkout price editing | **REMOVE from the billing flow.** Do not let a cashier alter a product's master selling price while preparing a bill. |
 
-### A. SELL / checkout
+Do not retain dormant GST/tax logic as a hidden toggle. The active product has no GST/tax feature.
 
-| Existing capability | V3 decision | Notes |
-|---|---|---|
-| Search products by name, SKU or barcode | **INCLUDE — P0** | Local search is essential to the counter workflow. |
-| Camera barcode scan | **INCLUDE — P0** | Fast known-product lookup and unknown-barcode handoff. |
-| Add/remove products from cart | **INCLUDE — P0** | Core workflow. |
-| Recently sold products | **INCLUDE — P1** | Fast repeat billing. |
-| Store-scoped favourite products | **INCLUDE — P1** | Persist favourites locally. |
-| Quantity plus/minus and direct quantity entry | **INCLUDE — P0** | Validate against available stock. |
-| Decimal/loose-goods quantities | **INCLUDE — P0** | kg, g, litre, ml and count units. |
-| Unit-aware quantity increments | **INCLUDE — P1** | Sensible increments for weighed goods. |
-| Edit item selling price | **INCLUDE — P1** | Permission-gated and auditable. |
-| Item-level discount | **INCLUDE — P1** | Permission-gated, shown on the bill and receipt. |
-| Bill-level fixed/percentage discount | **INCLUDE — P0** | Role limits and discount allocation must be consistent. |
-| GST/tax calculation preview | **INCLUDE — P0** | One shared pricing engine for preview and posted sale. |
-| Customer selection during billing | **INCLUDE — P0** | Required for credit/Khata sales. |
-| Cash payment, tendered amount and change | **INCLUDE — P0** | Must work offline. |
-| UPI payment handoff / VPA | **INCLUDE — P1** | Make the external handoff clear. Do not label it provider-confirmed without a provider callback/reference. |
-| Card payment recording | **INCLUDE — P1** | Cashier-confirmed until terminal/provider integration exists. |
-| Credit payment / Khata | **INCLUDE — P0** | Must post customer ledger and sale atomically. |
-| Split payment | **INCLUDE — P1** | Validate each tender part and the exact total. |
-| Hold bill and resume bill | **INCLUDE — P0** | Persist lines and price/discount snapshot. Validate stale stock before checkout. |
-| Durable active cart / pending checkout recovery | **INCLUDE — P0** | Process-death recovery, stale-line review and safe retry. |
-| Checkout idempotency | **INCLUDE — P0** | A retry must not create a second sale or stock movement. |
-| Receipt preview and regeneration from historical sale data | **INCLUDE — P0** | Must never recalculate old invoices from today's product settings. |
-| Share/reprint through Android chooser | **INCLUDE — P1** | Keep separate from sale posting. |
-| Thermal printer integration | **DEFER — P2** | Add after device and printer compatibility testing. |
+## 3. Retained product scope
 
-**Important payment boundary:** V2 validates payment amounts and offers UPI handoff foundations, but its documentation explicitly says external UPI/card success is not independently confirmed. V3 must preserve that honesty until a real provider/terminal confirmation flow exists.
+### A. Sell / billing
 
-### B. Product Master / catalog
+**Keep and make this the fastest workflow in the app.**
 
-| Existing capability | V3 decision | Notes |
-|---|---|---|
-| Create, edit, archive and search products | **INCLUDE — P0** | Core catalog. |
-| Product name and brand | **INCLUDE — P0** | Keep structured fields. |
-| Product variant/flavour | **INCLUDE — P1** | V2 adds a variant field in Room migration 25→26. |
-| Retailer SKU | **INCLUDE — P0** | Store-scoped uniqueness. Never confuse SKU with a global barcode. |
-| Primary barcode | **INCLUDE — P0** | Normalize and validate before save. |
-| Multiple/alternate barcodes | **INCLUDE — P1** | Multiple packages/identifiers can resolve to the same product. |
-| Barcode type / GTIN, EAN, UPC handling | **INCLUDE — P1** | Preserve identifier type and canonical normalization. |
-| Products without barcodes | **INCLUDE — P0** | Manual search and product creation must still work. |
-| MRP, selling price and purchase price | **INCLUDE — P0** | Preserve the distinction between retail price and cost. |
-| Selling unit and stock quantity | **INCLUDE — P0** | Support loose and count-based goods. |
-| Low-stock threshold | **INCLUDE — P1** | Store/product configurable. |
-| HSN and product GST metadata | **INCLUDE — P1** | Implement with explicit validation and receipt rules. |
-| Product image picker / image display | **INCLUDE — P2** | Useful for catalog clarity, but not a blocker for billing. |
-| Product list filters | **INCLUDE — P1** | Search, category, stock state and archived state. |
+- Search by product name, SKU and barcode.
+- Scan a barcode using the camera and add the matched product to the current bill.
+- Add products manually when no barcode exists.
+- Support count items and loose quantities (for example, kg, g, litre and ml).
+- Edit quantity, remove a line, and review the bill before collecting payment.
+- Support cash, UPI/payment handoff and customer Udhaar. Card recording can remain a later optional payment method.
+- Record cash tendered and calculate change.
+- Generate a receipt from the saved sale; sharing/reprinting must never post the sale again.
+- Persist the active cart and recover safely after app/process interruption.
+- Prevent duplicate checkout when the user retries after a slow or interrupted operation.
+- Keep discounts only as a clearly separate, simple bill function; never represent a discount as a tax adjustment.
 
-### C. Intelligent Product Capture
+**Selling-price policy:** the product's master selling price is edited in Product details / Product settings. The Sell screen uses that saved price. A price change must apply to future bills and must not rewrite historical sale lines. Do not add a per-line price override to the billing screen.
 
-V2 contains a more advanced product-identification pipeline than a normal barcode scanner.
+### B. Product catalogue
 
-| Existing capability | V3 decision | Notes |
-|---|---|---|
-| CameraX live camera pipeline | **INCLUDE — P1** | Isolate camera lifecycle from screen logic. |
-| ML Kit barcode scanning | **INCLUDE — P0** | Known barcode lookup. |
-| OCR/text recognition | **INCLUDE — P1** | Extract printed name, brand, MRP and pack data where evidence exists. |
-| Image-label/category hints | **INCLUDE — P2** | Hint only; not authoritative product identity. |
-| Multi-frame observations and consensus | **INCLUDE — P1** | V2 aggregates evidence over recent frames. |
-| Barcode normalization and validation | **INCLUDE — P0** | Reject malformed and irrelevant payloads. |
-| QR/payment/link payload rejection | **INCLUDE — P0** | A payment or arbitrary QR code must not become a product. |
-| Pack-size parsing and unit compatibility | **INCLUDE — P1** | Weight, volume, count and package parsing. |
-| Local catalog candidate matching | **INCLUDE — P1** | Prefer exact local barcode/product matches. |
-| Public catalog lookup fallback | **INCLUDE — P2** | Network-assisted enrichment only; local POS must still work without it. |
-| Local cache of catalog matches | **INCLUDE — P1** | Avoid repeated network dependence. |
-| Candidate ranking/confidence/explanation | **INCLUDE — P1** | Evidence-based, bounded confidence. |
-| Local-vs-public catalog conflict handling | **INCLUDE — P1** | Ask the retailer to review conflicting identities. |
-| Review-before-save | **INCLUDE — P0** | Never auto-confirm an uncertain visual guess. |
-| Preserve retailer's SKU, price, stock and tax settings | **INCLUDE — P0** | External catalog data must not silently overwrite store-controlled values. |
-| Correction feedback / learning signals | **INCLUDE — P2** | Keep only bounded, explainable signals; no uncontrolled self-learning. |
-| Unknown barcode → add product → return exact product to active bill | **INCLUDE — P1** | Avoid duplicate products and repeated scanning. |
-| Automatic authoritative category/unit inference | **DEFER — P2** | V2 does not claim this is complete. |
-| Remote AI image-recognition service / offline product dataset | **DEFER — P3** | Cost, accuracy, privacy and offline behaviour need separate decisions. |
+**Keep.** This is the source of truth for what the shop sells.
 
-**Rule for V3:** recognition may suggest identity; the retailer confirms the product and controls price, purchase cost, stock, tax and SKU.
+- Create, edit, archive and search products.
+- Product name, brand, optional variant/size, SKU and barcode.
+- Support multiple barcodes/aliases for the same product where useful.
+- Products without barcodes must be fully supported.
+- Selling unit and unit-aware quantity entry for loose goods.
+- MRP where relevant, master selling price and purchase/unit cost.
+- Current stock quantity and low-stock threshold.
+- Optional product photo.
+- Selling price and purchase cost are managed from product details or stock-receive flow, not from the checkout line.
+- No GST, tax or HSN fields.
 
-### D. Inventory / stock
+### C. Intelligent product capture
 
-| Existing capability | V3 decision | Notes |
-|---|---|---|
-| Stock on hand per product | **INCLUDE — P0** | Local authoritative quantity. |
-| Healthy / low / out-of-stock state | **INCLUDE — P1** | One shared rule set. |
-| Low-stock threshold | **INCLUDE — P1** | Avoid hard-coded assumptions. |
-| Inventory movement ledger | **INCLUDE — P0** | Every sale, receive, return, damage or adjustment is traceable. |
-| Manual stock adjustment | **INCLUDE — P0** | Permission-gated, reason required and auditable. |
-| Receive stock | **INCLUDE — P0** | Must be consistent with purchase posting. |
-| Batch / lot tracking | **INCLUDE — P1** | Required when the item has meaningful batch data. |
-| Expiry dates and expiry warnings | **INCLUDE — P1** | Batch-aware. |
-| Expired stock excluded from sale | **INCLUDE — P0** | Never silently sell an expired batch. |
-| FEFO allocation (first-expiry, first-out) | **INCLUDE — P0** | Checkout must allocate from eligible batches. |
-| Inventory value | **INCLUDE — P2** | Use known cost basis, never invent missing cost. |
-| Damage/stock-loss movement | **INCLUDE — P1** | Separate from ordinary sale/adjustment. |
-| Expiry dashboard and alerts | **INCLUDE — P2** | Clear actions and configurable windows. |
-| Stock transfers between locations | **DEFER — P3** | Multi-location is outside first V3 release. |
+**Keep. This must be a standout capability, not a fragile demo.**
 
-### E. Customers / Khata / receivables
+The capture flow should reduce the work of setting up a product:
 
-| Existing capability | V3 decision | Notes |
-|---|---|---|
-| Customer profiles | **INCLUDE — P0** | Name, phone and address foundations exist. |
-| Search customers | **INCLUDE — P0** | Fast selection during credit billing. |
-| Credit sales | **INCLUDE — P0** | Must require a customer and post a ledger entry atomically. |
-| Khata balance | **INCLUDE — P0** | Derived from ledger entries, not a separately edited number. |
-| Customer transaction statement | **INCLUDE — P1** | Sales, payments, returns and adjustments. |
-| Record customer payment / collection | **INCLUDE — P0** | Support partial and full settlement. |
-| Receivables total | **INCLUDE — P1** | Owner reporting. |
-| Credit-sale return reversal | **INCLUDE — P0** | Return must reduce the customer's outstanding balance correctly. |
-| Credit limit / customer risk rules | **DEFER — P2** | Add only with clear business policy and UI. V2 profile model is basic. |
+1. Scan a barcode and resolve an exact local product match first.
+2. If it is unknown, capture the package with the camera.
+3. Use OCR and image signals to suggest product name, brand, variant/pack size and other readable attributes.
+4. Show the evidence and proposed values in a review screen.
+5. Let the owner correct the fields before saving.
+6. Save the product and barcode together, and return the saved product directly to the active bill when capture was started from Sell.
 
-### F. BUY / suppliers / purchasing
+Quality requirements:
+- Never turn a QR payment/link payload into a product barcode.
+- Never invent a product identity, price, quantity or pack size.
+- Never silently overwrite the shop's selling price, cost or stock with a catalogue/vision guess.
+- Prefer exact local barcode matches over external suggestions.
+- Detect likely duplicates and offer the existing product instead of creating another.
+- Handle poor lighting, glare, angled packs, damaged labels, regional packaging and low-confidence OCR gracefully.
+- Keep a manual entry path available at every point.
+- Use a clear review-and-correct loop; uncertain recognition must never be auto-saved.
+- Build a physical-device test set covering common Indian packaged goods and varied camera conditions before calling capture release-ready.
 
-V2 includes a purchase model that distinguishes paid quantity, free quantity, cost, scheme discount and supplier payable. This is important for real general-trade stores.
+Barcode lookup is the dependable baseline. OCR/image enrichment improves the setup experience but must not block ordinary billing or offline use.
 
-| Existing capability | V3 decision | Notes |
-|---|---|---|
-| Supplier profiles | **INCLUDE — P1** | Name, phone, address and notes. |
-| Supplier selection / add supplier during purchase | **INCLUDE — P1** | Keep simple; no ERP-style purchase order requirement. |
-| Purchase invoice number | **INCLUDE — P1** | Optional retailer-entered supplier invoice reference. |
-| Multiple product lines per purchase | **INCLUDE — P0** | Duplicate product lines must be resolved before posting. |
-| Paid/ordered quantity | **INCLUDE — P0** | Quantity actually purchased. |
-| Free quantity / schemes | **INCLUDE — P0** | Free units increase stock but not paid purchase cost. |
-| Purchase rate | **INCLUDE — P0** | Cost per paid unit. |
-| Scheme discount | **INCLUDE — P1** | Reconcile gross and net purchase economics. |
-| Effective unit cost | **INCLUDE — P1** | Net cost divided by received paid + free stock. |
-| Batch and expiry on received stock | **INCLUDE — P1** | Preserve expiry traceability. |
-| Amount paid to supplier | **INCLUDE — P0** | Support partial settlement at purchase. |
-| Supplier payable ledger | **INCLUDE — P0** | Purchase net less paid amount. |
-| Atomic purchase posting | **INCLUDE — P0** | Purchase, lines, batch, stock movement and supplier ledger commit together. |
-| Supplier purchase history | **INCLUDE — P1** | V2 has a history screen foundation. |
-| Supplier statement / later payments | **INCLUDE — P1** | Complete the supplier payable loop. |
-| Purchase correction / edit policy | **INCLUDE — P2** | Use reversals/audit trail, not silent mutation. |
-| Purchase returns / debit notes | **DEFER — P2** | Needs a proper supplier-credit/refund model. |
-| Supplier integrations / automatic ordering | **DEFER — P3** | Not needed for the first product. |
+### D. Stock
+
+**Keep simple stock control; remove expiry complexity.**
+
+- Show on-hand quantity for each product.
+- Show healthy, low-stock and out-of-stock states.
+- Decrease stock atomically when a sale is completed.
+- Add stock using a straightforward stock-receive form: product, quantity received and total/unit cost.
+- Allow a manual stock count/adjustment with a reason.
+- Keep a movement history for sale, stock received, adjustment, damage/loss and return.
+- Provide low-stock filtering and a simple shopping/reminder list if it can be built without supplier purchasing.
+
+Do not implement batches, lot numbers, expiry dates, FEFO or expiry alerts.
+
+**Cost and profit integrity:** because supplier purchasing is removed, the owner must still be able to record the cost paid for newly received stock. Use a documented moving-average unit cost (or another explicitly tested single costing policy), update it on stock receipt, and snapshot the applicable unit cost on each sale line. Returns must reverse the original sale's cost effect. Missing historical cost must be labelled unknown, never silently treated as zero.
+
+### E. Customers / Udhaar
+
+**Retain customer credit tracking.** The supplier removal does not remove customer Khata.
+
+- Create and search customer profiles using name and phone number.
+- Attach a customer to a credit sale; cash sales can remain customer-optional.
+- Show each customer's outstanding balance and transaction history.
+- Record partial or full payments received.
+- Derive the balance from ledger entries; do not let the user arbitrarily overwrite the balance.
+- Support a one-tap WhatsApp reminder/share handoff, with the owner reviewing/sending the message.
+- Returns on credit sales must reverse the correct customer balance.
+
+Keep this focused on customer receivables. There is no supplier ledger or supplier payable module.
+
+### F. Suppliers / purchasing
+
+**Remove completely.** This section is retained here only to make the removal explicit. Stock receiving is a direct inventory action, not a purchase-invoice or supplier workflow.
 
 ### G. Returns / refunds
 
-| Existing capability | V3 decision | Notes |
-|---|---|---|
-| Find a recent original sale | **INCLUDE — P1** | Search by receipt/transaction/date/customer should improve on recent-list-only selection. |
-| Select returned line items | **INCLUDE — P0** | Return only the selected items. |
-| Partial and full quantity return | **INCLUDE — P0** | Cannot exceed original sold quantity less prior returns. |
-| Return reason | **INCLUDE — P0** | Required for audit. |
-| Refund method validation | **INCLUDE — P0** | Must obey original payment/credit rules. |
-| Restore stock | **INCLUDE — P0** | Atomic with return record. |
-| Restore original batch/cost allocation where available | **INCLUDE — P1** | Do not lose cost traceability. |
-| Reverse customer Khata for credit returns | **INCLUDE — P0** | Must reconcile. |
-| Return/refund permissions | **INCLUDE — P0** | Enforce at repository/use-case boundary. |
-| Refund receipt and audit history | **INCLUDE — P1** | Add a dedicated return document and event history. |
-| Exchange workflow | **DEFER — P2** | Not present as a complete V2 workflow. |
+**Keep.**
 
-### H. Expenses / accounting / analytics
+- Find an original sale by receipt/transaction, date or customer.
+- Select one or more original sale lines and return a partial or full quantity.
+- Reject quantities that exceed the unreturned quantity.
+- Require a return reason.
+- Record the refund method and amount.
+- Restore eligible stock and reverse customer Udhaar where applicable.
+- Keep a return receipt/history and preserve the original sale; never silently edit a posted sale.
 
-| Existing capability | V3 decision | Notes |
-|---|---|---|
-| Record expenses | **INCLUDE — P1** | Amount, category, date, payment method and note. |
-| Recent expense list and total | **INCLUDE — P1** | Simple shopkeeper workflow. |
-| Today's sales and bill count | **INCLUDE — P1** | Owner dashboard. |
-| Items sold | **INCLUDE — P1** | Return-adjusted where appropriate. |
-| Cash / UPI / card / credit payment mix | **INCLUDE — P1** | Reconcile to transaction records. |
-| COGS / purchase-cost allocation | **INCLUDE — P1** | V2 allocates cost during FEFO checkout. |
-| Gross profit | **INCLUDE — P1** | Must explain missing historical cost data. |
-| Return-adjusted net sales and COGS | **INCLUDE — P1** | Same definitions across all reports. |
-| Top products | **INCLUDE — P2** | Return-aware ranking. |
-| Inventory attention counts | **INCLUDE — P1** | Low/out/expiring. |
-| Customer receivables and supplier payables | **INCLUDE — P1** | Owner financial position. |
-| Day-end expected vs counted cash | **INCLUDE — P1** | Cash variance and reconciliation. |
-| Operating result after expenses | **INCLUDE — P2** | Clear separation from gross profit. |
-| Exportable reports | **INCLUDE — P2** | CSV/PDF after report definitions are stable. |
-| Forecasting / AI business predictions | **DEFER — P3** | Do not ship decorative or unsupported predictions. |
+### H. Expenses / reports / profit
 
-**Reporting safety:** V2 documentation notes that sales recorded before cost allocations existed have no tracked historical COGS. V3 must show cost/profit coverage or “unknown” for those records rather than presenting missing cost as real zero cost.
+**Keep and make this excellent.** The owner should understand the shop without doing calculations manually.
 
-### I. Staff / security / store operations
+- Record a shop expense with amount, category, date, payment method and note.
+- Show today's sales, bill count, items sold and payment-method breakdown.
+- Show sales and profit by day and by individual bill.
+- Show top-selling products by quantity and sales value, with the profit contribution where cost data exists.
+- Show customer Udhaar outstanding.
+- Show low-stock products and stock value only where cost data is known.
+- Show gross profit from sale-line cost snapshots.
+- Show operating result after recorded expenses, clearly separated from gross profit.
+- Support date-range/month views and a simple day-end summary.
+- Keep every report reconciled to saved sales, returns, payments, stock movements and expenses.
 
-| Existing capability | V3 decision | Notes |
-|---|---|---|
-| First-run owner setup | **INCLUDE — P0** | Secure store initialization. |
-| Local username + PIN | **INCLUDE — P0** | Offline-capable staff access. |
-| OWNER / MANAGER / CASHIER roles | **INCLUDE — P0** | Use explicit, testable policies. |
-| Bill discount limits by role | **INCLUDE — P0** | V2 rules: owner 100%, manager 50%, cashier 10%. Reconfirm policy before release. |
-| Item discount and selling-price override permissions | **INCLUDE — P1** | Enforce in business operation, not just UI. |
-| Void, return, inventory, reports, product, staff and settings permissions | **INCLUDE — P0** | Permission matrix exists in V2; audit every operation. |
-| Failed PIN lockout | **INCLUDE — P1** | V2 locks after 5 failures for 5 minutes. |
-| Switch cashier / sign out | **INCLUDE — P1** | Clear active session safely. |
-| Staff activity audit | **INCLUDE — P1** | Record who changed prices, stock, discounts or refunds. |
-| PIN reset/change and session timeout | **INCLUDE — P2** | Not fully implemented in V2. |
-| Cloud identity / Google / phone sign-in | **DEFER — P2** | Do not make local POS use depend on internet. |
-| Store profile | **INCLUDE — P1** | Name and phone. |
-| Currency and tax/GST mode | **INCLUDE — P0** | India-first defaults; validate supported modes. |
-| UPI VPA | **INCLUDE — P1** | Store setting for UPI handoff. |
-| Receipt header/footer | **INCLUDE — P1** | Store-branded receipt. |
-| Display density | **DEFER — P2** | Keep only if shop testing proves it useful. |
+Profit definitions must be visible and consistent. Use return-adjusted sales and cost. Mark incomplete cost coverage as unknown/partial; do not turn missing purchase cost into a fake high margin.
 
-### J. Offline / backup / platform
+### I. Single-user security
 
-| Existing capability | V3 decision | Notes |
-|---|---|---|
-| Room local database | **INCLUDE — P0** | Core operations remain local-first. |
-| Offline product search and billing | **INCLUDE — P0** | Must not wait for a server request. |
-| Local cached catalog lookup | **INCLUDE — P1** | Network enriches, but never blocks billing. |
-| Persisted held bills | **INCLUDE — P0** | Survive process death. |
-| Active-cart recovery | **INCLUDE — P0** | Validate old lines before allowing checkout. |
-| Pending checkout/idempotency recovery | **INCLUDE — P0** | Recover safely after interruption. |
-| Encrypted local backup/restore | **INCLUDE — P1** | V2 uses password-derived AES-GCM and checksum/store/schema validation; rebuild and test. |
-| Automatic Android OS backup | **DELETE / KEEP DISABLED** | POS/customer data must not be silently copied into an unencrypted device backup. |
-| Cloud sync and multi-device | **DEFER — P2** | Separate product milestone with conflict and idempotency design. |
-| Multiple stores / branches / locations | **DEFER — P3** | Current V2 screens use a hard-coded `local-store` context. V3 should use a proper StoreContext from day one, even if only one store is supported initially. |
+**Remove staff management and all multi-user concepts.**
 
-## 3. Legacy-main-only capabilities — do not confuse with the audited V2 branch
+- One owner profile for one shop on the device.
+- No staff roles, employee invitations, joining codes, cashier switching or role-based screens.
+- Retain a simple owner-level app lock (PIN/device authentication) and safe session handling where appropriate.
+- Do not build staff audit trails. Keep ordinary transaction history and timestamps for business records.
 
-The repository's `main` branch is a different older implementation. It contains a `com.example` Android client and a separate TypeScript Express/Prisma/PostgreSQL server. That line includes:
+### J. Store identity, offline use and backup
 
-- Supabase authentication/deep-link handling
-- A REST authentication and sync service
-- Server-side users, stores, products, invoices, stock movements, customer ledger and expenses
-- Sync commands/logs/conflicts and local sync workers
-- WorkManager alert workers for inventory, sync and Khata
-- An older Room model and a separate UI/ViewModel implementation
+**Keep.**
 
-Those are not part of the selected `retailpos-v2-ui-latest` branch's active client tree. The V2 branch audited here contains no `server/` directory and its product direction is local-first.
+- Keep the existing product/app name unless a separate naming decision is made.
+- Keep the shop/store name in the owner profile and show it on the home screen and receipts.
+- Keep the app local-first: billing, product lookup, stock, customer ledger and reports must work without internet.
+- Keep reliable encrypted backup and restore with integrity checks and a safe rollback path.
+- Do not enable unencrypted Android OS backup for the POS database.
+- Do not add cloud sync, multi-device or multi-store support to the first release.
 
-**V3 decision:** do not mix the old `com.example` codebase into the new client. Do not reintroduce cloud sync or Supabase simply because the legacy branch contains it. First stabilise V3 local operations; then separately decide whether to revive, replace or retire the old backend. If cloud sync is later approved, define a versioned API and sync contract rather than copying old sync code blindly.
+## 4. Competitor reference: Vittakosh
 
-## 4. What to rebuild / delete from the active V3 codebase
+The supplied screenshots are treated as workflow references, not as assets or a design to copy. They show:
 
-These are codebase decisions, not instructions to erase history or delete the reference branches.
+- Barcode-based billing, a manual/loose-item path and cash/online/Udhaar collection.
+- A sales screen with daily totals, profit, day-by-day sales and per-bill details.
+- Customer Udhaar balances, transaction details and WhatsApp reminders.
+- Stock-on-hand cards, low-stock indication and a quick stock-receive form.
+- An online storefront with product search, loose/kg items, pickup and delivery.
+- Staff joining by code.
+- Best-selling product rankings.
+- A multi-language onboarding screen.
 
-### Delete from the V3 working tree
+V3 decisions from that comparison:
+- Retain and improve billing, profit reporting, Udhaar, stock receiving and best-seller reporting.
+- Do not build staff joining or staff roles.
+- Do not copy the competitor's brand, logo, illustrations, screen composition, wording or assets. Create a distinct visual identity and interaction design.
+- The online storefront and delivery-order workflow are **not approved for the first V3 release**. Revisit only after the offline shop-owner workflows are stable.
+- Design strings so additional Indian-language translations can be added, but choose the actual launch languages as a separate release decision.
 
-1. **All V2 UI and app-shell implementation.** Rebuild the screens and navigation; do not carry old Composables forward as the V3 UI.
-2. **The oversized `MainActivity` orchestration.** V2 mixes navigation, Room access, cart state, checkout orchestration, voice parsing and feature actions in one large composable/activity. Replace with a thin Activity, navigation graph, ViewModels and use cases.
-3. **Multiple feature Activities.** V2 has separate `PurchaseActivity`, `ReturnActivity` and `ExpenseActivity` alongside the staff gate and main activity. V3 should use one Activity with a coherent navigation graph.
-4. **Single-module-only structure as an architectural constraint.** V2 Gradle includes only `:app`. Establish clear core/feature boundaries and split into Gradle modules where they provide real ownership and compile-time boundaries.
-5. **Old UI/API compatibility wrappers and aliases** such as `UiApiCompatibility`, `CoroutineCompatibility`, `DaoCompatibility` and duplicate legacy helpers after V3 call sites are migrated.
-6. **Duplicate/obsolete models and redundant rule implementations.** Keep one authoritative rule per concept; remove duplicates only after test and caller audit.
-7. **All 50 files under `tmp/`.** They are CI trigger/verification marker files, not product assets or user data.
-8. **Stale or contradictory progress docs from active documentation.** Move historical handoffs and temporary progress notes into `docs/archive/v2/`; keep only current V3 product spec, architecture, data model, security, offline strategy, testing plan and roadmap in the active docs.
-9. **Generic decorative AI panels and placeholder insights.** Keep only store-data-backed operational advice that offers a clear action. The POS should not depend on an AI service.
-10. **Any committed APKs, debug keystores, dummy CI marker files or generated build output** if encountered in other branches. Build artefacts belong in workflow outputs/releases, not source control.
-11. **The stale `com.example` test/source fragments** that no longer match the V2 app package, once their assertions have been moved or proven obsolete.
+The owner also supplied this walkthrough URL: https://youtu.be/fVDVS6IfO1A. Direct retrieval did not expose its video/transcript in this review, so no claim is made that the video itself was watched. The competitor notes above are grounded in the supplied screenshots and the public app listing.
 
-### Do not port without redesign
+## 5. Simplified app navigation
 
-- The V2 database schema and the sequence of 26 migrations as the V3 schema.
-- Direct DAO access from Composables.
-- Hard-coded global `LOCAL_STORE_ID` throughout UI and repositories.
-- Money stored/calculated as `Double` without a central paise/rounding policy.
-- Fast SHA-256-only PIN hashing as the security design for a production PIN verifier.
-- The old backup schema version constant and restore path.
-- Old route names, dialog-heavy screen composition or separate Activity navigation.
-- The old legacy cloud-sync stack.
+Use a single-user, shop-owner-first information architecture:
 
-### Preserve as reference, not as active V3 implementation
+1. **Home** — today's sales/profit, low stock, recent bills and amount customers owe.
+2. **Sell** — search/scan, cart, payment and receipt; make this the primary action.
+3. **Products** — catalogue, product settings, selling price/cost and intelligent capture.
+4. **Stock** — on-hand, stock receive, manual adjustment and movement history.
+5. **Customers** — Udhaar balances, payment collection and statements.
+6. **Reports** — sales, profit, best sellers and expenses.
+7. **Settings** — shop name, owner lock, receipt preferences, backup/restore.
 
-- `main`, `retailpos-v2`, `retailpos-v2-ui-latest` and their Git history.
-- Existing migration SQL and representative database fixtures until the V3 data migration/restore strategy is settled.
-- Business-rule tests and domain logic after independent review.
-- Existing API/backend code in the legacy branch until a deliberate backend decision is made.
+Navigation may be simplified further after usability testing. Do not recreate the competitor's exact three-tab or screen layout.
 
-## 5. V2 defects and incomplete areas V3 must explicitly correct
+## 6. Architecture and data rules
 
-1. **Backup version mismatch:** `RetailDatabase` is Room schema **26** and registers migration 25→26 for the product `variant` field. However, `DatabaseBackupManager.CURRENT_SCHEMA` is still **25**. The backup manifest therefore reports 25 while the SQLite database has user_version 26; restore validates user_version against 25 and can reject a backup created by the same build. V3 backup versioning must derive from one authoritative schema source and be end-to-end tested.
-2. **Stale documentation:** multiple V2 handoff/readiness documents still say Room 25 even though the audited branch database is 26. Documentation must be generated/updated with the actual schema and exact commit.
-3. **No exported Room schemas:** V2 database annotation uses `exportSchema = false`. V3 should export and commit schema snapshots and test every supported migration boundary.
-4. **Single hard-coded store context:** screens use `local-store`. V3 needs a proper current-store context even if initial release supports one store only.
-5. **Money representation:** core V2 entities use `Double` for monetary values. V3 should use paise/integer money in domain and persistence boundaries with one tested tax, discount, refund and rounding policy.
-6. **Staff PIN security:** V2 documents salted SHA-256. V3 should use a dedicated password/PIN KDF with per-account salt, persisted lockout and explicit reset/recovery rules.
-7. **UPI/card confirmation:** the app does not have verified provider/terminal confirmation. Maintain cashier-confirmed state until real integration is implemented.
-8. **Cost coverage:** legacy sales can lack COGS allocation. Reports must mark unknown cost coverage rather than count missing cost as genuine zero.
-9. **Purchase/returns depth:** V2 has useful foundations, but supplier statement/payment/correction and supplier-return flows are not all complete. Make them complete vertical slices rather than shipping partial menu items.
-10. **Device proof:** V2 has 73 unit-test source files and one Android database smoke-test file, but source-level tests do not replace fresh-build and physical-device acceptance. The selected UI branch's last recorded CI attempt for commit `423458b0cdfd72f2e2eb7b74557290feb20c4b32` failed at Kotlin compilation in `ProductReviewScreen.kt`; later test/lint/APK steps were skipped.
+- Kotlin + Jetpack Compose, one Activity and a clear navigation graph.
+- Compose screens must not call DAOs directly.
+- Use ViewModels/use cases and repository interfaces for business operations.
+- Local Room database is the operational source of truth for the first release.
+- Store money as integer paise at business boundaries with one rounding policy.
+- Snapshot sale-line name, unit, quantity, selling price, discount and cost at the time of posting. Historical bills/reports must not change when the catalogue price changes.
+- Sale, payment, stock movement, customer ledger and return effects must commit atomically.
+- Checkout and recovery must be idempotent.
+- Export Room schemas and test supported migrations/backups.
+- Keep camera, barcode/OCR, speech and backup behind platform interfaces.
+- Do not carry forward V2's large MainActivity orchestration, direct UI-to-DAO calls, hard-coded store IDs, Double-based money, stale backup schema constant or obsolete compatibility wrappers without audit.
+- Do not revive the legacy Supabase/cloud-sync stack for this single-device milestone.
 
-## 6. Recommended V3 release scope
+## 7. Build order
 
-### Must ship (P0)
+### Phase 0 — product and data contract
+- Freeze this scope.
+- Inventory retained V2 business rules and identify code to reuse only after tests.
+- Define the single-user data model, stock costing policy, sales/return snapshots and acceptance tests.
+- Remove GST/tax, expiry/batch, supplier and staff concepts from the V3 target model.
 
-- Owner setup and local staff access
-- Product master with SKU/barcode/manual product path
-- Local search and fast POS cart
-- Decimal/loose-goods quantities
-- Stock validation and inventory movement ledger
-- Checkout with cash and credit/Khata
-- GST/tax/discount calculation and persisted sale snapshots
-- Atomic sale, stock and customer ledger posting
-- Idempotent checkout and active-cart recovery
-- Receipt generation from saved transaction data
-- Customer profiles and Khata
-- Core inventory receiving and adjustment with permissions
-- Offline operation for product, sell, stock and Khata
+### Phase 1 — clean foundation
+- Establish a reproducible Gradle build, one Activity, navigation, design system, local database and owner profile.
+- Add encrypted backup foundations and app-lock boundary.
+- Produce a clean debug build.
 
-### Ship in the first complete V3 rollout (P1)
+### Phase 2 — core shop loop
+- Product catalogue and master-price editing.
+- Fast manual/barcode Sell flow, checkout, receipt and cart recovery.
+- Stock receive/adjust and movement ledger.
+- Customer Udhaar and payment collection.
+- Returns and refund reversal.
 
-- Barcode scanner and safe unknown-barcode/product capture review
-- Recently sold and favourites
-- Cash change, UPI handoff, card recording and validated split payment
-- Bill/item discounts and authorized price override
-- Held bills and resume validation
-- Batch/expiry and FEFO
-- Suppliers and purchases with paid/free quantity, schemes and payable ledger
-- Full/partial returns, refunds, stock restoration and credit reversal
-- Staff switching, role permissions and audit history
-- Expenses
-- Owner analytics, receivables/payables and day-end cash
-- Encrypted backup/restore
-- Indian-language voice billing, after the standard manual path is stable
+### Phase 3 — differentiators
+- Intelligent capture with evidence/review/correction and physical-device test coverage.
+- Accurate sales/profit dashboard, per-bill profit, best sellers and expenses.
+- Low-stock insights and reliable backup/restore.
+- Localization plumbing and language selection after product validation.
 
-### Later, only after core acceptance (P2/P3)
+### Phase 4 — release verification
+- Clean build from a fresh checkout.
+- Unit and database integration tests.
+- Sale/return/payment/stock/Khata reconciliation tests.
+- Offline, process-death, backup/restore and corruption-recovery tests.
+- Physical-device barcode/OCR/camera tests under varied shop lighting.
+- Accessibility, privacy, performance and release-signing checks.
+- Record acceptance evidence before calling the app release-ready.
 
-- Thermal printer hardware integration
-- Cloud backup and multi-device sync
-- Multiple stores / locations / stock transfers
-- Automated supplier integrations and purchase returns
-- Advanced product recognition service and offline product datasets
-- Forecasting and predictive recommendations
-- Enterprise ERP integrations
+## 8. Release acceptance gates
 
-## 7. Target V3 navigation
-
-1. **Sell** — default landing destination for cashier; search/scan, quick-add, cart and charge.
-2. **Products** — product master, barcode aliases, create/edit and capture review.
-3. **Stock** — on-hand, batches, expiry, receiving, adjustments and movement history.
-4. **Customers** — customer search, Khata, collection and statements.
-5. **Buy** — suppliers, purchase entry, purchase history and supplier payables.
-6. **Reports** — sales, returns, COGS/margin coverage, expenses, receivables, payables and day-end.
-7. **More** — staff, store settings, backup/restore and help.
-
-Navigation can be role-aware, but hiding a button is never a substitute for authorizing the underlying operation.
-
-## 8. Scope freeze rule
-
-V3 is not a feature-count contest. It is a dependable store operating system. Do not add a module just because a class or placeholder screen existed in V2.
-
-A feature is included only when its user flow, business rule, persistence, permission boundary, offline/error state, recovery behaviour, tests and reporting effects are defined. Every financial or stock mutation must reconcile with its ledger and report. Every external integration must have an explicit success/failure signal.
-
-**Default decision:** preserve the useful retail capabilities, rebuild the application, simplify the product surface, and postpone cloud/AI/enterprise expansion until daily Sell → Buy → Collect → Report workflows are trustworthy.
+V3 is not ready until:
+- A single owner can set up the shop and start billing without staff setup.
+- A product can be found by name or barcode, or created manually.
+- Unknown product capture has a safe review/correction path and avoids duplicate products.
+- Selling-price changes are managed outside checkout and do not alter historical bills.
+- No GST/tax fields or calculations remain in the active product.
+- Stock counts reconcile to sales, receives, adjustments and returns without batch/expiry machinery.
+- Customer balances reconcile to credit sales, payments and returns.
+- Profit reports use sale-time cost snapshots and clearly disclose missing cost coverage.
+- Expenses are separated from gross profit and operating result.
+- Core workflows work offline and survive process interruption.
+- Encrypted backup/restore is tested end-to-end.
