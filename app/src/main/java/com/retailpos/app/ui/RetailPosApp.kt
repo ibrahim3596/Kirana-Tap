@@ -94,7 +94,7 @@ fun RetailPosApp() {
                     MainTab.Products -> ProductsTab(
                         store = store,
                         onNewProduct = { overlay = RetailOverlay.ProductEditor(null) },
-                        onCapture = { overlay = RetailOverlay.Capture },
+                        onCapture = { overlay = RetailOverlay.Capture() },
                         onEditProduct = { overlay = RetailOverlay.ProductEditor(it) }
                     )
                     MainTab.Stock -> StockTab(

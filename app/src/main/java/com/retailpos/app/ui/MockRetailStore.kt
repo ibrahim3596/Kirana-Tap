@@ -20,7 +20,10 @@ data class DemoProduct(
     val stock: Double,
     val lowStockAt: Double,
     val image: String,
-    val category: String
+    val category: String,
+    val sku: String = "",
+    val mrpPaise: Long? = null,
+    val archived: Boolean = false
 )
 
 data class DemoCustomer(
@@ -144,15 +147,23 @@ class RetailMockStore {
     )
 
     fun product(id: String): DemoProduct? = products.firstOrNull { it.id == id }
+
+    fun archiveProduct(id: String): Boolean {
+        val index = products.indexOfFirst { it.id == id }
+        if (index < 0) return false
+        products[index] = products[index].copy(archived = true)
+        return true
+    }
     fun customer(id: String): DemoCustomer? = customers.firstOrNull { it.id == id }
     fun bill(id: String): DemoBill? = bills.firstOrNull { it.id == id }
 
     fun filteredProducts(query: String = searchQuery): List<DemoProduct> {
         val q = query.trim().lowercase(Locale.ROOT)
-        if (q.isBlank()) return products.toList()
-        return products.filter {
+        if (q.isBlank()) return products.filterNot { it.archived }
+        return products.filter { !it.archived &&
             it.name.lowercase(Locale.ROOT).contains(q) ||
                 it.brand.lowercase(Locale.ROOT).contains(q) ||
+                it.sku.lowercase(Locale.ROOT).contains(q) ||
                 it.barcode.contains(q)
         }
     }
@@ -239,9 +250,13 @@ class RetailMockStore {
         unitCostPaise: Long,
         stock: Double,
         lowStockAt: Double,
-        image: String
+        image: String,
+        sku: String = "",
+        mrpPaise: Long? = null
     ): DemoProduct? {
         if (name.isBlank() || sellingPricePaise < 0 || unitCostPaise < 0 || stock < 0 || lowStockAt < 0) return null
+        if (mrpPaise != null && mrpPaise < 0) return null
+        if (barcode.isNotBlank() && products.any { it.barcode == barcode.trim() && it.id != id && !it.archived }) return null
         val existingIndex = id?.let { value -> products.indexOfFirst { it.id == value } } ?: -1
         val saved = DemoProduct(
             id = id ?: "p${System.nanoTime()}",
@@ -254,7 +269,9 @@ class RetailMockStore {
             stock = stock,
             lowStockAt = lowStockAt,
             image = image.ifBlank { "📦" },
-            category = if (unit == "pc") "Packaged" else "Loose"
+            category = if (unit == "pc") "Packaged" else "Loose",
+            sku = sku.trim(),
+            mrpPaise = mrpPaise
         )
         if (existingIndex >= 0) products[existingIndex] = saved else products.add(0, saved)
         return saved

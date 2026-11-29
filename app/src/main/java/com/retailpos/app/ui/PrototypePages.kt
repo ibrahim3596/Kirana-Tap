@@ -168,18 +168,22 @@ fun ProductEditorPage(
     var name by remember { mutableStateOf(original?.name.orEmpty()) }
     var brand by remember { mutableStateOf(original?.brand.orEmpty()) }
     var barcode by remember { mutableStateOf(original?.barcode.orEmpty()) }
+    var sku by remember { mutableStateOf(original?.sku.orEmpty()) }
+    var mrp by remember { mutableStateOf(original?.mrpPaise?.let { "%.2f".format(it / 100.0) }.orEmpty()) }
     var unit by remember { mutableStateOf(original?.unit ?: "pc") }
     var selling by remember { mutableStateOf(original?.sellingPricePaise?.let { "%.2f".format(it / 100.0) }.orEmpty()) }
     var cost by remember { mutableStateOf(original?.unitCostPaise?.let { "%.2f".format(it / 100.0) }.orEmpty()) }
     var stock by remember { mutableStateOf(original?.stock?.let { quantityLabel(it) } ?: "0") }
     var low by remember { mutableStateOf(original?.lowStockAt?.let { quantityLabel(it) } ?: "5") }
     var error by remember { mutableStateOf<String?>(null) }
+    var showArchiveDialog by remember { mutableStateOf(false) }
 
     OverlayFrame(if (original == null) "Add product" else "Product details", "Selling price is managed here, not in checkout", onBack) {
         SurfaceCard {
             Text("Product information", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             FormField("Product name", name, { name = it }, "e.g. Toor Dal")
             FormField("Brand (optional)", brand, { brand = it }, "Brand or local")
+            FormField("SKU (optional)", sku, { sku = it }, "Your shop product code")
             FormField("Barcode (optional)", barcode, { barcode = it }, "Scan or type barcode")
             Text("Selling unit", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -192,26 +196,44 @@ fun ProductEditorPage(
         SurfaceCard {
             Text("Prices and stock", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             FormField("Selling price (₹ / ${unit})", selling, { selling = it }, "0.00", numeric = true)
+            FormField("MRP (optional ₹)", mrp, { mrp = it }, "Leave blank if not applicable", numeric = true)
             FormField("Purchase / unit cost (₹ / ${unit})", cost, { cost = it }, "0.00", numeric = true)
             FormField("Current stock (${unit})", stock, { stock = it }, "0", numeric = true)
             FormField("Low-stock alert at (${unit})", low, { low = it }, "5", numeric = true)
+            if (original != null) SecondaryAction("Archive product", Modifier.fillMaxWidth()) { showArchiveDialog = true }
         }
         if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
         PrimaryAction("Save product", Modifier.fillMaxWidth()) {
             val sellingPaise = rupeesToPaise(selling)
             val costPaise = rupeesToPaise(cost)
+            val mrpPaise = if (mrp.isBlank()) null else rupeesToPaise(mrp)
             val stockValue = stock.toDoubleOrNull()
             val lowValue = low.toDoubleOrNull()
             if (name.isBlank()) error = "Product name is required."
-            else if (sellingPaise == null || costPaise == null || stockValue == null || lowValue == null || stockValue < 0 || lowValue < 0) {
+            else if (sellingPaise == null || costPaise == null || (mrp.isNotBlank() && mrpPaise == null) || stockValue == null || lowValue == null || stockValue < 0 || lowValue < 0) {
                 error = "Enter valid non-negative prices and quantities."
             } else {
-                val result = store.saveProduct(productId, name, brand, barcode, unit, sellingPaise, costPaise, stockValue, lowValue, original?.image ?: "📦")
-                if (result == null) error = "Product could not be saved."
+                val result = store.saveProduct(productId, name, brand, barcode, unit, sellingPaise, costPaise, stockValue, lowValue, original?.image ?: "📦", sku, mrpPaise)
+                if (result == null) error = "Product could not be saved. The barcode may already belong to another product."
                 else onSaved(result)
             }
         }
         InfoBanner("Demo only: edits affect temporary sample data. Old bills keep their saved sale price and cost snapshot.")
+        if (showArchiveDialog && original != null) {
+            AlertDialog(
+                onDismissRequest = { showArchiveDialog = false },
+                title = { Text("Archive product?") },
+                text = { Text(original.name + " will be hidden from the active product list. Existing bills remain unchanged.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        store.archiveProduct(original.id)
+                        showArchiveDialog = false
+                        onBack()
+                    }) { Text("Archive") }
+                },
+                dismissButton = { TextButton(onClick = { showArchiveDialog = false }) { Text("Cancel") } }
+            )
+        }
     }
 }
 
@@ -324,7 +346,7 @@ fun CaptureReviewPage(
         }
         PrimaryAction("Save product", Modifier.fillMaxWidth()) {
             val existing = store.products.firstOrNull { barcode.isNotBlank() && it.barcode == barcode }
-            if (scenario == "Known" && existing != null) {
+            if (existing != null) {
                 notice = "This barcode already matches ${existing.name}. Open the existing product instead of creating a duplicate."
             } else {
                 val result = store.saveProduct(

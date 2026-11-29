@@ -1,5 +1,6 @@
 package com.retailpos.app.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,6 +13,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -26,6 +28,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -329,6 +332,9 @@ fun ReportsTab(
     onReceipt: (String) -> Unit,
     onExpense: () -> Unit
 ) {
+    var reportRange by remember { mutableStateOf("Today") }
+    val todayExpenses = store.expenses.filter { it.timeLabel.startsWith("Today") }.sumOf { it.amountPaise }
+    val operatingResult = store.todayProfitPaise() - todayExpenses
     LazyColumn(modifier = Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             ScreenTitle("Reports", "Understand how your shop is doing", trailing = { TextButton(onClick = onExpense) { Text("＋ Expense") } })
@@ -339,6 +345,39 @@ fun ReportsTab(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetricCard("Udhaar", moneyPaise(store.totalReceivablePaise()), "Customers owe", Modifier.weight(1f))
                 MetricCard("Expenses", moneyPaise(store.expenses.sumOf { it.amountPaise }), "${store.expenses.size} entries", Modifier.weight(1f), ColorToken.Warning)
+            }
+        }
+        item {
+            SurfaceCard {
+                Text("Sales trend", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Today", "Week", "Month").forEach { option ->
+                        if (reportRange == option) Button(onClick = { reportRange = option }) { Text(option) }
+                        else OutlinedButton(onClick = { reportRange = option }) { Text(option) }
+                    }
+                }
+                val bars = when (reportRange) {
+                    "Week" -> listOf("M" to 42000L, "T" to 58000L, "W" to 35000L, "T" to 72000L, "F" to 51000L, "S" to 88000L, "S" to store.todaySalesPaise())
+                    "Month" -> listOf("W1" to 245000L, "W2" to 310000L, "W3" to 280000L, "W4" to 355000L, "Now" to store.todaySalesPaise())
+                    else -> listOf("9 AM" to 12000L, "11 AM" to 28000L, "1 PM" to 19000L, "3 PM" to 0L, "Now" to store.todaySalesPaise())
+                }
+                val maxValue = (bars.maxOfOrNull { it.second } ?: 1L).coerceAtLeast(1L)
+                Row(modifier = Modifier.fillMaxWidth().height(132.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Bottom) {
+                    bars.forEach { (label, value) ->
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            val barHeight = (12f + value.toFloat() / maxValue.toFloat() * 76f).dp
+                            Spacer(modifier = Modifier.width(26.dp).height(barHeight).clip(RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp)).background(if (value == maxValue) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary.copy(alpha = 0.32f)))
+                            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                MutedText("Illustrative UI data. The data stage will supply reconciled sales records.")
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MetricCard("Operating result", moneyPaise(operatingResult), "Gross profit less today’s recorded expenses", Modifier.weight(1f), if (operatingResult >= 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error)
+                MetricCard("Cost coverage", "Demo data", "Real reports will disclose unknown cost", Modifier.weight(1f))
             }
         }
         item {
