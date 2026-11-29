@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToLong
 
 @Composable
 fun HomeTab(
@@ -125,6 +126,7 @@ fun SellTab(
     onScanBarcode: () -> Unit,
     onPayment: () -> Unit
 ) {
+    var discountInput by remember { mutableStateOf("") }
     LazyColumn(
         modifier = Modifier.padding(horizontal = 18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -134,7 +136,7 @@ fun SellTab(
             SearchField(store.searchQuery, { store.searchQuery = it }, "Search product, SKU or barcode")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SecondaryAction("Scan barcode", Modifier.weight(1f), onScanBarcode)
-                SecondaryAction("Clear bill", Modifier.weight(1f)) { store.cart.clear() }
+                SecondaryAction("Clear bill", Modifier.weight(1f)) { store.clearCart(); discountInput = "" }
             }
         }
         item { SectionTitle("Products", "${store.filteredProducts().size} items") }
@@ -195,12 +197,35 @@ fun SellTab(
             item {
                 SurfaceCard {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Subtotal", style = MaterialTheme.typography.bodyMedium)
+                        Text(moneyPaise(store.cartSubtotalPaise()), style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Text("Bill discount (₹)", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(
+                        value = discountInput,
+                        onValueChange = { value ->
+                            discountInput = value
+                            val amount = if (value.isBlank()) 0L else value.toDoubleOrNull()?.takeIf { it >= 0.0 }?.let { (it * 100.0).roundToLong() }
+                            if (amount != null) store.setBillDiscountPaise(amount)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        placeholder = { Text("0.00") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                    )
+                    if (store.billDiscountPaise > 0L) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Discount")
+                            Text("−" + moneyPaise(store.billDiscountPaise), color = MaterialTheme.colorScheme.tertiary)
+                        }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Total", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Text(moneyPaise(store.cartTotalPaise()), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     }
                     Spacer(Modifier.height(10.dp))
-                    PrimaryAction("Collect payment · ${moneyPaise(store.cartTotalPaise())}", Modifier.fillMaxWidth(), onClick = onPayment)
-                    MutedText("Prices come from Product settings. They cannot be edited inside a bill.")
+                    PrimaryAction("Collect payment · " + moneyPaise(store.cartTotalPaise()), Modifier.fillMaxWidth(), enabled = store.cartTotalPaise() > 0L, onClick = onPayment)
+                    MutedText("Product selling prices come from Product details. A bill discount applies to this bill only.")
                 }
             }
         }
@@ -335,6 +360,10 @@ fun ReportsTab(
     var reportRange by remember { mutableStateOf("Today") }
     val todayExpenses = store.expenses.filter { it.timeLabel.startsWith("Today") }.sumOf { it.amountPaise }
     val operatingResult = store.todayProfitPaise() - todayExpenses
+    val todayBills = store.bills.filter { it.dateLabel == "Today" }
+    val cashTotal = todayBills.filter { it.method == "Cash" }.sumOf { it.totalPaise }
+    val upiTotal = todayBills.filter { it.method == "UPI" }.sumOf { it.totalPaise }
+    val udhaarTotal = todayBills.filter { it.method == "Udhaar" }.sumOf { it.totalPaise }
     LazyColumn(modifier = Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             ScreenTitle("Reports", "Understand how your shop is doing", trailing = { TextButton(onClick = onExpense) { Text("＋ Expense") } })
@@ -345,6 +374,12 @@ fun ReportsTab(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetricCard("Udhaar", moneyPaise(store.totalReceivablePaise()), "Customers owe", Modifier.weight(1f))
                 MetricCard("Expenses", moneyPaise(store.expenses.sumOf { it.amountPaise }), "${store.expenses.size} entries", Modifier.weight(1f), ColorToken.Warning)
+            }
+            SurfaceCard {
+                Text("Payment mix", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                ItemRow("₹", "Cash", "Collected today", moneyPaise(cashTotal))
+                ItemRow("↗", "UPI", "Collected today", moneyPaise(upiTotal))
+                ItemRow("📒", "Udhaar", "Added to customer balances", moneyPaise(udhaarTotal))
             }
         }
         item {
@@ -383,17 +418,17 @@ fun ReportsTab(
         item {
             SectionTitle("Best-selling items")
             SurfaceCard {
-                val best = store.bestSellers().take(5)
+                val best = store.bestSellerDetails().take(5)
                 if (best.isEmpty()) EmptyPanel("No sales yet", "Best sellers will appear after your first sale.")
-                best.forEachIndexed { index, pair ->
+                best.forEachIndexed { index, item ->
                     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("${index + 1}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                        ProductAvatar(pair.first.image, size = 38)
+                        ProductAvatar(item.product.image, size = 38)
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(pair.first.name, fontWeight = FontWeight.SemiBold)
-                            Text("${quantityLabel(pair.second)} sold", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(item.product.name, fontWeight = FontWeight.SemiBold)
+                            Text("${quantityLabel(item.quantity)} sold · ${moneyPaise(item.revenuePaise)} revenue", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Profit ${moneyPaise(item.profitPaise)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                         }
-                        Text(moneyPaise(pair.first.sellingPricePaise), fontWeight = FontWeight.Bold)
                     }
                 }
             }

@@ -294,11 +294,13 @@ fun CaptureReviewPage(
     onSaved: (String) -> Unit,
     onAddToBill: (String) -> Unit
 ) {
-    var scenario by remember { mutableStateOf("Unknown barcode") }
+    var scenario by remember(initialBarcode) { mutableStateOf(if (initialBarcode.isNullOrBlank()) "Unknown barcode" else "Scanned barcode") }
     var name by remember { mutableStateOf("Chocolate Cream Biscuits") }
     var brand by remember { mutableStateOf("Sunfeast") }
     var pack by remember { mutableStateOf("120 g") }
-    var barcode by remember(initialBarcode) { mutableStateOf(initialBarcode ?: "8901725186302") }
+    var barcode by remember(initialBarcode) { mutableStateOf(initialBarcode ?: "8900000000000") }
+    var unit by remember { mutableStateOf("pc") }
+    var openingStock by remember { mutableStateOf("0") }
     var selling by remember { mutableStateOf("30") }
     var cost by remember { mutableStateOf("22") }
     var confidence by remember { mutableStateOf("Medium confidence · review required") }
@@ -325,11 +327,12 @@ fun CaptureReviewPage(
                     else OutlinedButton(onClick = { scenario = item }) { Text(item) }
                 }
             }
-            LaunchedEffect(scenario) {
+            LaunchedEffect(scenario, initialBarcode) {
                 when (scenario) {
                     "Known" -> { name = "Maggi 2-Minute Noodles"; brand = "Maggi"; barcode = "8901058001234"; pack = "70 g"; confidence = "Exact local barcode match" }
+                    "Scanned barcode" -> { name = "New product"; brand = ""; barcode = initialBarcode.orEmpty(); pack = ""; confidence = "Unknown local barcode · complete the product details" }
                     "Low confidence" -> { name = "Possible product name"; brand = "Brand unclear"; barcode = ""; pack = "Pack size unclear"; confidence = "Low confidence · manual correction needed" }
-                    else -> { name = "Chocolate Cream Biscuits"; brand = "Sunfeast"; barcode = "8901725186302"; pack = "120 g"; confidence = "Medium confidence · review required" }
+                    else -> { name = "Chocolate Cream Biscuits"; brand = "Sunfeast"; barcode = "8900000000000"; pack = "120 g"; confidence = "Unknown barcode · review required" }
                 }
             }
             StatusTag(confidence, if (scenario == "Known") TagTone.Success else TagTone.Warning)
@@ -340,6 +343,14 @@ fun CaptureReviewPage(
             FormField("Brand", brand, { brand = it })
             FormField("Pack / variant", pack, { pack = it })
             FormField("Barcode", barcode, { barcode = it }, "Optional")
+            Text("Selling unit", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("pc", "kg", "g", "L", "ml").forEach { option ->
+                    if (unit == option) Button(onClick = { unit = option }) { Text(option) }
+                    else OutlinedButton(onClick = { unit = option }) { Text(option) }
+                }
+            }
+            FormField("Opening stock (${unit})", openingStock, { openingStock = it }, "Enter counted quantity", numeric = true)
             FormField("Selling price (₹)", selling, { selling = it }, numeric = true)
             FormField("Purchase cost (₹)", cost, { cost = it }, numeric = true)
             InfoBanner("Recognition never sets selling price, purchase cost or stock automatically. Check every field before saving.")
@@ -349,19 +360,25 @@ fun CaptureReviewPage(
             if (existing != null) {
                 notice = "This barcode already matches ${existing.name}. Open the existing product instead of creating a duplicate."
             } else {
-                val result = store.saveProduct(
-                    null, name, brand, barcode, "pc",
-                    (rupeesToPaise(selling) ?: 0L),
-                    (rupeesToPaise(cost) ?: 0L),
-                    0.0, 5.0, "📦"
-                )
-                if (result == null) notice = "The product details are invalid."
+                val stockValue = openingStock.toDoubleOrNull()
+                val sellingValue = rupeesToPaise(selling)
+                val costValue = rupeesToPaise(cost)
+                val result = if (stockValue != null && stockValue >= 0 && sellingValue != null && costValue != null) {
+                    store.saveProduct(null, name, brand, barcode, unit, sellingValue, costValue, stockValue, 5.0, "📦")
+                } else null
+                if (result == null) notice = "Enter valid stock, selling price and purchase cost."
                 else onSaved(result.id)
             }
         }
         SecondaryAction("Save and add to current bill (demo)", Modifier.fillMaxWidth()) {
-            val saved = store.saveProduct(null, name, brand, barcode, "pc", rupeesToPaise(selling) ?: 0L, rupeesToPaise(cost) ?: 0L, 1.0, 1.0, "📦")
-            if (saved == null) notice = "The product details are invalid." else onAddToBill(saved.id)
+            val stockValue = openingStock.toDoubleOrNull()
+            val sellingValue = rupeesToPaise(selling)
+            val costValue = rupeesToPaise(cost)
+            val saved = if (stockValue != null && stockValue >= 1 && sellingValue != null && costValue != null) {
+                store.saveProduct(null, name, brand, barcode, unit, sellingValue, costValue, stockValue, 5.0, "📦")
+            } else null
+            if (saved == null) notice = "Enter valid prices and at least one unit of opening stock to add this product to the bill."
+            else onAddToBill(saved.id)
         }
         if (notice != null) AlertDialog(
             onDismissRequest = { notice = null },
@@ -467,6 +484,12 @@ fun ReceiptPage(store: RetailMockStore, billId: String, onBack: () -> Unit, onRe
                     }
                 }
                 Spacer(Modifier.height(8.dp))
+                if (bill.discountPaise > 0L) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Bill discount")
+                        Text("−" + moneyPaise(bill.discountPaise), color = MaterialTheme.colorScheme.tertiary)
+                    }
+                }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Total", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(moneyPaise(bill.totalPaise), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)

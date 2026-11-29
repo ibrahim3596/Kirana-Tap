@@ -54,7 +54,8 @@ data class DemoBill(
     val customerId: String?,
     val lines: List<DemoBillLine>,
     val totalPaise: Long,
-    val profitPaise: Long
+    val profitPaise: Long,
+    val discountPaise: Long = 0L
 ) {
     val itemCount: Double get() = lines.sumOf { it.quantity }
 }
@@ -75,6 +76,13 @@ data class DemoMovement(
     val timeLabel: String
 )
 
+data class DemoBestSeller(
+    val product: DemoProduct,
+    val quantity: Double,
+    val revenuePaise: Long,
+    val profitPaise: Long
+)
+
 /**
  * In-memory UI prototype only. Nothing in this class is durable or a production financial record.
  * The later data stage will replace this provider with tested Room-backed repositories.
@@ -85,6 +93,7 @@ class RetailMockStore {
     var setupComplete by mutableStateOf(false)
     var searchQuery by mutableStateOf("")
     var lastReceiptId by mutableStateOf<String?>(null)
+    var billDiscountPaise by mutableStateOf(0L)
 
     val products = mutableStateListOf(
         DemoProduct("p1", "Maggi 2-Minute Noodles", "Maggi", "8901058001234", "pc", 1400, 1050, 113.0, 12.0, "🍜", "Packaged"),
@@ -182,23 +191,39 @@ class RetailMockStore {
         val p = product(productId) ?: return false
         if (quantity <= 0.0) {
             cart.removeAll { it.productId == productId }
+            billDiscountPaise = billDiscountPaise.coerceAtMost(cartSubtotalPaise())
             return true
         }
         if (quantity > p.stock) return false
         val index = cart.indexOfFirst { it.productId == productId }
         if (index < 0) return false
         cart[index] = cart[index].copy(quantity = quantity)
+        billDiscountPaise = billDiscountPaise.coerceAtMost(cartSubtotalPaise())
         return true
     }
 
     fun removeFromCart(productId: String) {
         cart.removeAll { it.productId == productId }
+        billDiscountPaise = billDiscountPaise.coerceAtMost(cartSubtotalPaise())
     }
 
-    fun cartTotalPaise(): Long = cart.sumOf { line ->
+    fun clearCart() {
+        cart.clear()
+        billDiscountPaise = 0L
+    }
+
+    fun cartSubtotalPaise(): Long = cart.sumOf { line ->
         val p = product(line.productId)
         if (p == null) 0L else (p.sellingPricePaise * line.quantity).roundToLong()
     }
+
+    fun setBillDiscountPaise(value: Long): Boolean {
+        if (value < 0L || value > cartSubtotalPaise()) return false
+        billDiscountPaise = value
+        return true
+    }
+
+    fun cartTotalPaise(): Long = (cartSubtotalPaise() - billDiscountPaise).coerceAtLeast(0L)
 
     fun completeDemoSale(method: String, customerId: String? = null): DemoBill? {
         if (cart.isEmpty()) return null
@@ -216,8 +241,10 @@ class RetailMockStore {
                 movements.add(0, DemoMovement("m${System.nanoTime()}", line.name, "Sale", -line.quantity, "Just now"))
             }
         }
-        val total = lines.sumOf { (it.unitPricePaise * it.quantity).roundToLong() }
-        val profit = lines.sumOf { ((it.unitPricePaise - it.unitCostPaise) * it.quantity).roundToLong() }
+        val subtotal = lines.sumOf { (it.unitPricePaise * it.quantity).roundToLong() }
+        val discount = billDiscountPaise.coerceAtMost(subtotal)
+        val total = (subtotal - discount).coerceAtLeast(0L)
+        val profit = (lines.sumOf { ((it.unitPricePaise - it.unitCostPaise) * it.quantity).roundToLong() } - discount).coerceAtLeast(0L)
         val id = "b${System.nanoTime()}"
         val bill = DemoBill(
             id = id,
@@ -228,14 +255,15 @@ class RetailMockStore {
             customerId = customerId,
             lines = lines,
             totalPaise = total,
-            profitPaise = profit
+            profitPaise = profit,
+            discountPaise = discount
         )
         bills.add(0, bill)
         if (method == "Udhaar" && customerId != null) {
             val index = customers.indexOfFirst { it.id == customerId }
             if (index >= 0) customers[index] = customers[index].copy(balancePaise = customers[index].balancePaise + total, lastActivity = "Just now")
         }
-        cart.clear()
+        clearCart()
         lastReceiptId = id
         return bill
     }
@@ -349,10 +377,19 @@ class RetailMockStore {
     fun todayProfitPaise(): Long = bills.filter { it.dateLabel == "Today" }.sumOf { it.profitPaise }
     fun totalReceivablePaise(): Long = customers.sumOf { it.balancePaise }
     fun lowStockProducts(): List<DemoProduct> = products.filter { it.stock <= it.lowStockAt }
-    fun bestSellers(): List<Pair<DemoProduct, Double>> =
+    fun bestSellerDetails(): List<DemoBestSeller> =
         bills.flatMap { it.lines }.groupBy { it.productId }.mapNotNull { (id, lines) ->
-            product(id)?.let { it to lines.sumOf { line -> line.quantity } }
-        }.sortedByDescending { it.second }
+            val product = product(id) ?: return@mapNotNull null
+            DemoBestSeller(
+                product = product,
+                quantity = lines.sumOf { it.quantity },
+                revenuePaise = lines.sumOf { (it.unitPricePaise * it.quantity).roundToLong() },
+                profitPaise = lines.sumOf { ((it.unitPricePaise - it.unitCostPaise) * it.quantity).roundToLong() }
+            )
+        }.sortedByDescending { it.quantity }
+
+    fun bestSellers(): List<Pair<DemoProduct, Double>> =
+        bestSellerDetails().map { it.product to it.quantity }
 }
 
 fun moneyPaise(value: Long): String =
