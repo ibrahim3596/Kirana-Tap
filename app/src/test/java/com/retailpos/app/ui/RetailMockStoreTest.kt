@@ -1,0 +1,140 @@
+package com.retailpos.app.ui
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RetailMockStoreTest {
+
+    @Test
+    fun receivingBarcodeStockUsesWeightedAverageCost() {
+        val store = RetailMockStore()
+        val product = requireNotNull(store.product("p2"))
+
+        assertTrue(store.receiveStockBatch(product.id, quantity = 2.0, totalPurchaseCostPaise = 48_000L))
+
+        val updated = requireNotNull(store.product(product.id))
+        assertEquals(5.0, updated.stock, 0.0001)
+        assertEquals(24_120L, updated.unitCostPaise)
+        assertEquals("Stock received", store.movements.first().description)
+    }
+
+    @Test
+    fun looseItemUsesTotalPurchaseCostToDeriveUnitCost() {
+        val store = RetailMockStore()
+
+        val item = requireNotNull(
+            store.addLooseProduct(
+                name = "Sugar",
+                unit = "kg",
+                quantity = 10.0,
+                totalPurchaseCostPaise = 500_000L,
+                sellingPricePaise = 60_000L
+            )
+        )
+
+        assertTrue(item.isLoose)
+        assertEquals(50_000L, item.unitCostPaise)
+        assertEquals(10.0, item.stock, 0.0001)
+        assertNull(store.productByBarcode(""))
+
+    }
+
+    @Test
+    fun unknownBarcodeCanBeSoldThenCompletedAndBackfillsHistoricalCost() {
+        val store = RetailMockStore()
+        val item = requireNotNull(
+            store.createPendingBarcodeProduct(
+                name = "Good Day Biscuits",
+                barcode = "8900000009876",
+                sellingPricePaise = 3_000L
+            )
+        )
+
+        assertNull(store.productByBarcode(item.barcode))
+        assertTrue(store.addToCart(item.id))
+        val sale = requireNotNull(store.completeDemoSale("Cash"))
+        assertFalse(sale.lines.single().costKnown)
+        assertEquals(0.0, requireNotNull(store.product(item.id)).stock, 0.0001)
+
+        assertTrue(store.completePendingProduct(item.id, purchasePricePerPiecePaise = 1_700L, remainingStock = 5.0))
+
+        val updatedSale = requireNotNull(store.bill(sale.id))
+        assertTrue(updatedSale.lines.single().costKnown)
+        assertEquals(1_700L, updatedSale.lines.single().unitCostPaise)
+        assertEquals(1_300L, store.grossProfitPaise(listOf(updatedSale)))
+        assertEquals(5.0, requireNotNull(store.productByBarcode(item.barcode)).stock, 0.0001)
+        assertTrue(store.pendingProducts().isEmpty())
+    }
+
+    @Test
+    fun paidCreditBillSettlesBalanceOnlyOnce() {
+        val store = RetailMockStore()
+        val customer = requireNotNull(store.customer("c1"))
+
+        assertTrue(customer.balancePaise > 0L)
+        assertTrue(store.markCreditBillPaid("b3"))
+        assertEquals(0L, requireNotNull(store.customer("c1")).balancePaise)
+        assertFalse(store.markCreditBillPaid("b3"))
+        assertTrue(store.paidCreditBillIds.contains("b3"))
+        assertTrue(store.customerEntries.any { it.customerId == "c1" && it.kind == "Collection" })
+    }
+
+    @Test
+    fun creditReturnsAreCumulativeAndReduceCustomerBalance() {
+        val store = RetailMockStore()
+        val product = requireNotNull(store.product("p4"))
+        val originalStock = product.stock
+
+        assertTrue(store.recordDemoReturn("b3", "p4", 0.25, "Customer returned item", "Udhaar reduction"))
+        assertEquals(12_000L, store.returns.first().refundPaise)
+        assertEquals(13_300L, requireNotNull(store.customer("c1")).balancePaise)
+        assertEquals(originalStock + 0.25, requireNotNull(store.product("p4")).stock, 0.0001)
+
+        assertTrue(store.recordDemoReturn("b3", "p4", 0.25, "Customer returned item", "Udhaar reduction"))
+        assertFalse(store.recordDemoReturn("b3", "p4", 0.01, "Customer returned item", "Udhaar reduction"))
+        assertEquals(1_300L, requireNotNull(store.customer("c1")).balancePaise)
+        assertEquals(2_200L, store.grossProfitPaise(listOf(requireNotNull(store.bill("b3")))))
+    }
+
+    @Test
+    fun billDiscountIsReflectedInReturnRefundNetSalesAndProfit() {
+        val store = RetailMockStore()
+        val product = requireNotNull(
+            store.saveProduct(
+                id = null,
+                name = "Test Biscuits",
+                brand = "Test",
+                barcode = "999000000001",
+                unit = "pc",
+                sellingPricePaise = 1_400L,
+                unitCostPaise = 1_050L,
+                stock = 10.0,
+                lowStockAt = 1.0,
+                image = "📦"
+            )
+        )
+        assertTrue(store.addToCart(product.id))
+        assertTrue(store.setBillDiscountPaise(200L))
+        val sale = requireNotNull(store.completeDemoSale("Cash"))
+
+        assertEquals(1_200L, sale.totalPaise)
+        assertEquals(150L, store.grossProfitPaise(listOf(sale)))
+
+        assertTrue(store.recordDemoReturn(sale.id, product.id, 0.5, "Customer returned item", "Cash"))
+
+        assertEquals(600L, store.returns.first().refundPaise)
+        assertEquals(600L, store.netSalesPaise(listOf(sale)))
+        assertEquals(75L, store.grossProfitPaise(listOf(sale)))
+        assertEquals(600L, store.paymentTotalPaise(listOf(sale), "Cash"))
+        assertTrue(store.addExpense("Electricity", "Utilities", 5_000L))
+        assertEquals(5_000L, store.expenses.sumOf { it.amountPaise })
+        assertEquals(-4_925L, store.grossProfitPaise(listOf(sale)) - store.expenses.sumOf { it.amountPaise })
+        val best = store.bestSellerDetails().first { it.product.id == product.id }
+        assertEquals(0.5, best.quantity, 0.0001)
+        assertEquals(600L, best.revenuePaise)
+        assertEquals(75L, best.profitPaise)
+    }
+}

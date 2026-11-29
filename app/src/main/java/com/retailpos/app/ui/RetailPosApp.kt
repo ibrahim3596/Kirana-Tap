@@ -70,7 +70,8 @@ fun RetailPosApp() {
 
     BackHandler(enabled = overlay != null) {
         when {
-            overlay == RetailOverlay.OwnerAuth || overlay == RetailOverlay.Tutorial || overlay == RetailOverlay.ShopChoice || overlay == RetailOverlay.JoinShop -> Unit
+            overlay == RetailOverlay.OwnerAuth || overlay == RetailOverlay.Tutorial || overlay == RetailOverlay.ShopChoice -> Unit
+            overlay == RetailOverlay.JoinShop -> overlay = RetailOverlay.ShopChoice
             overlay == RetailOverlay.ShopSetup && !store.setupComplete -> Unit
             overlay == RetailOverlay.ShopSetup && shopSetupFromSettings -> {
                 overlay = RetailOverlay.Settings

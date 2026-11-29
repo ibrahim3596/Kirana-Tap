@@ -331,8 +331,11 @@ class RetailMockStore {
         return true
     }
 
-    fun productByBarcode(barcode: String): DemoProduct? =
-        products.firstOrNull { !it.archived && !it.pendingSetup && it.barcode == barcode.trim() }
+    fun productByBarcode(barcode: String): DemoProduct? {
+        val normalized = barcode.trim()
+        if (normalized.isBlank()) return null
+        return products.firstOrNull { !it.archived && !it.pendingSetup && it.barcode == normalized }
+    }
 
     fun createPendingBarcodeProduct(name: String, barcode: String, sellingPricePaise: Long): DemoProduct? {
         if (name.isBlank() || barcode.isBlank() || sellingPricePaise <= 0) return null
