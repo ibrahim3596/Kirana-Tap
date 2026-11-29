@@ -215,9 +215,59 @@ fun ProductEditorPage(
     }
 }
 
+
+@Composable
+fun BarcodeScannerPage(
+    store: RetailMockStore,
+    onBack: () -> Unit,
+    onKnownProduct: (String) -> Unit,
+    onUnknownBarcode: (String) -> Unit
+) {
+    var barcode by remember { mutableStateOf("8901058001234") }
+    var error by remember { mutableStateOf<String?>(null) }
+    OverlayFrame("Scan barcode", "Scanner preview · simulated in this UI stage", onBack) {
+        SurfaceCard {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth().height(220.dp)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    Text("▥", style = MaterialTheme.typography.displayMedium, color = MaterialTheme.colorScheme.primary)
+                    Text("Barcode camera preview", fontWeight = FontWeight.Bold)
+                    Text("Place a product barcode inside the frame.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            FormField("Test barcode value", barcode, { barcode = it }, "Enter or simulate barcode")
+            if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
+            PrimaryAction("Resolve barcode", Modifier.fillMaxWidth()) {
+                val match = store.products.firstOrNull { it.barcode.isNotBlank() && it.barcode == barcode.trim() }
+                if (match != null) onKnownProduct(match.id)
+                else if (barcode.isBlank()) error = "Scan or enter a barcode first."
+                else onUnknownBarcode(barcode.trim())
+            }
+        }
+        SectionTitle("Try sample scans")
+        store.products.filter { it.barcode.isNotBlank() }.take(4).forEach { product ->
+            SurfaceCard {
+                ItemRow(product.image, product.name, product.barcode, moneyPaise(product.sellingPricePaise)) {
+                    barcode = product.barcode
+                    error = null
+                }
+            }
+        }
+        SecondaryAction("Simulate an unknown barcode", Modifier.fillMaxWidth()) {
+            barcode = "8900000000000"
+            onUnknownBarcode(barcode)
+        }
+        InfoBanner("A known barcode adds the existing product. An unknown barcode opens reviewable product capture; arbitrary QR/payment payloads are not treated as products.")
+    }
+}
+
 @Composable
 fun CaptureReviewPage(
     store: RetailMockStore,
+    initialBarcode: String?,
     onBack: () -> Unit,
     onSaved: (String) -> Unit,
     onAddToBill: (String) -> Unit
@@ -226,7 +276,7 @@ fun CaptureReviewPage(
     var name by remember { mutableStateOf("Chocolate Cream Biscuits") }
     var brand by remember { mutableStateOf("Sunfeast") }
     var pack by remember { mutableStateOf("120 g") }
-    var barcode by remember { mutableStateOf("8901725186302") }
+    var barcode by remember(initialBarcode) { mutableStateOf(initialBarcode ?: "8901725186302") }
     var selling by remember { mutableStateOf("30") }
     var cost by remember { mutableStateOf("22") }
     var confidence by remember { mutableStateOf("Medium confidence · review required") }

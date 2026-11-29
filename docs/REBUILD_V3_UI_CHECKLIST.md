@@ -7,15 +7,15 @@ This checklist is the execution tracker. Update it in the same commit as each co
 
 ## 0. Repository reset and UI-stage foundation
 
-- [ ] UI-001 — Verify V3 branch head and keep `main` untouched.
-- [ ] UI-002 — Remove old V2 Android Activities and the V2 screen/navigation implementation from the V3 branch.
-- [ ] UI-003 — Remove old V2 DAO/entities/Room/migration, staff, supplier/purchase, tax/GST, expiry/batch and legacy payment implementation from the active V3 tree.
-- [ ] UI-004 — Remove obsolete V2 Android tests from the active tree; retain V2 branch history as the reference.
-- [ ] UI-005 — Remove temporary CI marker files and obsolete V2-only workflow from this branch.
-- [ ] UI-006 — Remove superseded V2 progress/handoff/spec documents from active docs; retain only the current V3 product and engineering plans.
-- [ ] UI-007 — Replace project README and Gradle dependencies with the minimal V3 UI-stage setup.
+- [x] UI-001 — Verify V3 branch head and keep `main` untouched.
+- [x] UI-002 — Remove old V2 Android Activities and the V2 screen/navigation implementation from the V3 branch.
+- [x] UI-003 — Remove old V2 DAO/entities/Room/migration, staff, supplier/purchase, tax/GST, expiry/batch and legacy payment implementation from the active V3 tree.
+- [x] UI-004 — Remove obsolete V2 Android tests from the active tree; retain V2 branch history as the reference.
+- [x] UI-005 — Remove temporary CI marker files and obsolete V2-only workflow from this branch.
+- [x] UI-006 — Remove superseded V2 progress/handoff/spec documents from active docs; retain only the current V3 product and engineering plans.
+- [x] UI-007 — Replace project README and Gradle dependencies with the minimal V3 UI-stage setup.
 - [ ] UI-008 — Establish V3 build verification on this branch and resolve compile/lint failures.
-- [ ] UI-009 — Confirm the single-Activity launcher starts without staff gate or old database initialization.
+- [x] UI-009 — Confirm the single-Activity launcher starts without staff gate or old database initialization.
 
 ## 1. Design system and app shell
 

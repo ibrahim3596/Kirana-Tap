@@ -29,7 +29,8 @@ enum class MainTab(val label: String, val symbol: String) {
 sealed interface RetailOverlay {
     data object Settings : RetailOverlay
     data object ShopSetup : RetailOverlay
-    data object Capture : RetailOverlay
+    data object BarcodeScanner : RetailOverlay
+    data class Capture(val initialBarcode: String? = null) : RetailOverlay
     data object Payment : RetailOverlay
     data object Expense : RetailOverlay
     data class Return(val billId: String? = null) : RetailOverlay
@@ -87,7 +88,7 @@ fun RetailPosApp() {
                     )
                     MainTab.Sell -> SellTab(
                         store = store,
-                        onCapture = { overlay = RetailOverlay.Capture },
+                        onScanBarcode = { overlay = RetailOverlay.BarcodeScanner },
                         onPayment = { overlay = RetailOverlay.Payment }
                     )
                     MainTab.Products -> ProductsTab(
@@ -121,8 +122,9 @@ fun RetailPosApp() {
                     overlay = if (shopSetupFromSettings) RetailOverlay.Settings else null
                     shopSetupFromSettings = false
                 })
-                RetailOverlay.Capture -> CaptureReviewPage(
+                is RetailOverlay.Capture -> CaptureReviewPage(
                     store = store,
+                    initialBarcode = page.initialBarcode,
                     onBack = closeOverlay,
                     onSaved = { productId ->
                         store.searchQuery = ""
@@ -134,6 +136,17 @@ fun RetailPosApp() {
                         selectedTab = MainTab.Sell
                         overlay = null
                     }
+                )
+                RetailOverlay.BarcodeScanner -> BarcodeScannerPage(
+                    store = store,
+                    onBack = closeOverlay,
+                    onKnownProduct = { productId ->
+                        store.addToCart(productId)
+                        store.searchQuery = ""
+                        selectedTab = MainTab.Sell
+                        overlay = null
+                    },
+                    onUnknownBarcode = { barcode -> overlay = RetailOverlay.Capture(barcode) }
                 )
                 RetailOverlay.Payment -> PaymentPage(
                     store = store,

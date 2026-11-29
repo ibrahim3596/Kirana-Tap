@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -14,13 +16,19 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -111,7 +119,7 @@ fun HomeTab(
 @Composable
 fun SellTab(
     store: RetailMockStore,
-    onCapture: () -> Unit,
+    onScanBarcode: () -> Unit,
     onPayment: () -> Unit
 ) {
     LazyColumn(
@@ -122,7 +130,7 @@ fun SellTab(
             ScreenTitle("Sell", "Find products and make a bill")
             SearchField(store.searchQuery, { store.searchQuery = it }, "Search product, SKU or barcode")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SecondaryAction("Scan barcode", Modifier.weight(1f), onCapture)
+                SecondaryAction("Scan barcode", Modifier.weight(1f), onScanBarcode)
                 SecondaryAction("Clear bill", Modifier.weight(1f)) { store.cart.clear() }
             }
         }
@@ -156,9 +164,23 @@ fun SellTab(
                         Text(product.name, fontWeight = FontWeight.SemiBold)
                         Text("${moneyPaise(product.sellingPricePaise)} / ${product.unit}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    TextButton(onClick = { store.setCartQuantity(product.id, line.quantity - 1) }) { Text("−") }
-                    Text(quantityLabel(line.quantity), fontWeight = FontWeight.Bold)
-                    TextButton(onClick = { store.setCartQuantity(product.id, line.quantity + 1) }) { Text("+") }
+                    if (product.unit == "pc") {
+                        TextButton(onClick = { store.setCartQuantity(product.id, line.quantity - 1) }) { Text("−") }
+                        Text(quantityLabel(line.quantity), fontWeight = FontWeight.Bold)
+                        TextButton(onClick = { store.setCartQuantity(product.id, line.quantity + 1) }) { Text("+") }
+                    } else {
+                        var looseQuantity by remember(line.quantity) { mutableStateOf(quantityLabel(line.quantity)) }
+                        OutlinedTextField(
+                            value = looseQuantity,
+                            onValueChange = { value ->
+                                looseQuantity = value
+                                value.toDoubleOrNull()?.takeIf { it > 0 }?.let { store.setCartQuantity(product.id, it) }
+                            },
+                            modifier = Modifier.width(78.dp),
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                        )
+                    }
                     TextButton(onClick = { store.removeFromCart(product.id) }) { Text("×") }
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
