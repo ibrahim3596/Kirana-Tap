@@ -137,54 +137,38 @@ Treat product capture as a first-class product capability:
 - Keep encrypted backup/restore versioning tied to one authoritative database schema version. Export Room schemas and test migrations/restore fixtures.
 - No GST/tax or expiry/batch data model is required in the active V3 product.
 
-## 6. Build sequence
+## 6. Delivery strategy — UI first, backend second
 
-### Phase 0 — baseline and contract
+The delivery sequence is intentionally UI-first. See [REBUILD_V3_UI_FIRST_PLAN.md](./REBUILD_V3_UI_FIRST_PLAN.md) for the complete screen inventory, mock-data approach and UI completion gate.
 
-- Keep `main` and the old V2 branches untouched as references.
-- Audit retained V2 product, barcode, cart, checkout, Khata, return, expense, report and backup rules.
-- Mark each code path reuse-after-test, rewrite, or remove.
-- Define the single-user schema, stock-costing method, historical sale snapshots and acceptance tests.
-- Remove V3 dependencies on GST/tax, expiry/batch, suppliers and staff.
+### Stage 1 — complete the UI with mock data
 
-### Phase 1 — clean app foundation
+- Establish the Compose app shell, design system, navigation and in-memory mock state.
+- Complete first-run shop setup, Home and the full Sell journey.
+- Complete Products, product details/edit and intelligent product-capture review.
+- Complete Stock receive/adjust/history and Customers/Udhaar/collection.
+- Complete Returns/refunds, Reports/profit/best sellers/expenses and Settings.
+- Add loading, empty, validation, error, confirmation and offline presentation states.
+- Review all navigation and interactions on target phone sizes; record screenshots and sign-off.
+- Keep camera/OCR, payments, WhatsApp and backup clearly simulated until their platform/data implementations exist.
 
-- Establish reproducible Gradle wrapper/build configuration.
-- Create the one-Activity Compose app shell and navigation.
-- Implement owner/shop context, design system, Room database and repository boundaries.
-- Add encrypted backup foundation and owner-level app lock.
-- Produce a clean debug APK before broad feature work.
+**Gate:** Do not start production database/domain implementation until every listed screen exists, the end-to-end demo journey works, the UI is reviewed and the UI completion checklist is signed off.
 
-### Phase 2 — core shop loop
+### Stage 2 — implement the app backend/data layer
 
-Build complete vertical slices in this order:
+For the approved single-device offline-first release, "backend" means the local app data and business layer, not a hosted cloud server.
 
-1. Product catalogue and master-price settings.
-2. Sell: local search, barcode path, cart, cash/UPI/Udhaar, checkout and receipt.
-3. Stock: direct stock receive, adjustments, movement history and low-stock states.
-4. Customers: Khata, payment collection and statements.
-5. Returns: partial/full return, refund and stock/Khata reversal.
+- Define domain models, integer-paise money, quantity and stock-costing policies.
+- Build Room schema, migrations and transaction tests.
+- Implement repositories and use cases for products and stock.
+- Implement sales, payments, idempotent checkout, receipt snapshots and cart recovery.
+- Implement customer Khata, collections and return/refund reversal.
+- Implement expenses and reports with truthful cost-coverage handling.
+- Implement encrypted backup/restore and owner-level app lock.
+- Replace the UI mock provider with the real repository implementation without casually changing the frozen UI.
+- Run offline, process-death, migration, financial reconciliation and physical-device verification.
 
-A slice is incomplete until its UI, business rules, persistence, offline/error states, recovery and tests work together.
-
-### Phase 3 — product differentiators
-
-- Intelligent capture review and correction.
-- Daily/per-bill profit, best sellers, expenses and day-end view.
-- Low-stock attention and cost coverage indicators.
-- Complete encrypted backup/restore.
-- Localization plumbing; choose launch languages based on shop testing.
-
-### Phase 4 — verification and release
-
-- Fresh checkout build and reproducible APK assembly.
-- Unit, repository, Room transaction and migration tests.
-- Checkout retry/idempotency and process-death recovery.
-- Sale/return/payment/stock/Khata/report reconciliation tests.
-- Offline operation and backup corruption/rollback tests.
-- Physical barcode/OCR/camera testing across target devices and shop lighting.
-- Accessibility, privacy, performance and release-signing review.
-- Record evidence for every acceptance gate before publishing.
+A hosted server, Supabase, cloud sync, multi-device or multi-store is a separate later decision. Do not design the UI around an unapproved API.
 
 ## 7. Definition of done
 
