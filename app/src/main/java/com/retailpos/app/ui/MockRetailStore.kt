@@ -83,6 +83,20 @@ data class DemoBestSeller(
     val profitPaise: Long
 )
 
+data class DemoReturn(
+    val id: String,
+    val billId: String,
+    val billNumber: String,
+    val productId: String,
+    val productName: String,
+    val quantity: Double,
+    val unit: String,
+    val refundPaise: Long,
+    val reason: String,
+    val refundMethod: String,
+    val timeLabel: String
+)
+
 /**
  * In-memory UI prototype only. Nothing in this class is durable or a production financial record.
  * The later data stage will replace this provider with tested Room-backed repositories.
@@ -115,6 +129,8 @@ class RetailMockStore {
     )
 
     val cart = mutableStateListOf<DemoCartLine>()
+
+    val returns = mutableStateListOf<DemoReturn>()
 
     val bills = mutableStateListOf(
         DemoBill(
@@ -351,10 +367,41 @@ class RetailMockStore {
         return true
     }
 
-    fun recordDemoReturn(billId: String, productId: String, quantity: Double): Boolean {
+    fun returnedQuantity(billId: String, productId: String): Double =
+        returns.filter { it.billId == billId && it.productId == productId }.sumOf { it.quantity }
+
+    fun recordDemoReturn(
+        billId: String,
+        productId: String,
+        quantity: Double,
+        reason: String,
+        refundMethod: String
+    ): Boolean {
         val bill = bill(billId) ?: return false
         val originalLine = bill.lines.firstOrNull { it.productId == productId } ?: return false
-        if (quantity <= 0 || quantity > originalLine.quantity) return false
+        if (quantity <= 0.0 || reason.isBlank()) return false
+        if (refundMethod !in listOf("Cash", "UPI", "Udhaar reduction")) return false
+        val alreadyReturned = returnedQuantity(billId, productId)
+        val remaining = (originalLine.quantity - alreadyReturned).coerceAtLeast(0.0)
+        if (quantity > remaining + 1e-9) return false
+        if (refundMethod == "Udhaar reduction" && bill.customerId == null) return false
+        val refund = (originalLine.unitPricePaise * quantity).roundToLong()
+        returns.add(
+            0,
+            DemoReturn(
+                id = "r${System.nanoTime()}",
+                billId = billId,
+                billNumber = bill.number,
+                productId = productId,
+                productName = originalLine.name,
+                quantity = quantity,
+                unit = originalLine.unit,
+                refundPaise = refund,
+                reason = reason,
+                refundMethod = refundMethod,
+                timeLabel = "Just now"
+            )
+        )
         val index = products.indexOfFirst { it.id == productId }
         if (index >= 0) {
             products[index] = products[index].copy(stock = products[index].stock + quantity)
@@ -363,7 +410,6 @@ class RetailMockStore {
         if (bill.customerId != null) {
             val customerIndex = customers.indexOfFirst { it.id == bill.customerId }
             if (customerIndex >= 0) {
-                val refund = (originalLine.unitPricePaise * quantity).roundToLong()
                 customers[customerIndex] = customers[customerIndex].copy(
                     balancePaise = (customers[customerIndex].balancePaise - refund).coerceAtLeast(0L),
                     lastActivity = "Return recorded just now"
@@ -373,7 +419,7 @@ class RetailMockStore {
         return true
     }
 
-    fun todaySalesPaise(): Long = bills.filter { it.dateLabel == "Today" }.sumOf { it.totalPaise }
+        fun todaySalesPaise(): Long = bills.filter { it.dateLabel == "Today" }.sumOf { it.totalPaise }
     fun todayProfitPaise(): Long = bills.filter { it.dateLabel == "Today" }.sumOf { it.profitPaise }
     fun totalReceivablePaise(): Long = customers.sumOf { it.balancePaise }
     fun lowStockProducts(): List<DemoProduct> = products.filter { it.stock <= it.lowStockAt }

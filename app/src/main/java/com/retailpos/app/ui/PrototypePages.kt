@@ -689,6 +689,7 @@ fun ReturnPage(store: RetailMockStore, initialBillId: String?, onBack: () -> Uni
     var selectedProductId by remember { mutableStateOf(store.bills.firstOrNull()?.lines?.firstOrNull()?.productId.orEmpty()) }
     var quantity by remember { mutableStateOf("1") }
     var reason by remember { mutableStateOf("Customer returned item") }
+    var refundMethod by remember { mutableStateOf("Cash") }
     var notice by remember { mutableStateOf<String?>(null) }
     val bill = store.bill(selectedBillId)
     OverlayFrame("Process return", "Find the original bill and choose returned items", onBack) {
@@ -698,10 +699,12 @@ fun ReturnPage(store: RetailMockStore, initialBillId: String?, onBack: () -> Uni
                 Row(modifier = Modifier.fillMaxWidth().clickable {
                     selectedBillId = item.id
                     selectedProductId = item.lines.firstOrNull()?.productId.orEmpty()
+                    refundMethod = if (item.method == "Udhaar") "Udhaar reduction" else item.method
                 }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(selected = selectedBillId == item.id, onClick = {
                         selectedBillId = item.id
                         selectedProductId = item.lines.firstOrNull()?.productId.orEmpty()
+                        refundMethod = if (item.method == "Udhaar") "Udhaar reduction" else item.method
                     })
                     Column(modifier = Modifier.weight(1f)) {
                         Text(item.number, fontWeight = FontWeight.SemiBold)
@@ -717,7 +720,9 @@ fun ReturnPage(store: RetailMockStore, initialBillId: String?, onBack: () -> Uni
                     RadioButton(selected = selectedProductId == line.productId, onClick = { selectedProductId = line.productId })
                     Column(modifier = Modifier.weight(1f)) {
                         Text(line.name, fontWeight = FontWeight.SemiBold)
-                        Text("Sold: ${quantityLabel(line.quantity)} ${line.unit}", style = MaterialTheme.typography.bodySmall)
+                        val alreadyReturned = store.returnedQuantity(bill.id, line.productId)
+                        val remaining = (line.quantity - alreadyReturned).coerceAtLeast(0.0)
+                        Text("Sold ${quantityLabel(line.quantity)} · Returned ${quantityLabel(alreadyReturned)} · Remaining ${quantityLabel(remaining)} ${line.unit}", style = MaterialTheme.typography.bodySmall)
                     }
                     Text(moneyPaise((line.unitPricePaise * line.quantity).toLong()), fontWeight = FontWeight.Bold)
                 }
@@ -730,16 +735,50 @@ fun ReturnPage(store: RetailMockStore, initialBillId: String?, onBack: () -> Uni
                     Text(option)
                 }
             }
+            Text("Refund method", style = MaterialTheme.typography.labelLarge)
+            listOf("Cash", "UPI", "Udhaar reduction").forEach { option ->
+                val enabled = option != "Udhaar reduction" || bill.customerId != null
+                Row(modifier = Modifier.fillMaxWidth().clickable(enabled = enabled) { refundMethod = option }.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = refundMethod == option, onClick = { refundMethod = option }, enabled = enabled)
+                    Text(option, color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             val line = bill.lines.firstOrNull { it.productId == selectedProductId }
-            Text("Refund preview: ${moneyPaise(((line?.unitPricePaise ?: 0L) * (quantity.toDoubleOrNull() ?: 0.0)).toLong())}", fontWeight = FontWeight.Bold)
+            val alreadyReturned = line?.let { store.returnedQuantity(bill.id, it.productId) } ?: 0.0
+            val remaining = ((line?.quantity ?: 0.0) - alreadyReturned).coerceAtLeast(0.0)
+            val requested = quantity.toDoubleOrNull() ?: 0.0
+            val refund = ((line?.unitPricePaise ?: 0L) * requested.coerceAtLeast(0.0)).toLong()
+            Text("Remaining returnable: ${quantityLabel(remaining)} ${line?.unit.orEmpty()}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Refund preview: ${moneyPaise(refund)}", fontWeight = FontWeight.Bold)
         }
         PrimaryAction("Record demo return", Modifier.fillMaxWidth()) {
             val qty = quantity.toDoubleOrNull()
-            if (bill == null || qty == null || !store.recordDemoReturn(bill.id, selectedProductId, qty)) {
-                notice = "Return could not be recorded. Check the original sale and return quantity."
+            if (bill == null || qty == null || qty <= 0.0 || reason.isBlank()) {
+                notice = "Select a valid bill, return quantity and reason."
+            } else if (qty > store.returnedQuantity(bill.id, selectedProductId).let { returned ->
+                    val sold = bill.lines.firstOrNull { it.productId == selectedProductId }?.quantity ?: 0.0
+                    (sold - returned).coerceAtLeast(0.0)
+                }) {
+                notice = "The requested quantity exceeds the remaining returnable quantity."
+            } else if (!store.recordDemoReturn(bill.id, selectedProductId, qty, reason, refundMethod)) {
+                notice = "Return could not be recorded. Check the customer and refund method."
             } else onSaved()
         }
-        InfoBanner("Prototype only. The final return flow will enforce cumulative returned quantity, refund method, stock reversal and customer-ledger reversal atomically.")
+        if (store.returns.isNotEmpty()) {
+            SectionTitle("Recent returns")
+            store.returns.take(5).forEach { item ->
+                SurfaceCard {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(item.productName, fontWeight = FontWeight.SemiBold)
+                            Text("${item.billNumber} · ${quantityLabel(item.quantity)} ${item.unit} · ${item.refundMethod}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text("−${moneyPaise(item.refundPaise)}", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+        InfoBanner("Prototype return records are temporary. Production returns will atomically reverse payment, stock and customer ledger entries.")
         if (notice != null) AlertDialog(
             onDismissRequest = { notice = null },
             title = { Text("Return not recorded") },

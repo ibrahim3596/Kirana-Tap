@@ -108,7 +108,7 @@ This checklist is the execution tracker. Update it in the same commit as each co
 - [x] UI-101 — Show original bill lines and quantities.
 - [x] UI-102 — Select returned items and quantities.
 - [x] UI-103 — Require return reason.
-- [ ] UI-104 — Refund method/amount preview.
+- [x] UI-104 — Refund method/amount preview.
 - [ ] UI-105 — Return confirmation and receipt/history.
 - [x] UI-106 — Update mock stock and customer Udhaar state.
 - [x] UI-107 — Invalid/over-quantity return state.
