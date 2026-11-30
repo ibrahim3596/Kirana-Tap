@@ -14,7 +14,7 @@ The working V3 UI follows the Vanik walkthrough’s shop-owner flow:
 - Make Bill with barcode scan flow, barcode/loose item filters, cart quantity editor, discounts and cash/UPI/Udhaar choices.
 - Unknown-barcode quick sale and Pending Items completion, including repeat-scan reuse and cost backfill; product capture duplicate matches route to the existing record.
 - Digital receipt preview, customer phone-based credit, partial/full collections and order-level Paid state; credit returns that fully clear an account also settle the related order statuses.
-- My Sales, Best Items, expense entry, returns, stock history, product details and Profile/owner tools. Paid credit bills expose cash/UPI return methods, while unpaid bills reduce Udhaar.
+- My Sales, Best Items, expense entry, returns, stock history, product details and Profile/owner tools. When an order-level payment clears a customer's balance, all that customer's credit orders move to Paid. Paid credit bills expose cash/UPI return methods, while unpaid bills reduce Udhaar.
 
 All data remains in an in-memory demo provider. These screens demonstrate the proposed interaction flow; they are not a production POS or a persistent accounting system.
 

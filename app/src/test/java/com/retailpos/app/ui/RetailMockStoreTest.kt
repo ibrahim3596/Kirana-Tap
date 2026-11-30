@@ -369,5 +369,40 @@ class RetailMockStoreTest {
         assertNull(duplicate)
         assertEquals(existing.id, store.productByBarcode(existing.barcode)?.id)
     }
+    @Test
+    fun orderPaidActionSettlingCustomerBalanceMarksAllCustomerCreditOrdersPaid() {
+        val store = RetailMockStore()
+        val product = requireNotNull(
+            store.saveProduct(
+                id = null,
+                name = "Credit test item",
+                brand = "Sample",
+                barcode = "9990000000002",
+                unit = "pc",
+                sellingPricePaise = 10_000L,
+                unitCostPaise = 5_000L,
+                stock = 5.0,
+                lowStockAt = 1.0,
+                image = "📦"
+            )
+        )
+        assertTrue(store.addToCart(product.id))
+        val firstSale = requireNotNull(store.completeDemoSale("Udhaar", "c1"))
+        assertTrue(store.addToCart(product.id))
+        val secondSale = requireNotNull(store.completeDemoSale("Udhaar", "c1"))
+        assertEquals(45_300L, requireNotNull(store.customer("c1")).balancePaise)
+
+        assertTrue(store.collectPayment("c1", 35_300L))
+        assertEquals(10_000L, requireNotNull(store.customer("c1")).balancePaise)
+        assertFalse(firstSale.id in store.paidCreditBillIds)
+        assertFalse(secondSale.id in store.paidCreditBillIds)
+
+        assertTrue(store.markCreditBillPaid(firstSale.id))
+
+        assertEquals(0L, requireNotNull(store.customer("c1")).balancePaise)
+        assertTrue(firstSale.id in store.paidCreditBillIds)
+        assertTrue(secondSale.id in store.paidCreditBillIds)
+        assertTrue("b3" in store.paidCreditBillIds)
+    }
 
 }

@@ -519,7 +519,14 @@ class RetailMockStore {
         return customer
     }
 
-        fun collectPayment(customerId: String, amountPaise: Long): Boolean {
+        private fun markAllCreditOrdersPaid(customerId: String) {
+        if (customer(customerId)?.balancePaise != 0L) return
+        bills.filter { it.customerId == customerId && it.method == "Udhaar" }.forEach { sale ->
+            if (sale.id !in paidCreditBillIds) paidCreditBillIds.add(sale.id)
+        }
+    }
+
+    fun collectPayment(customerId: String, amountPaise: Long): Boolean {
         val index = customers.indexOfFirst { it.id == customerId }
         if (index < 0 || amountPaise <= 0 || amountPaise > customers[index].balancePaise) return false
         val newBalance = customers[index].balancePaise - amountPaise
@@ -528,11 +535,7 @@ class RetailMockStore {
             lastActivity = "Payment received just now"
         )
         customerEntries.add(0, DemoCustomerEntry("ce${System.nanoTime()}", customerId, "Collection", "Payment received", -amountPaise, "Today · just now"))
-        if (newBalance == 0L) {
-            bills.filter { it.customerId == customerId && it.method == "Udhaar" }.forEach { sale ->
-                if (sale.id !in paidCreditBillIds) paidCreditBillIds.add(sale.id)
-            }
-        }
+        if (newBalance == 0L) markAllCreditOrdersPaid(customerId)
         return true
     }
 
@@ -570,6 +573,7 @@ class RetailMockStore {
         )
         customerEntries.add(0, DemoCustomerEntry("ce${System.nanoTime()}", sale.customerId, "Collection", "Paid · ${sale.number}", -amount, "Today · just now", sale.number))
         paidCreditBillIds.add(billId)
+        markAllCreditOrdersPaid(sale.customerId)
         return true
     }
 
@@ -650,11 +654,7 @@ class RetailMockStore {
                 )
             }
             customerEntries.add(0, DemoCustomerEntry("ce${System.nanoTime()}", sale.customerId, "Return", "Credit return · ${sale.number}", -refund, "Just now", sale.number))
-            if (updatedBalance == 0L) {
-                bills.filter { it.customerId == sale.customerId && it.method == "Udhaar" }.forEach { creditSale ->
-                    if (creditSale.id !in paidCreditBillIds) paidCreditBillIds.add(creditSale.id)
-                }
-            }
+            if (updatedBalance == 0L) markAllCreditOrdersPaid(sale.customerId)
         }
         return true
     }
