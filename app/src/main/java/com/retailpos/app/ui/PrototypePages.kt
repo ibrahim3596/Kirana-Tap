@@ -20,6 +20,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -43,6 +44,7 @@ import com.retailpos.app.ui.theme.RetailRadii
 import com.retailpos.app.ui.theme.RetailSpacing
 import java.util.Locale
 import kotlin.math.roundToLong
+import kotlinx.coroutines.delay
 
 @Composable
 fun OwnerAuthPage(store: RetailMockStore, onContinue: () -> Unit) {
@@ -861,6 +863,8 @@ fun CaptureReviewPage(
     var selling by remember { mutableStateOf("30") }
     var cost by remember { mutableStateOf("22") }
     var confidence by remember { mutableStateOf("Medium confidence · review required") }
+    var recognitionRunning by remember { mutableStateOf(false) }
+    var recognitionReady by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
     val existingBarcodeProduct = store.products.firstOrNull {
         barcode.isNotBlank() && it.barcode == barcode.trim() && !it.archived
@@ -884,23 +888,38 @@ fun CaptureReviewPage(
             Column(verticalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
                     listOf("Known", "Unknown barcode").forEach { item ->
-                        if (scenario == item) Button(onClick = { scenario = item }) { Text(item) }
-                        else OutlinedButton(onClick = { scenario = item }) { Text(item) }
+                        if (scenario == item) Button(onClick = { scenario = item; recognitionReady = false }) { Text(item) }
+                        else OutlinedButton(onClick = { scenario = item; recognitionReady = false }) { Text(item) }
                     }
                 }
                 Row {
                     val item = "Low confidence"
-                    if (scenario == item) Button(onClick = { scenario = item }) { Text(item) }
-                    else OutlinedButton(onClick = { scenario = item }) { Text(item) }
+                    if (scenario == item) Button(onClick = { scenario = item; recognitionReady = false }) { Text(item) }
+                    else OutlinedButton(onClick = { scenario = item; recognitionReady = false }) { Text(item) }
                 }
             }
-            LaunchedEffect(scenario, initialBarcode) {
-                when (scenario) {
-                    "Known" -> { name = "Maggi 2-Minute Noodles"; brand = "Maggi"; barcode = "8901058001234"; pack = "70 g"; confidence = "Exact local barcode match" }
-                    "Scanned barcode" -> { name = "New product"; brand = ""; barcode = initialBarcode.orEmpty(); pack = ""; confidence = "Unknown local barcode · complete the product details" }
-                    "Low confidence" -> { name = "Possible product name"; brand = "Brand unclear"; barcode = ""; pack = "Pack size unclear"; confidence = "Low confidence · manual correction needed" }
-                    else -> { name = "Chocolate Cream Biscuits"; brand = "Sunfeast"; barcode = "8900000000000"; pack = "120 g"; confidence = "Unknown barcode · review required" }
+            PrimaryAction("Run sample recognition", Modifier.fillMaxWidth(), enabled = !recognitionRunning) {
+                recognitionReady = false
+                recognitionRunning = true
+            }
+            LaunchedEffect(scenario, recognitionRunning) {
+                if (recognitionRunning) {
+                    delay(650)
+                    when (scenario) {
+                        "Known" -> { name = "Maggi 2-Minute Noodles"; brand = "Maggi"; barcode = "8901058001234"; pack = "70 g"; confidence = "Exact local barcode match" }
+                        "Scanned barcode" -> { name = "New product"; brand = ""; barcode = initialBarcode.orEmpty(); pack = ""; confidence = "Unknown local barcode · complete the product details" }
+                        "Low confidence" -> { name = "Possible product name"; brand = "Brand unclear"; barcode = ""; pack = "Pack size unclear"; confidence = "Low confidence · manual correction needed" }
+                        else -> { name = "Chocolate Cream Biscuits"; brand = "Sunfeast"; barcode = "8900000000000"; pack = "120 g"; confidence = "Unknown barcode · review required" }
+                    }
+                    recognitionReady = true
+                    recognitionRunning = false
                 }
+            }
+            if (recognitionRunning) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Text("Reading barcode and package details…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else if (recognitionReady) {
+                InfoBanner("Sample recognition complete. Review and correct every suggested field before saving.")
             }
             StatusTag(confidence, if (scenario == "Known") TagTone.Success else TagTone.Warning)
         }
