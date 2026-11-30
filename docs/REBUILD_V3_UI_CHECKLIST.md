@@ -241,6 +241,6 @@ The supplied Vanik/Vaanik walkthrough transcript is now the reference workflow f
 - [ ] WL-060 — Complete owner signup → tutorial → shop setup → barcode stock → loose stock → Make Bill → Pending Items → My Sales → Udhaar Paid → Best Items → Profile.
 - [ ] WL-061 — Complete the same journey on a second phone using a verified joining code and confirm shared data sync.
 - [x] WL-062 — Verify totals after returns, discounts, pending-cost completion and credit collections with mock-store regression tests.
-- [ ] WL-063 — Build and lint the combined walkthrough-led UI on the current branch.
+- [x] WL-063 — Build, JVM tests and lint passed for commit `bef1ff6d67e73eccfe8926ce85599b07c4b29f33`; debug APK artifact uploaded.
 - [ ] WL-064 — Review screenshots and interaction states on a small Android phone.
 
