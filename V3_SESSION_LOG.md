@@ -21,12 +21,12 @@ The V3 app is a Jetpack Compose Android prototype. The visible flows are still b
 
 ### Current branch source and verification state
 
-- Latest source/test commit: `0d91939aa36840ae34f8da80a69991576f645f5a`
-- Message: `test(v3): capture screenshots from activity window`
-- Latest handoff-log commit (current branch head at last check): `aea2e48e71a553fc2c95f5f90f37c5921980af1c`
+- Latest source commit: `b909fddd5de34eea7570d027814a9cad5612e3b5` — IME-aware scrollable overlay forms.
+- Other recent source/test commits: `0d91939` (Activity-window screenshots), `6c1c3d9` (radio-row accessibility semantics), `57543dbc` (IME padding on tab lists), `e089d0d` (overlay safe insets), and `92275a0` (scroll before tapping lazy-list actions).
+- Latest handoff-log commit at the time of this entry: `c628836c6491cb8d9ce1d0c777338701df056968`.
 - Active CI run 111: `46415030235`, job `141835567181`, testing earlier commit `f69d9a6f18c732e97394d255fd8ebf45c7b03049`.
 - Run 111 has passed APK assembly, JVM unit tests, lint and Compose UI test-source compilation. Its emulator test step was still in progress at the last check.
-- Latest queued CI run 118: `46416743443`, head `aea2e48e71a553fc2c95f5f90f37c5921980af1c`, pending behind run 111. This run contains the current source/test fixes and the session log update.
+- Latest queued CI run 123: `46417380472`, head `c628836c6491cb8d9ce1d0c777338701df056968`, pending behind run 111. It includes all source changes and this handoff log.
 - No green emulator result exists yet for the latest source head. Do not mark UI sign-off or screenshot review complete until a matching-head run passes and artifacts are inspected.
 
 Latest completed CI before this fix:
