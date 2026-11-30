@@ -1317,9 +1317,9 @@ fun ReturnPage(store: RetailMockStore, initialBillId: String?, onBack: () -> Uni
     var refundMethod by remember(initialBillId) {
         mutableStateOf(
             store.bill(firstBillId)?.let { sale ->
-                when (sale.method) {
-                    "Udhaar" -> "Udhaar reduction"
-                    "UPI" -> "UPI"
+                when {
+                    sale.method == "Udhaar" && sale.id !in store.paidCreditBillIds -> "Udhaar reduction"
+                    sale.method == "UPI" -> "UPI"
                     else -> "Cash"
                 }
             } ?: "Cash"
@@ -1336,12 +1336,20 @@ fun ReturnPage(store: RetailMockStore, initialBillId: String?, onBack: () -> Uni
                 Row(modifier = Modifier.fillMaxWidth().clickable {
                     selectedBillId = item.id
                     selectedProductId = item.lines.firstOrNull()?.productId.orEmpty()
-                    refundMethod = when (item.method) { "Udhaar" -> "Udhaar reduction"; "UPI" -> "UPI"; else -> "Cash" }
+                    refundMethod = when {
+                        item.method == "Udhaar" && item.id !in store.paidCreditBillIds -> "Udhaar reduction"
+                        item.method == "UPI" -> "UPI"
+                        else -> "Cash"
+                    }
                 }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(selected = selectedBillId == item.id, onClick = {
                         selectedBillId = item.id
                         selectedProductId = item.lines.firstOrNull()?.productId.orEmpty()
-                        refundMethod = if (item.method == "Udhaar") "Udhaar reduction" else item.method
+                        refundMethod = when {
+                            item.method == "Udhaar" && item.id !in store.paidCreditBillIds -> "Udhaar reduction"
+                            item.method == "UPI" -> "UPI"
+                            else -> "Cash"
+                        }
                     })
                     Column(modifier = Modifier.weight(1f)) {
                         Text(item.number, fontWeight = FontWeight.SemiBold)
@@ -1373,7 +1381,11 @@ fun ReturnPage(store: RetailMockStore, initialBillId: String?, onBack: () -> Uni
                 }
             }
             Text("Refund method", style = MaterialTheme.typography.labelLarge)
-            val refundOptions = if (bill.method == "Udhaar" && bill.customerId != null) {
+            val refundOptions = if (
+                bill.method == "Udhaar" &&
+                bill.customerId != null &&
+                bill.id !in store.paidCreditBillIds
+            ) {
                 listOf("Udhaar reduction")
             } else {
                 listOf("Cash", "UPI")

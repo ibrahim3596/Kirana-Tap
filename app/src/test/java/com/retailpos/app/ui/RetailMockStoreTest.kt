@@ -312,5 +312,19 @@ class RetailMockStoreTest {
         assertTrue("b3" in store.paidCreditBillIds)
         assertEquals(product.stock + 0.5, requireNotNull(store.product("p4")).stock, 0.0001)
     }
+    @Test
+    fun paidCreditBillAllowsCashOrUpiRefundWithoutChangingSettledBalance() {
+        val store = RetailMockStore()
+        val originalStock = requireNotNull(store.product("p4")).stock
+
+        assertTrue(store.markCreditBillPaid("b3"))
+        assertEquals(0L, requireNotNull(store.customer("c1")).balancePaise)
+        assertFalse(store.recordDemoReturn("b3", "p4", 0.25, "Customer returned item", "Udhaar reduction"))
+        assertTrue(store.recordDemoReturn("b3", "p4", 0.25, "Customer returned item", "Cash"))
+
+        assertEquals(0L, requireNotNull(store.customer("c1")).balancePaise)
+        assertEquals(originalStock + 0.25, requireNotNull(store.product("p4")).stock, 0.0001)
+        assertEquals("Cash", store.returns.first().refundMethod)
+    }
 
 }

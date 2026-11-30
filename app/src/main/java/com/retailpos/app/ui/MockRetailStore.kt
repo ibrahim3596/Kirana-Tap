@@ -609,7 +609,10 @@ class RetailMockStore {
         val sale = bill(billId) ?: return false
         val line = sale.lines.firstOrNull { it.productId == productId } ?: return false
         if (quantity <= 0.0 || reason.isBlank()) return false
-        val allowedMethods = if (sale.method == "Udhaar" && sale.customerId != null) {
+        val isUnpaidCreditBill = sale.method == "Udhaar" &&
+            sale.customerId != null &&
+            billId !in paidCreditBillIds
+        val allowedMethods = if (isUnpaidCreditBill) {
             listOf("Udhaar reduction")
         } else {
             listOf("Cash", "UPI")
