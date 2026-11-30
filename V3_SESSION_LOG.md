@@ -377,3 +377,9 @@ A source-level compact-layout audit found selector rows whose combined button wi
 - This avoids an ambiguous `onNodeWithText("Paid")` selector when seeded data and the new sale both expose a Paid action.
 - Commit: `86b784d513a7cefa4aa1229607dd317164235f23`.
 - Requires latest-head Compose compilation and emulator verification.
+
+
+### Twentieth 30 November 2026 update — return bill selection
+- The return journey now asserts the single `INV-1048` match after filtering, instead of indexing a nonexistent second matching text node.
+- Commit: `cc9dd5f6e9944b28e8a6d837a89b12ba1a47af0e`.
+- Pending latest-head Compose compilation and emulator verification.
