@@ -15,11 +15,16 @@ permissions:
 
 jobs:
   build-debug:
-    name: Build V3 debug APK
+    name: Build and test V3 (${{ matrix.screen }})
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        screen: [compact, standard]
     env:
       ANDROID_I_WANT_MY_TCG: "yes"
+      UI_PROFILE: ${{ matrix.screen }}
 
     steps:
       - name: Checkout
@@ -49,45 +54,42 @@ jobs:
       - name: Compile Compose UI test sources
         run: gradle --no-daemon :app:compileDebugAndroidTestKotlin
 
-      - name: Run Compose UI journey tests
+      - name: Run Compose UI journey tests (${{ matrix.screen }})
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
           target: google_apis
           arch: x86_64
           profile: pixel_2
-          # Avoid the runner action's one-shot post-boot `settings` calls: they
-          # have intermittently killed ADB before the test script even starts.
-          # Set animation scales ourselves with retries below.
           disable-animations: false
           emulator-boot-timeout: 900
           script: >-
-            set +e; adb_retry() { attempt=1; while [ "$attempt" -le 12 ]; do adb "$@" && return 0; echo "ADB command failed (attempt $attempt/12): adb $*"; attempt=$((attempt + 1)); sleep 5; done; echo "ADB command failed after 12 attempts: adb $*"; return 1; }; adb_retry wait-for-device || exit 1; sleep 8; adb_retry shell settings put global window_animation_scale 0 || exit 1; adb_retry shell settings put global transition_animation_scale 0 || exit 1; adb_retry shell settings put global animator_duration_scale 0 || exit 1; adb_retry shell wm size 900x1600 || exit 1; adb_retry shell wm density 440 || exit 1; adb_retry shell settings put system font_scale 1.3 || exit 1; sleep 3; gradle --no-daemon :app:connectedDebugAndroidTest; compact_exit=$?; mkdir -p ui-screenshots/compact; adb pull /sdcard/Android/data/com.retailpos.app/files/ui-screenshots ui-screenshots/compact || true; cp -R app/build/reports/androidTests/connected/debug ui-screenshots/compact/test-report 2>/dev/null || true; adb_retry shell wm size reset || true; adb_retry shell wm density reset || true; adb_retry shell settings put system font_scale 1.0 || true; sleep 3; gradle --no-daemon :app:connectedDebugAndroidTest; standard_exit=$?; mkdir -p ui-screenshots/standard; adb pull /sdcard/Android/data/com.retailpos.app/files/ui-screenshots ui-screenshots/standard || true; cp -R app/build/reports/androidTests/connected/debug ui-screenshots/standard/test-report 2>/dev/null || true; if [ "$compact_exit" -ne 0 ]; then exit "$compact_exit"; fi; exit "$standard_exit"
+            set +e; adb_retry() { attempt=1; while [ "$attempt" -le 12 ]; do adb "$@" && return 0; echo "ADB command failed (attempt $attempt/12): adb $*"; attempt=$((attempt + 1)); sleep 5; done; echo "ADB command failed after 12 attempts: adb $*"; return 1; }; adb_retry wait-for-device || exit 1; sleep 8; adb_retry shell settings put global window_animation_scale 0 || exit 1; adb_retry shell settings put global transition_animation_scale 0 || exit 1; adb_retry shell settings put global animator_duration_scale 0 || exit 1; if [ "$UI_PROFILE" = "compact" ]; then adb_retry shell wm size 900x1600 || exit 1; adb_retry shell wm density 440 || exit 1; adb_retry shell settings put system font_scale 1.3 || exit 1; else adb_retry shell wm size reset || exit 1; adb_retry shell wm density reset || exit 1; adb_retry shell settings put system font_scale 1.0 || exit 1; fi; sleep 3; gradle --no-daemon :app:connectedDebugAndroidTest; test_exit=$?; mkdir -p "ui-screenshots/$UI_PROFILE"; adb pull /sdcard/Android/data/com.retailpos.app/files/ui-screenshots "ui-screenshots/$UI_PROFILE" || true; cp -R app/build/reports/androidTests/connected/debug "ui-screenshots/$UI_PROFILE/test-report" 2>/dev/null || true; exit "$test_exit"
 
-      - name: Upload UI review screenshots
+      - name: Upload UI review screenshots (${{ matrix.screen }})
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: retailpos-v3-ui-screenshots
-          path: ui-screenshots/
+          name: retailpos-v3-ui-screenshots-${{ matrix.screen }}
+          path: ui-screenshots/${{ matrix.screen }}/
           if-no-files-found: warn
           retention-days: 7
 
-      - name: Upload Android UI test reports
+      - name: Upload Android UI test reports (${{ matrix.screen }})
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: retailpos-v3-android-test-reports
+          name: retailpos-v3-android-test-reports-${{ matrix.screen }}
           path: |
             app/build/reports/androidTests/connected/debug/
             app/build/outputs/androidTest-results/connected/
           if-no-files-found: warn
           retention-days: 7
 
-      - name: Upload debug APK
+      - name: Upload debug APK (${{ matrix.screen }})
         uses: actions/upload-artifact@v4
         with:
-          name: retailpos-v3-ui-debug-apk
+          name: retailpos-v3-ui-debug-apk-${{ matrix.screen }}
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
