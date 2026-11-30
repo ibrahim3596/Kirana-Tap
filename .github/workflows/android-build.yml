@@ -7,7 +7,7 @@ on:
       - rebuild/v3-foundation
 
 concurrency:
-  group: retailpos-v3-${{ github.ref }}
+  group: retailpos-v3-ui-matrix-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
