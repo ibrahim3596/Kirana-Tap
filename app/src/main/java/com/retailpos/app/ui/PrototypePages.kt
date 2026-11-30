@@ -517,8 +517,8 @@ fun BarcodeStockEntryPage(
                 }
             }
             FormField("Barcode", barcode, { barcode = it }, "Scan or enter barcode")
-            SecondaryAction("Simulate scan · Good Day Biscuits", Modifier.fillMaxWidth()) {
-                barcode = "8901725186302"
+            SecondaryAction("Simulate scan · Unknown item", Modifier.fillMaxWidth()) {
+                barcode = "8900000000000"
             }
             FormField("Product name", name, { name = it }, "Name printed on the pack")
             if (existing != null) StatusTag("Existing product · stock will be added", TagTone.Success)

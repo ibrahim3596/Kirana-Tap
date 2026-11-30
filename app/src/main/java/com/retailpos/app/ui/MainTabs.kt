@@ -547,32 +547,42 @@ fun ReportsTab(
         }
         item {
             SurfaceCard {
-                Text("Sales trend", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("Today", "Week", "Month").forEach { option ->
-                        if (reportRange == option) Button(onClick = { reportRange = option }) { Text(option) }
-                        else OutlinedButton(onClick = { reportRange = option }) { Text(option) }
-                    }
+                Text("Sales by day", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                val salesByDay = periodBills.groupBy { it.dateLabel }.map { (day, dayBills) ->
+                    day to store.netSalesPaise(dayBills)
                 }
-                val bars = when (reportRange) {
-                    "Week" -> listOf("M" to 42000L, "T" to 58000L, "W" to 35000L, "T" to 72000L, "F" to 51000L, "S" to 88000L, "S" to store.todaySalesPaise())
-                    "Month" -> listOf("W1" to 245000L, "W2" to 310000L, "W3" to 280000L, "W4" to 355000L, "Now" to store.todaySalesPaise())
-                    else -> listOf("9 AM" to 12000L, "11 AM" to 28000L, "1 PM" to 19000L, "3 PM" to 0L, "Now" to store.todaySalesPaise())
-                }
-                val maxValue = (bars.maxOfOrNull { it.second } ?: 1L).coerceAtLeast(1L)
-                Row(modifier = Modifier.fillMaxWidth().height(132.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Bottom) {
-                    bars.forEach { (label, value) ->
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            val barHeight = (12f + value.toFloat() / maxValue.toFloat() * 76f).dp
-                            Spacer(modifier = Modifier.width(26.dp).height(barHeight).clip(RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp)).background(if (value == maxValue) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary.copy(alpha = 0.32f)))
-                            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (salesByDay.isEmpty()) {
+                    Text("No sales in this period.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    val maxSales = (salesByDay.maxOfOrNull { it.second } ?: 1L).coerceAtLeast(1L)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(142.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        salesByDay.forEach { (day, amount) ->
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Text(moneyPaise(amount), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                                Spacer(
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.62f)
+                                        .height((12f + amount.toFloat() / maxSales.toFloat() * 66f).dp)
+                                        .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.78f))
+                                )
+                                Text(day, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
                 }
-                MutedText("Illustrative UI data. The data stage will supply reconciled sales records.")
+                MutedText("Calculated from completed bills in the selected period.")
             }
         }
-        item {
+                item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetricCard("Known operating result", moneyPaise(operatingResult), "Known gross profit less expenses", Modifier.weight(1f), if (operatingResult >= 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error)
                 MetricCard("Cost coverage", "${costCoverage}%", "Sale lines with purchase cost recorded", Modifier.weight(1f))

@@ -226,6 +226,7 @@ The supplied Vanik/Vaanik walkthrough transcript is now the reference workflow f
 - [x] WL-070 — Barcode-stock entry has a sample scan action for UI review while physical camera scanning remains a later device task.
 - [x] WL-071 — Repeated scans reuse an existing pending product; barcode stock entry routes the owner to Pending Items instead of creating a duplicate.
 - [x] WL-072 — Pending items can be re-quantified on a bill without a false zero-stock limit; stocked products still enforce available stock.
+- [x] WL-073 — My Sales chart groups and totals real demo bills by day; it does not display fabricated trend values.
 
 ### Walkthrough acceptance
 - [ ] WL-060 — Complete owner signup → tutorial → shop setup → barcode stock → loose stock → Make Bill → Pending Items → My Sales → Udhaar Paid → Best Items → Profile.
