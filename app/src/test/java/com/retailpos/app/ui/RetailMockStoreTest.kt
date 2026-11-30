@@ -198,5 +198,58 @@ class RetailMockStoreTest {
         assertEquals("UPI", store.expenses.first().paymentMethod)
         assertFalse(store.addExpense("Invalid", "Other", 500L, "Cheque"))
     }
+    @Test
+    fun combinedDailyShopJourneyKeepsStockCreditCollectionsAndReportsAligned() {
+        val store = RetailMockStore()
+        val barcodeItem = requireNotNull(
+            store.saveProduct(
+                id = null,
+                name = "Tea Biscuits",
+                brand = "Test Brand",
+                barcode = "9990001234567",
+                unit = "pc",
+                sellingPricePaise = 2_000L,
+                unitCostPaise = 1_200L,
+                stock = 10.0,
+                lowStockAt = 2.0,
+                image = "📦"
+            )
+        )
+        val looseItem = requireNotNull(
+            store.addLooseProduct(
+                name = "Sugar",
+                unit = "kg",
+                quantity = 5.0,
+                totalPurchaseCostPaise = 1_500L,
+                sellingPricePaise = 2_000L
+            )
+        )
+
+        assertTrue(store.addToCart(barcodeItem.id))
+        assertTrue(store.addToCart(looseItem.id))
+        assertTrue(store.setCartQuantity(looseItem.id, 1.5))
+        val cashSale = requireNotNull(store.completeDemoSale("Cash"))
+        assertEquals(1L, cashSale.lines.first { it.productId == barcodeItem.id }.quantity.toLong())
+        assertEquals(1.5, cashSale.lines.first { it.productId == looseItem.id }.quantity, 0.0001)
+        assertEquals(9.0, requireNotNull(store.product(barcodeItem.id)).stock, 0.0001)
+        assertEquals(3.5, requireNotNull(store.product(looseItem.id)).stock, 0.0001)
+
+        val customer = requireNotNull(store.getOrCreateCustomerByPhone("9000012345", "Walk-in"))
+        assertTrue(store.addToCart(barcodeItem.id))
+        assertTrue(store.setBillDiscountPaise(200L))
+        val creditSale = requireNotNull(store.completeDemoSale("Udhaar", customer.id))
+        assertEquals(1_800L, creditSale.totalPaise)
+        assertEquals(1_800L, requireNotNull(store.customer(customer.id)).balancePaise)
+        val collectedBefore = store.collectionsReceivedPaise("Today")
+        assertTrue(store.markCreditBillPaid(creditSale.id))
+        assertEquals(0L, requireNotNull(store.customer(customer.id)).balancePaise)
+        assertEquals(collectedBefore + 1_800L, store.collectionsReceivedPaise("Today"))
+
+        val periodBills = store.bills.filter { it.dateLabel == "Today" }
+        assertEquals(periodBills.sumOf { it.totalPaise }, store.netSalesPaise(periodBills))
+        assertTrue(store.knownCostCoveragePercent(periodBills) == 100)
+        assertTrue(store.bestSellerDetails().any { it.product.id == barcodeItem.id && it.quantity >= 2.0 })
+        assertTrue(store.bestSellerDetails().any { it.product.id == looseItem.id && it.quantity == 1.5 })
+    }
 
 }

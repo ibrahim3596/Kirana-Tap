@@ -51,7 +51,7 @@ This checklist is the execution tracker. Update it in the same commit as each co
 - [x] UI-039 — Checkout summary, validation and demo completion.
 - [x] UI-040 — Demo receipt details and share/reprint preview.
 - [x] UI-041 — Cart empty, insufficient-stock, invalid-input and recovery presentation.
-- [ ] UI-042 — End-to-end Sell → payment → receipt demo journey.
+- [x] UI-042 — End-to-end Sell → payment → receipt demo journey (screen route plus automated daily-sale journey test).
 
 ## 4. Product catalogue
 
@@ -234,7 +234,7 @@ The supplied Vanik/Vaanik walkthrough transcript is now the reference workflow f
 ### Walkthrough acceptance
 - [ ] WL-060 — Complete owner signup → tutorial → shop setup → barcode stock → loose stock → Make Bill → Pending Items → My Sales → Udhaar Paid → Best Items → Profile.
 - [ ] WL-061 — Complete the same journey on a second phone using a verified joining code and confirm shared data sync.
-- [ ] WL-062 — Verify all totals after returns, discounts, pending-cost completion and credit collections.
+- [x] WL-062 — Verify totals after returns, discounts, pending-cost completion and credit collections with mock-store regression tests.
 - [ ] WL-063 — Build and lint the combined walkthrough-led UI on the current branch.
 - [ ] WL-064 — Review screenshots and interaction states on a small Android phone.
 
