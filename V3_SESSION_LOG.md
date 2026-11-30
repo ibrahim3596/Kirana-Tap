@@ -370,3 +370,10 @@ A source-level compact-layout audit found selector rows whose combined button wi
 - Updated `ownerCanCorrectLowConfidenceCaptureBeforeSaving` to assert the Products screen and the saved `Corrected biscuits` catalogue item.
 - Commit: `3badafd8f6176e3ea0ea2b80024821538dcbe8c9`.
 - Pending matching-head Compose compilation and compact/standard emulator execution.
+
+
+### Nineteenth 30 November 2026 update — target the newest credit order
+- The full walkthrough now selects the first `Paid` action in My Sales after returning from the newly-created Udhaar receipt. The new sale is the first bill in the report list; settling it marks all that customer's credit orders Paid in the prototype.
+- This avoids an ambiguous `onNodeWithText("Paid")` selector when seeded data and the new sale both expose a Paid action.
+- Commit: `86b784d513a7cefa4aa1229607dd317164235f23`.
+- Requires latest-head Compose compilation and emulator verification.
