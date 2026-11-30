@@ -462,7 +462,7 @@ class RetailMockStore {
         sku: String = "",
         mrpPaise: Long? = null
     ): DemoProduct? {
-        if (name.isBlank() || sellingPricePaise < 0 || unitCostPaise < 0 || stock < 0 || lowStockAt < 0) return null
+        if (name.isBlank() || sellingPricePaise <= 0 || unitCostPaise < 0 || stock < 0 || lowStockAt < 0) return null
         if (mrpPaise != null && mrpPaise < 0) return null
         if (barcode.isNotBlank() && products.any { it.barcode == barcode.trim() && it.id != id && !it.archived }) return null
         val existingIndex = id?.let { value -> products.indexOfFirst { it.id == value } } ?: -1

@@ -404,5 +404,25 @@ class RetailMockStoreTest {
         assertTrue(secondSale.id in store.paidCreditBillIds)
         assertTrue("b3" in store.paidCreditBillIds)
     }
+    @Test
+    fun productMasterRejectsZeroSellingPrice() {
+        val store = RetailMockStore()
+
+        val saved = store.saveProduct(
+            id = null,
+            name = "Zero price item",
+            brand = "Sample",
+            barcode = "9990000000003",
+            unit = "pc",
+            sellingPricePaise = 0L,
+            unitCostPaise = 100L,
+            stock = 1.0,
+            lowStockAt = 1.0,
+            image = "📦"
+        )
+
+        assertNull(saved)
+        assertNull(store.productByBarcode("9990000000003"))
+    }
 
 }

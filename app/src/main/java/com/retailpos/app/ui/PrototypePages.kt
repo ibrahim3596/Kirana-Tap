@@ -489,8 +489,8 @@ fun ProductEditorPage(
             val stockValue = stock.toDoubleOrNull()
             val lowValue = low.toDoubleOrNull()
             if (name.isBlank()) error = "Product name is required."
-            else if (sellingPaise == null || costPaise == null || (mrp.isNotBlank() && mrpPaise == null) || stockValue == null || lowValue == null || stockValue < 0 || lowValue < 0) {
-                error = "Enter valid non-negative prices and quantities."
+            else if (sellingPaise == null || sellingPaise <= 0L || costPaise == null || (mrp.isNotBlank() && mrpPaise == null) || stockValue == null || lowValue == null || stockValue < 0 || lowValue < 0) {
+                error = "Selling price must be greater than zero; enter valid purchase cost and quantities."
             } else {
                 val result = store.saveProduct(productId, name, brand, barcode, unit, sellingPaise, costPaise, stockValue, lowValue, original?.image ?: "📦", sku, mrpPaise)
                 if (result == null) error = "Product could not be saved. The barcode may already belong to another product."
@@ -913,7 +913,7 @@ fun CaptureReviewPage(
                 val stockValue = openingStock.toDoubleOrNull()
                 val sellingValue = rupeesToPaise(selling)
                 val costValue = rupeesToPaise(cost)
-                val result = if (stockValue != null && stockValue >= 0 && sellingValue != null && costValue != null) {
+                val result = if (stockValue != null && stockValue >= 0 && sellingValue != null && sellingValue > 0L && costValue != null) {
                     store.saveProduct(null, name, brand, barcode, unit, sellingValue, costValue, stockValue, 5.0, "📦")
                 } else null
                 if (result == null) notice = "Enter valid stock, selling price and purchase cost."
@@ -923,7 +923,7 @@ fun CaptureReviewPage(
                 val stockValue = openingStock.toDoubleOrNull()
                 val sellingValue = rupeesToPaise(selling)
                 val costValue = rupeesToPaise(cost)
-                val saved = if (stockValue != null && stockValue >= 1 && sellingValue != null && costValue != null) {
+                val saved = if (stockValue != null && stockValue >= 1 && sellingValue != null && sellingValue > 0L && costValue != null) {
                     store.saveProduct(null, name, brand, barcode, unit, sellingValue, costValue, stockValue, 5.0, "📦")
                 } else null
                 if (saved == null) notice = "Enter valid prices and at least one unit of opening stock to add this product to the bill."

@@ -18,6 +18,10 @@ The working V3 UI follows the Vanik walkthrough’s shop-owner flow:
 
 All data remains in an in-memory demo provider. These screens demonstrate the proposed interaction flow; they are not a production POS or a persistent accounting system.
 
+## Product-price validation
+
+Product creation rejects a zero selling price at the store boundary; Product Editor and capture forms show a specific positive-price validation message. This prevents catalogue items that cannot produce a payable bill.
+
 ## Financial display consistency
 
 Cart lines, receipt lines and return lines now use the same paise rounding rule as checkout. The rupee-to-paise parser rounds to paise rather than truncating extra decimal precision; a fractional loose-quantity regression test covers the half-paise boundary.
