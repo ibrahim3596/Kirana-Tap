@@ -6,6 +6,10 @@ on:
     branches:
       - rebuild/v3-foundation
 
+concurrency:
+  group: retailpos-v3-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
