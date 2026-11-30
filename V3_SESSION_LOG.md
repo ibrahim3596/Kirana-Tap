@@ -439,3 +439,15 @@ A source-level compact-layout audit found selector rows whose combined button wi
 - It captures a dedicated `dashboard-recent-bill-details` screenshot.
 - Commit: `fa17cef5efdd1686d9d0464fd2adb5db2cccd599`.
 - Run172 is already testing the previous test suite revision; this coverage is queued for the next branch-head matrix run.
+
+
+### Twenty-eighth 30 November 2026 update — stable Home section action targeting
+- `SectionTitle` now accepts an optional `actionTestTag` and applies it to its trailing action button without changing visible UI. Home's Recent bills → My Sales link now uses `home-recent-bills-my-sales`.
+- The dashboard secondary-route test targets that stable tag instead of indexing duplicate visible `My Sales` labels.
+- The test now scrolls `Stock on hand` into view before asserting it, because the Stock screen's filter controls can put that section below the compact viewport.
+- Commits:
+  - `b544634a568e6b2c931403ce8cd98dcd6927c2b8` — optional section action tag.
+  - `5c9b0a8aa51f6a956887df4073277a887aee14b0` — tag Home's Recent bills Reports link.
+  - `3ac0d3c51571bd7655a6b6a9036cc46ac61f894e` then `6724e11e790174ca3ffff38ea3c906692bf761ee` — query the stable tag (not text).
+  - `b10911a4f24c3419d24b0d41273458a32696b016` — scroll the Stock section into view before assert.
+- Run172 was already executing the previous revision. The next latest-head matrix run must compile and execute this added dashboard route coverage.
