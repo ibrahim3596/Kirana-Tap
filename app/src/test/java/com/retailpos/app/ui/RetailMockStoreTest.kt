@@ -129,9 +129,11 @@ class RetailMockStoreTest {
         assertEquals(600L, store.netSalesPaise(listOf(sale)))
         assertEquals(75L, store.grossProfitPaise(listOf(sale)))
         assertEquals(600L, store.paymentTotalPaise(listOf(sale), "Cash"))
+        val expensesBefore = store.expenses.sumOf { it.amountPaise }
         assertTrue(store.addExpense("Electricity", "Utilities", 5_000L))
-        assertEquals(5_000L, store.expenses.sumOf { it.amountPaise })
-        assertEquals(-4_925L, store.grossProfitPaise(listOf(sale)) - store.expenses.sumOf { it.amountPaise })
+        val expensesAfter = store.expenses.sumOf { it.amountPaise }
+        assertEquals(5_000L, expensesAfter - expensesBefore)
+        assertEquals(-4_925L, store.grossProfitPaise(listOf(sale)) - (expensesAfter - expensesBefore))
         val best = store.bestSellerDetails().first { it.product.id == product.id }
         assertEquals(0.5, best.quantity, 0.0001)
         assertEquals(600L, best.revenuePaise)
