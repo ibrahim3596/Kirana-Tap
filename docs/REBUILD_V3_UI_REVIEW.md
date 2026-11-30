@@ -13,7 +13,7 @@ The working V3 UI follows the Vanik walkthrough’s shop-owner flow:
 - Barcode stock receipt and loose-stock receipt forms.
 - Make Bill with barcode scan flow, barcode/loose item filters, cart quantity editor, discounts and cash/UPI/Udhaar choices.
 - Unknown-barcode quick sale and Pending Items completion, including repeat-scan reuse and cost backfill.
-- Digital receipt preview, customer phone-based credit, partial/full collections and order-level Paid state.
+- Digital receipt preview, customer phone-based credit, partial/full collections and order-level Paid state; credit returns that fully clear an account also settle the related order statuses.
 - My Sales, Best Items, expense entry, returns, stock history, product details and Profile/owner tools.
 
 All data remains in an in-memory demo provider. These screens demonstrate the proposed interaction flow; they are not a production POS or a persistent accounting system.

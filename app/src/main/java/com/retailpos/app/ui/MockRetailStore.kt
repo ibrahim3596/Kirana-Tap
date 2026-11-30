@@ -638,13 +638,20 @@ class RetailMockStore {
         }
         if (sale.customerId != null && refundMethod == "Udhaar reduction") {
             val customerIndex = customers.indexOfFirst { it.id == sale.customerId }
+            var updatedBalance: Long? = null
             if (customerIndex >= 0) {
+                updatedBalance = (customers[customerIndex].balancePaise - refund).coerceAtLeast(0L)
                 customers[customerIndex] = customers[customerIndex].copy(
-                    balancePaise = (customers[customerIndex].balancePaise - refund).coerceAtLeast(0L),
+                    balancePaise = updatedBalance,
                     lastActivity = "Return recorded just now"
                 )
             }
             customerEntries.add(0, DemoCustomerEntry("ce${System.nanoTime()}", sale.customerId, "Return", "Credit return · ${sale.number}", -refund, "Just now", sale.number))
+            if (updatedBalance == 0L) {
+                bills.filter { it.customerId == sale.customerId && it.method == "Udhaar" }.forEach { creditSale ->
+                    if (creditSale.id !in paidCreditBillIds) paidCreditBillIds.add(creditSale.id)
+                }
+            }
         }
         return true
     }

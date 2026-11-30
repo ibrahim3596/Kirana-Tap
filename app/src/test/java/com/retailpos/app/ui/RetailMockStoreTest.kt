@@ -298,5 +298,19 @@ class RetailMockStoreTest {
         assertTrue(store.addScannedProductToCart("p1"))
         assertNull(store.sellNotice)
     }
+    @Test
+    fun fullCreditReturnSettlesCustomerBalanceAndMarksCreditOrderPaid() {
+        val store = RetailMockStore()
+        val product = requireNotNull(store.product("p4"))
+        assertEquals(25_300L, requireNotNull(store.customer("c1")).balancePaise)
+        assertFalse("b3" in store.paidCreditBillIds)
+
+        assertTrue(store.recordDemoReturn("b3", "p4", 0.5, "Customer returned item", "Udhaar reduction"))
+        assertTrue(store.recordDemoReturn("b3", "p7", 2.0, "Customer returned item", "Udhaar reduction"))
+
+        assertEquals(0L, requireNotNull(store.customer("c1")).balancePaise)
+        assertTrue("b3" in store.paidCreditBillIds)
+        assertEquals(product.stock + 0.5, requireNotNull(store.product("p4")).stock, 0.0001)
+    }
 
 }

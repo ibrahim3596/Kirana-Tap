@@ -238,6 +238,7 @@ The supplied Vanik/Vaanik walkthrough transcript is now the reference workflow f
 - [x] WL-082 — Customer account credit-order cards also expose the Paid action and update the same collection ledger.
 - [x] WL-083 — Failed known-barcode scans return to Sell with a visible insufficient-stock message; a successful scan clears the prior notice.
 - [x] WL-084 — Home dashboard shows known gross profit with cost coverage and warns when purchase costs are missing.
+- [x] WL-085 — A credit return that settles the customer's balance also marks the outstanding credit orders Paid.
 
 ### Walkthrough acceptance
 - [ ] WL-060 — Complete owner signup → tutorial → shop setup → barcode stock → loose stock → Make Bill → Pending Items → My Sales → Udhaar Paid → Best Items → Profile.
