@@ -183,15 +183,19 @@ class RetailMockStoreTest {
     }
 
     @Test
-    fun joiningCodeIsSixDigitsAndCanBeEnteredInPrototype() {
+    fun joiningCodeIsSixDigitsButPrototypeDoesNotGrantUnverifiedAccess() {
         val store = RetailMockStore()
         val code = store.makeJoiningCode()
 
         assertEquals(6, code.length)
         assertTrue(code.all(Char::isDigit))
-        assertTrue(store.joinShop(code))
-        assertEquals(code, store.joinedShopCode)
+        assertFalse(store.joinShop(code))
+        assertNull(store.joinedShopCode)
+        assertFalse(store.setupComplete)
         assertFalse(store.joinShop("12345"))
+        assertFalse(store.joinShop("12A456"))
+        assertNull(store.joinedShopCode)
+        assertFalse(store.setupComplete)
     }
 
     @Test
