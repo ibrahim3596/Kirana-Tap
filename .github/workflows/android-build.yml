@@ -56,7 +56,21 @@ jobs:
             adb shell wm size 900x1600
             adb shell wm density 440
             adb shell settings put system font_scale 1.15
+            set +e
             gradle --no-daemon :app:connectedDebugAndroidTest
+            test_exit=$?
+            mkdir -p ui-screenshots
+            adb pull /sdcard/Android/data/com.retailpos.app/files/ui-screenshots ui-screenshots || true
+            exit $test_exit
+
+      - name: Upload UI review screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: retailpos-v3-ui-screenshots
+          path: ui-screenshots/
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
