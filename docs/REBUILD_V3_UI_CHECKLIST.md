@@ -231,6 +231,7 @@ The supplied Vanik/Vaanik walkthrough transcript is now the reference workflow f
 - [x] WL-075 — Paid credit orders and customer collections update a separate received-payments total without double-counting the original sale.
 - [x] WL-076 — A full customer-balance collection marks outstanding credit orders Paid; partial collections do not.
 - [x] WL-077 — Bottom-navigation labels and dashboard stock actions are sized for narrow-width layouts; physical-device fit check remains open under UI-131.
+- [x] WL-078 — Dashboard Make Bill opens the scanner directly; Profile replaces the generic Settings label for account access.
 
 ### Walkthrough acceptance
 - [ ] WL-060 — Complete owner signup → tutorial → shop setup → barcode stock → loose stock → Make Bill → Pending Items → My Sales → Udhaar Paid → Best Items → Profile.

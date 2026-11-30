@@ -200,7 +200,7 @@ fun SettingsPage(store: RetailMockStore, onBack: () -> Unit, onShopProfile: () -
     var generatedCode by remember { mutableStateOf<String?>(null) }
     var receiptHeader by remember { mutableStateOf(store.receiptHeader) }
     var receiptFooter by remember { mutableStateOf(store.receiptFooter) }
-    OverlayFrame("Settings", "Owner and shop preferences", onBack) {
+    OverlayFrame("Profile", "Shop account and preferences", onBack) {
         SurfaceCard {
             Text(store.shopName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(if (store.joinedShopCode == null) "Shop owner account" else "Joined shop · code ${store.joinedShopCode}", color = MaterialTheme.colorScheme.onSurfaceVariant)

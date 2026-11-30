@@ -138,7 +138,7 @@ fun RetailPosApp() {
                 null -> when (selectedTab) {
                     MainTab.Home -> HomeTab(
                         store = store,
-                        onSell = { selectedTab = MainTab.Sell },
+                        onSell = { overlay = RetailOverlay.BarcodeScanner },
                         onSettings = { overlay = RetailOverlay.Settings },
                         onNavigate = { selectedTab = it },
                         onCustomer = { overlay = RetailOverlay.CustomerDetail(it) },
