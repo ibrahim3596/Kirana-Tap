@@ -409,6 +409,15 @@ class RetailMockStoreTest {
         assertTrue("b3" in store.paidCreditBillIds)
     }
     @Test
+    fun bestSellerDetailsCanBeScopedToTheSelectedReportPeriod() {
+        val store = RetailMockStore()
+        val todayBills = store.bills.filter { it.dateLabel == "Today" }
+
+        assertTrue(store.bestSellerDetails().any { it.product.id == "p8" })
+        assertFalse(store.bestSellerDetails(todayBills).any { it.product.id == "p8" })
+    }
+
+    @Test
     fun productMasterRejectsZeroSellingPrice() {
         val store = RetailMockStore()
 
