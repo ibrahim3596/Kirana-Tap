@@ -2,7 +2,6 @@ package com.retailpos.app.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.NavigationBar
@@ -16,7 +15,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.unit.dp
 
 enum class MainTab(val label: String, val symbol: String) {
     Home("Home", "⌂"),
@@ -111,7 +109,7 @@ fun RetailPosApp() {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(if (overlay == null) padding else PaddingValues(0.dp))
+                .padding(padding)
         ) {
             val closeOverlay: () -> Unit = { overlay = null }
             when (val page = overlay) {
