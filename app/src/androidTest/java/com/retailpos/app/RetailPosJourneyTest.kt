@@ -258,7 +258,7 @@ class RetailPosJourneyTest {
         captureScreen("dashboard-recent-bill-details")
         composeRule.onNodeWithText("‹ Back").performClick()
 
-        composeRule.onNodeWithText("home-recent-bills-my-sales", useUnmergedTree = true).performScrollTo().performClick()
+        composeRule.onNodeWithTag("home-recent-bills-my-sales").performScrollTo().performClick()
         composeRule.onNodeWithText("Payment mix", substring = true).performScrollTo().assertIsDisplayed()
     }
 
