@@ -193,12 +193,14 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Search stock items").performTextInput("Maggi")
         composeRule.onNodeWithText("Receive").performClick()
         composeRule.onNodeWithText("Receive stock").assertIsDisplayed()
+        captureScreen("stock-receive")
         composeRule.onNodeWithText("Quantity purchased (pc)").performTextInput("2")
         composeRule.onNodeWithText("Total amount paid (₹)").performTextInput("30")
         composeRule.onNodeWithText("Add stock (demo)").performClick()
 
         composeRule.onNodeWithText("Adjust").performClick()
         composeRule.onNodeWithText("Adjust stock").assertIsDisplayed()
+        captureScreen("stock-adjust")
         composeRule.onNodeWithText("Save adjustment (demo)").performClick()
         composeRule.onNodeWithText("Physical count correction", substring = true).performScrollTo().assertIsDisplayed()
     }
@@ -312,6 +314,17 @@ class RetailPosJourneyTest {
 
         composeRule.onNodeWithText("Corrected biscuits").assertIsDisplayed()
         composeRule.onNodeWithText("Product information", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun dashboardOpensRankedBestItems() {
+        completeOwnerOnboarding()
+        composeTestRuleShopSetup("Best Items Demo")
+
+        composeRule.onNodeWithText("Best Items").performScrollTo().performClick()
+        composeRule.onNodeWithText("Best Items").assertIsDisplayed()
+        composeRule.onNodeWithText("Maggi 2-Minute Noodles").assertIsDisplayed()
+        captureScreen("best-items")
     }
 
     @Test
