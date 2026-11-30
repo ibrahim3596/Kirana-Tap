@@ -121,19 +121,25 @@ fun ShopChoicePage(onSetupShop: () -> Unit, onJoinShop: () -> Unit) {
 fun JoinShopPage(store: RetailMockStore, onBack: () -> Unit, onJoined: () -> Unit) {
     var code by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
     OverlayFrame("Join a shop", "Ask the owner for a 6-digit joining code", onBack) {
         SurfaceCard {
-            FormField("Joining code", code, { code = it.filter(Char::isDigit).take(6) }, "6-digit code", wholeNumber = true)
+            FormField("Joining code", code, {
+                code = it.filter(Char::isDigit).take(6)
+                error = null
+                notice = null
+            }, "6-digit code", wholeNumber = true)
             if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
+            if (notice != null) InfoBanner(notice.orEmpty())
             PrimaryAction("Join shop", Modifier.fillMaxWidth()) {
                 when {
                     code.length != 6 -> error = "Enter the 6-digit code shared by the shop owner."
                     store.joinShop(code) -> onJoined()
-                    else -> error = "Invitation verification is not connected yet. No shop access has been granted."
+                    else -> notice = "Invitation verification is not connected yet. No shop access has been granted."
                 }
             }
         }
-        InfoBanner("The prototype accepts a six-digit code format only. It does not yet verify a real shop invitation or sync shop data.")
+        InfoBanner("This screen previews code entry only. It cannot verify invitations or sync shop data, so entering a code does not grant access.")
     }
 }
 
@@ -214,11 +220,11 @@ fun SettingsPage(store: RetailMockStore, onBack: () -> Unit, onShopProfile: () -
             Text(store.shopName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(if (store.joinedShopCode == null) "Shop owner account" else "Joined shop · code ${store.joinedShopCode}", color = MaterialTheme.colorScheme.onSurfaceVariant)
             PrimaryAction("Edit shop profile", Modifier.fillMaxWidth(), onClick = onShopProfile)
-            SecondaryAction("Create joining code", Modifier.fillMaxWidth()) {
+            SecondaryAction("Generate sample joining code", Modifier.fillMaxWidth()) {
                 generatedCode = store.makeJoiningCode()
                 showJoiningCode = true
             }
-            Text("Share a joining code with a partner or colleague to connect another phone.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Preview only: real invitations need server verification and shared-shop sync before another phone can access this shop.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         SurfaceCard {
             SectionTitle("Receipt")
@@ -282,8 +288,17 @@ fun SettingsPage(store: RetailMockStore, onBack: () -> Unit, onShopProfile: () -
         }
         if (showJoiningCode && generatedCode != null) AlertDialog(
             onDismissRequest = { showJoiningCode = false },
-            title = { Text("Shop joining code") },
-            text = { Text(generatedCode.orEmpty(), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold) },
+            title = { Text("Sample joining code · Preview") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(generatedCode.orEmpty(), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        "This sample code is not verified and cannot grant shop access. Real joining requires invitation verification and shared data sync.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
             confirmButton = { TextButton(onClick = { showJoiningCode = false }) { Text("Done") } }
         )
         if (notice != null) AlertDialog(
