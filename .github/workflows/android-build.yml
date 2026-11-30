@@ -52,7 +52,11 @@ jobs:
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          script: gradle --no-daemon :app:connectedDebugAndroidTest
+          script: |
+            adb shell wm size 900x1600
+            adb shell wm density 440
+            adb shell settings put system font_scale 1.15
+            gradle --no-daemon :app:connectedDebugAndroidTest
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
