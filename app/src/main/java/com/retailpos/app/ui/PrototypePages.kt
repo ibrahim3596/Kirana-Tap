@@ -831,6 +831,9 @@ fun CaptureReviewPage(
     var cost by remember { mutableStateOf("22") }
     var confidence by remember { mutableStateOf("Medium confidence · review required") }
     var notice by remember { mutableStateOf<String?>(null) }
+    val existingBarcodeProduct = store.products.firstOrNull {
+        barcode.isNotBlank() && it.barcode == barcode.trim() && !it.archived
+    }
 
     OverlayFrame("Product capture", "Camera and recognition are simulated in this UI stage", onBack) {
         SurfaceCard {
@@ -888,11 +891,21 @@ fun CaptureReviewPage(
             FormField("Purchase cost (₹)", cost, { cost = it }, numeric = true)
             InfoBanner("Recognition never sets selling price, purchase cost or stock automatically. Check every field before saving.")
         }
-        PrimaryAction("Save product", Modifier.fillMaxWidth()) {
-            val existing = store.products.firstOrNull { barcode.isNotBlank() && it.barcode == barcode }
-            if (existing != null) {
-                notice = "This barcode already matches ${existing.name}. Open the existing product instead of creating a duplicate."
-            } else {
+        if (existingBarcodeProduct != null) {
+            SurfaceCard {
+                StatusTag("Barcode already exists", TagTone.Warning)
+                ItemRow(
+                    existingBarcodeProduct.image,
+                    existingBarcodeProduct.name,
+                    "${existingBarcodeProduct.brand.ifBlank { "Existing product" }} · ${quantityLabel(existingBarcodeProduct.stock)} ${existingBarcodeProduct.unit} available",
+                    moneyPaise(existingBarcodeProduct.sellingPricePaise)
+                )
+                PrimaryAction("Use existing product", Modifier.fillMaxWidth()) {
+                    onSaved(existingBarcodeProduct.id)
+                }
+            }
+        } else {
+            PrimaryAction("Save product", Modifier.fillMaxWidth()) {
                 val stockValue = openingStock.toDoubleOrNull()
                 val sellingValue = rupeesToPaise(selling)
                 val costValue = rupeesToPaise(cost)
@@ -902,16 +915,16 @@ fun CaptureReviewPage(
                 if (result == null) notice = "Enter valid stock, selling price and purchase cost."
                 else onSaved(result.id)
             }
-        }
-        SecondaryAction("Save and add to current bill (demo)", Modifier.fillMaxWidth()) {
-            val stockValue = openingStock.toDoubleOrNull()
-            val sellingValue = rupeesToPaise(selling)
-            val costValue = rupeesToPaise(cost)
-            val saved = if (stockValue != null && stockValue >= 1 && sellingValue != null && costValue != null) {
-                store.saveProduct(null, name, brand, barcode, unit, sellingValue, costValue, stockValue, 5.0, "📦")
-            } else null
-            if (saved == null) notice = "Enter valid prices and at least one unit of opening stock to add this product to the bill."
-            else onAddToBill(saved.id)
+            SecondaryAction("Save and add to current bill (demo)", Modifier.fillMaxWidth()) {
+                val stockValue = openingStock.toDoubleOrNull()
+                val sellingValue = rupeesToPaise(selling)
+                val costValue = rupeesToPaise(cost)
+                val saved = if (stockValue != null && stockValue >= 1 && sellingValue != null && costValue != null) {
+                    store.saveProduct(null, name, brand, barcode, unit, sellingValue, costValue, stockValue, 5.0, "📦")
+                } else null
+                if (saved == null) notice = "Enter valid prices and at least one unit of opening stock to add this product to the bill."
+                else onAddToBill(saved.id)
+            }
         }
         if (notice != null) AlertDialog(
             onDismissRequest = { notice = null },

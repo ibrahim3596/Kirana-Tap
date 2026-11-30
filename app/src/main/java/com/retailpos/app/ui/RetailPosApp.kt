@@ -228,13 +228,24 @@ fun RetailPosApp() {
                     onSaved = { productId ->
                         val savedProduct = store.product(productId)
                         store.searchQuery = ""
-                        if (page.initialBarcode != null && savedProduct != null && savedProduct.stock >= 1.0) {
-                            store.addScannedProductToCart(productId)
-                            selectedTab = MainTab.Sell
-                        } else {
-                            selectedTab = MainTab.Products
+                        when {
+                            savedProduct == null -> {
+                                selectedTab = MainTab.Products
+                                overlay = null
+                            }
+                            savedProduct.pendingSetup -> {
+                                overlay = RetailOverlay.PendingItems
+                            }
+                            page.initialBarcode != null && savedProduct.stock >= 1.0 -> {
+                                store.addScannedProductToCart(productId)
+                                selectedTab = MainTab.Sell
+                                overlay = null
+                            }
+                            else -> {
+                                selectedTab = MainTab.Products
+                                overlay = RetailOverlay.ProductDetail(productId)
+                            }
                         }
-                        overlay = null
                     },
                     onAddToBill = { productId ->
                         store.addScannedProductToCart(productId)

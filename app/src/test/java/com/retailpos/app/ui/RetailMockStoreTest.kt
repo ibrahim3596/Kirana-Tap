@@ -348,5 +348,26 @@ class RetailMockStoreTest {
         assertTrue(store.setCartQuantity(product.id, 1.5))
         assertEquals(1_502L, store.cartSubtotalPaise())
     }
+    @Test
+    fun duplicateBarcodeCannotCreateAnotherActiveProduct() {
+        val store = RetailMockStore()
+        val existing = requireNotNull(store.productByBarcode("8901058001234"))
+
+        val duplicate = store.saveProduct(
+            id = null,
+            name = "Duplicate noodles",
+            brand = "Other",
+            barcode = existing.barcode,
+            unit = "pc",
+            sellingPricePaise = 1_500L,
+            unitCostPaise = 1_000L,
+            stock = 5.0,
+            lowStockAt = 1.0,
+            image = "📦"
+        )
+
+        assertNull(duplicate)
+        assertEquals(existing.id, store.productByBarcode(existing.barcode)?.id)
+    }
 
 }
