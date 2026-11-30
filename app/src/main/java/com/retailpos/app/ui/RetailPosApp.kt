@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 
 enum class MainTab(val label: String, val symbol: String) {
@@ -95,7 +96,7 @@ fun RetailPosApp() {
                                 selectedTab = tab
                                 store.searchQuery = ""
                             },
-                            icon = { Text(tab.symbol) },
+                            icon = { Text(tab.symbol, modifier = Modifier.clearAndSetSemantics {}) },
                             label = { Text(tab.label, maxLines = 1) }
                         )
                     }
