@@ -41,6 +41,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import com.retailpos.app.ui.theme.RetailRadii
 import com.retailpos.app.ui.theme.RetailSpacing
+import java.util.Locale
 import kotlin.math.roundToLong
 
 @Composable
@@ -326,7 +327,7 @@ fun ProductDetailPage(
     val product = store.product(productId)
     var showPriceEditor by remember(productId) { mutableStateOf(false) }
     var sellingPriceInput by remember(productId) {
-        mutableStateOf(product?.sellingPricePaise?.let { "%.2f".format(it / 100.0) }.orEmpty())
+        mutableStateOf(product?.sellingPricePaise?.let { String.format(Locale.forLanguageTag("en-IN"), "%.2f", it / 100.0) }.orEmpty())
     }
     var priceError by remember { mutableStateOf<String?>(null) }
     OverlayFrame(product?.name ?: "Product details", "Product information and stock history", onBack) {
@@ -360,7 +361,7 @@ fun ProductDetailPage(
                 MetricCard("Purchase cost", if (product.unitCostPaise > 0L) moneyPaise(product.unitCostPaise) else "Unknown", "Per ${product.unit}", Modifier.weight(1f), MaterialTheme.colorScheme.tertiary)
             }
             SecondaryAction("Change selling price", Modifier.fillMaxWidth()) {
-                sellingPriceInput = "%.2f".format(product.sellingPricePaise / 100.0)
+                sellingPriceInput = String.format(Locale.forLanguageTag("en-IN"), "%.2f", product.sellingPricePaise / 100.0)
                 priceError = null
                 showPriceEditor = true
             }
@@ -448,10 +449,10 @@ fun ProductEditorPage(
     var brand by remember { mutableStateOf(original?.brand.orEmpty()) }
     var barcode by remember { mutableStateOf(original?.barcode.orEmpty()) }
     var sku by remember { mutableStateOf(original?.sku.orEmpty()) }
-    var mrp by remember { mutableStateOf(original?.mrpPaise?.let { "%.2f".format(it / 100.0) }.orEmpty()) }
+    var mrp by remember { mutableStateOf(original?.mrpPaise?.let { String.format(Locale.forLanguageTag("en-IN"), "%.2f", it / 100.0) }.orEmpty()) }
     var unit by remember { mutableStateOf(original?.unit ?: "pc") }
-    var selling by remember { mutableStateOf(original?.sellingPricePaise?.let { "%.2f".format(it / 100.0) }.orEmpty()) }
-    var cost by remember { mutableStateOf(original?.unitCostPaise?.let { "%.2f".format(it / 100.0) }.orEmpty()) }
+    var selling by remember { mutableStateOf(original?.sellingPricePaise?.let { String.format(Locale.forLanguageTag("en-IN"), "%.2f", it / 100.0) }.orEmpty()) }
+    var cost by remember { mutableStateOf(original?.unitCostPaise?.let { String.format(Locale.forLanguageTag("en-IN"), "%.2f", it / 100.0) }.orEmpty()) }
     var stock by remember { mutableStateOf(original?.stock?.let { quantityLabel(it) } ?: "0") }
     var low by remember { mutableStateOf(original?.lowStockAt?.let { quantityLabel(it) } ?: "5") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -541,11 +542,11 @@ fun BarcodeStockEntryPage(
         when {
             match != null -> {
                 name = match.name
-                sellingPrice = "%.2f".format(match.sellingPricePaise / 100.0)
+                sellingPrice = String.format(Locale.forLanguageTag("en-IN"), "%.2f", match.sellingPricePaise / 100.0)
             }
             pendingMatch != null -> {
                 name = pendingMatch.name
-                sellingPrice = "%.2f".format(pendingMatch.sellingPricePaise / 100.0)
+                sellingPrice = String.format(Locale.forLanguageTag("en-IN"), "%.2f", pendingMatch.sellingPricePaise / 100.0)
             }
             else -> {
                 name = ""
@@ -1199,7 +1200,7 @@ fun StockReceivePage(store: RetailMockStore, productId: String?, onBack: () -> U
     var selectedId by remember(productId) { mutableStateOf(initial?.id.orEmpty()) }
     var quantity by remember { mutableStateOf("") }
     var totalCost by remember { mutableStateOf("") }
-    var sellingPrice by remember { mutableStateOf(initial?.sellingPricePaise?.let { "%.2f".format(it / 100.0) } ?: "") }
+    var sellingPrice by remember { mutableStateOf(initial?.sellingPricePaise?.let { String.format(Locale.forLanguageTag("en-IN"), "%.2f", it / 100.0) } ?: "") }
     var error by remember { mutableStateOf<String?>(null) }
     val product = store.product(selectedId)
     OverlayFrame("Receive stock", "Enter the total purchase cost for this batch", onBack) {
@@ -1208,11 +1209,11 @@ fun StockReceivePage(store: RetailMockStore, productId: String?, onBack: () -> U
             store.filteredProducts().forEach { item ->
                 Row(modifier = Modifier.fillMaxWidth().clickable {
                     selectedId = item.id
-                    sellingPrice = "%.2f".format(item.sellingPricePaise / 100.0)
+                    sellingPrice = String.format(Locale.forLanguageTag("en-IN"), "%.2f", item.sellingPricePaise / 100.0)
                 }.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(selected = selectedId == item.id, onClick = {
                         selectedId = item.id
-                        sellingPrice = "%.2f".format(item.sellingPricePaise / 100.0)
+                        sellingPrice = String.format(Locale.forLanguageTag("en-IN"), "%.2f", item.sellingPricePaise / 100.0)
                     })
                     Text(item.name)
                 }
