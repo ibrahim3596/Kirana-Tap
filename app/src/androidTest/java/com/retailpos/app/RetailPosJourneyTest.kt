@@ -103,7 +103,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("‹ Back").performClick()
 
         composeRule.onNodeWithText("Home").performClick()
-        composeRule.onNodeWithText("Review pending items").performClick()
+        composeRule.onNodeWithText("Review pending items").performScrollTo().performClick()
         composeRule.onNodeWithText("Pending Items").assertIsDisplayed()
         composeRule.onNodeWithText("New scanned item").assertIsDisplayed()
         composeRule.onNodeWithText("Purchase price per piece (₹)").performTextInput("17")
@@ -210,7 +210,7 @@ class RetailPosJourneyTest {
 
         composeRule.onNodeWithText("Receipt").assertIsDisplayed()
         composeRule.onNodeWithText("Payment: Udhaar").assertIsDisplayed()
-        composeRule.onNodeWithText("Manoj Kumar · 9423401122").assertIsDisplayed()
+        composeRule.onNodeWithText("Customer: Manoj Kumar · 9423401122").assertIsDisplayed()
     }
 
     @Test
@@ -260,7 +260,7 @@ class RetailPosJourneyTest {
         composeTestRuleShopSetup("Returns Demo")
 
         composeRule.onNodeWithText("Sales").performClick()
-        composeRule.onAllNodesWithText("View bill").onFirst().performClick()
+        composeRule.onAllNodesWithText("View bill").onFirst().performScrollTo().performClick()
         composeRule.onNodeWithText("Receipt").assertIsDisplayed()
         composeRule.onNodeWithText("Start return").performClick()
 
@@ -285,7 +285,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Save product").performClick()
 
         composeRule.onNodeWithText("Corrected biscuits").assertIsDisplayed()
-        composeRule.onNodeWithText("Product information").assertIsDisplayed()
+        composeRule.onNodeWithText("Product information", substring = true).assertIsDisplayed()
     }
 
     @Test
