@@ -494,7 +494,8 @@ class RetailPosJourneyTest {
 
         composeRule.onNodeWithText("Process return").assertIsDisplayed()
         composeRule.onNodeWithText("Search receipt, date or customer").performScrollTo().performTextInput("INV-1048")
-        composeRule.onNodeWithText("INV-1048").assertIsDisplayed()
+        // The search query and matching bill row both expose this text; the second node is the result row.
+        composeRule.onAllNodesWithText("INV-1048")[1].assertIsDisplayed()
         captureScreen("return-review")
         composeRule.onNodeWithText("Record demo return").performScrollTo().performClick()
         composeRule.onNodeWithText("Return recorded").assertIsDisplayed()
