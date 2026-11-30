@@ -279,3 +279,11 @@ A source-level compact-layout audit found selector rows whose combined button wi
 - Raised the Android workflow job timeout from 60 to 90 minutes. The job provisions a software-rendered emulator without KVM and executes the full Compose suite twice (compact/large text and standard), so a 60-minute ceiling was too tight for a cold emulator boot plus both runs.
 - Commit: `779980bb960023caf20a3287952e0326666b0146`.
 - The timeout change is queued for CI verification; it does not change app behaviour.
+
+
+### Tenth 30 November 2026 update — full walkthrough acceptance test
+- Added `ownerCanCompleteTheWalkthroughDailyShopJourney` to `RetailPosJourneyTest.kt`.
+- The single test executes owner onboarding/shop setup → barcode stock → loose stock → known-barcode sale/receipt → unknown-barcode sale/receipt → Pending Items completion → Udhaar sale → Paid action → Best Items → Profile.
+- Added named screenshot checkpoints throughout the walkthrough so the run can be reviewed visually.
+- Commit: `6d0a510c5fd00247fd85c3e074a586e39f5e8408`.
+- This test has not yet been compiled or run. WL-060 remains open until it passes on the latest branch head.
