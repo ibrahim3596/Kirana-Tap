@@ -355,3 +355,11 @@ A source-level compact-layout audit found selector rows whose combined button wi
 - Join-code test asserts that the Join a shop screen is active before filling the code field.
 - Commit: `96b2d7bd0b8a1b5a939f55fffe343cbb07484f59`.
 - These test corrections need a matching-head CI compile and emulator run. The current active run 138 does not include them.
+
+
+### Seventeenth 30 November 2026 update — align assertions with visible UI copy
+- Fixed a confirmed test/UI mismatch in `ownerCanAddCustomerFindByPhoneAndPreviewWhatsAppReminder`: the reminder alert is titled `Customer update`, not `Preview only`. The test now checks the actual dialog title and the explicit no-WhatsApp-send notice.
+- Return journey now targets the first visible `View bill` action after bringing the seeded `INV-1048` row into view, avoiding an unscoped duplicate-text match.
+- Expense journey now scrolls the newly-added `Internet bill` row into view before asserting it.
+- Commit: `076727d338d21a52a397649d0d3ccfa34601f27a`.
+- The changed tests require latest-head Compose compilation and both emulator profiles. No acceptance gate is marked complete from this source-only edit.
