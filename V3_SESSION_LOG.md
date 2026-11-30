@@ -3,7 +3,7 @@
 > **Read this file first when resuming the project in a new ChatGPT session.**  
 > This is the durable project context, not a declaration that the UI is finished.
 
-**Last updated:** 30 November 2026 (updated after the first emulator-debug iteration)  
+**Last updated:** 30 November 2026 (latest emulator and walkthrough route audit)  
 **Repository:** https://github.com/ibrahim3596/retailappgpt  
 **Active branch:** `rebuild/v3-foundation`  
 **Do not develop V3 on `main`.** The older V2 implementation remains on `main`.
@@ -21,13 +21,21 @@ The V3 app is a Jetpack Compose Android prototype. The visible flows are still b
 
 ### Current branch source and verification state
 
-- Latest app/UI source fixes currently in branch: `b909fddd5de34eea7570d027814a9cad5612e3b5` (IME-aware scrollable overlay forms), plus `0d91939` (Activity-window screenshots), `6c1c3d9` (radio-row accessibility semantics), `57543dbc` (IME padding on tab lists), `e089d0d` (overlay safe insets), and `92275a0` (scroll before tapping lazy-list actions).
-- Workflow hardening commit: `28b30b7b0a9dc2b303f0a8c5881209a321138c8d` — disable the emulator action's flaky one-shot animation setup; increase boot timeout; configure animation/display/font settings with ADB retries inside the script.
-- The workflow must still be tested on the newest branch head. The CI run for the previous head is **run 124**, ID `46417729384`, head `a3acff4b0a43bcbc0d311f778e647c49f5074f09`, result **failure before UI tests started**.
-- Run 124 passed APK assembly, JVM unit tests, lint and Compose UI test-source compilation. The emulator booted, then the runner failed during its own automatic animation configuration with `cmd: Failure calling service settings: Broken pipe (32)` and ADB exit code 224. The user test script never started; no screenshot or instrumentation report artifacts were generated. This is an emulator-runner setup failure, not evidence of an app UI test failure or pass.
-- Workflow patch `28b30b7` sets `disable-animations: false` to bypass that flaky pre-script command, moves animation setup into the test script with bounded retries, and raises emulator boot timeout to 900 seconds.
-- **Next action:** inspect the new Actions run for the workflow patch; confirm its head SHA matches the branch. If emulator setup reaches the script, use the compact (900x1600, 440 dpi, font scale 1.3) and standard runs to diagnose actual app/test failures.
-- No green emulator result exists yet for the latest source head. Do not mark UI sign-off or screenshot review complete until a matching-head run passes and artifacts are inspected.
+- Latest app/test changes in the current branch include:
+  - `5c1fbcb` / `d3e498f` — horizontally scrollable filter, language, unit and expense selector rows for compact/large-text layouts.
+  - `5b6b829` — cart quantity validation, discount, clear-bill and interrupted-bill preview journey test.
+  - `9c0f1c4` — product archive confirmation journey coverage.
+  - `6d0a510` — complete owner walkthrough journey test.
+  - `19f81f9` — route known barcode journey through scanner.
+  - `487d2be` — correct stock-save navigation to Home and Make Bill's direct scanner route.
+  - `7f96b6c` — use the Home dashboard's My Sales shortcut before settling Udhaar in the walkthrough.
+- CI emulator script fix: `5547f6043f81af5bccb426753ef83d6361cb1616` — the emulator runner invokes newline-separated script lines independently; the ADB retry helper and two device-profile runs are now provided as one folded shell command.
+- Job timeout is 90 minutes to accommodate the no-KVM software-rendered emulator, cold boot and two full UI test passes.
+- **Active run 138**: `46426966979`, job `141884909010`, head `9cd59f0b9b910ced14c167e49b1c20714ac858be`. APK assembly, JVM unit tests, lint and Compose UI test-source compilation passed; the Compose UI journey step is still in progress. This run includes the corrected one-command emulator script but predates the latest walkthrough route assertions. No pass/fail result for app UI tests is available yet.
+- **Latest queued branch-head run 144**: `46433453627`, head `4e456b839298db00a9e6d62c0fbf9b32718872f8`. It includes the current scanner/Home/My Sales route corrections and all expanded tests. It must run after the active run and match the final branch head before sign-off.
+- Current branch head: `4e456b839298db00a9e6d62c0fbf9b32718872f8` (session-log update preceding this entry).
+- UI sign-off remains **NOT COMPLETE**. No screenshot artifacts from a successful latest-head emulator run have yet been inspected. Physical Android device, real camera scanner, TalkBack and second-phone sync checks remain device/backend boundaries and must not be falsely checked off.
+- Backend remains blocked until UI-140 has evidence-backed sign-off.
 
 Latest completed CI before this fix:
 - Workflow run **109**, ID `46402618421`
