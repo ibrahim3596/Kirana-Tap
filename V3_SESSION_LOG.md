@@ -343,3 +343,15 @@ A source-level compact-layout audit found selector rows whose combined button wi
   - `1b92b2a0aa02fdf5d67d685dae39a47024028bb9` — profile action coverage.
   - `bb94a0f35f38dcbc7442a869884ae70da8033447` — exact preview-text assertion.
 - The new test has not yet been compiled or run. Latest-head CI must execute it.
+
+
+### Sixteenth 30 November 2026 update — remove flaky semantics-node targeting
+- `dashboardOpensRankedBestItems` and the full walkthrough now scroll the Home dashboard row via `My Sales`, then tap `Best Items` directly. Both controls are siblings in one lazy-list item; the previous second `performScrollTo()` attempted to scroll a button that is not its own lazy-list item.
+- Barcode and loose-stock journey assertions now verify unique rendered stock detail rows (quantity, unit and calculated unit cost) rather than relying on a hard-coded matching-text index.
+- Low-confidence capture test now waits up to five seconds for the delayed simulated recognition state before asserting its completion banner.
+- Partial customer collection opens Manoj's account using the unique customer name instead of selecting the first generic `Open account` match.
+- Receipt return test scrolls the `View bill` action itself into view before tapping.
+- New-customer reminder test asserts the filtered Ayesha account before opening its reminder preview.
+- Join-code test asserts that the Join a shop screen is active before filling the code field.
+- Commit: `96b2d7bd0b8a1b5a939f55fffe343cbb07484f59`.
+- These test corrections need a matching-head CI compile and emulator run. The current active run 138 does not include them.
