@@ -304,3 +304,13 @@ A source-level compact-layout audit found selector rows whose combined button wi
 - Fixed the walkthrough to open `Scan barcode`, enter the barcode that was created by the test's earlier simulated stock entry (`8900000000000`), and resolve it through the actual scanner UI. This drives the same known-product callback used by scanning and adds the item to the bill.
 - Commit: `19f81f9f126e156a59532a131e06cfc8c30c3fb6`.
 - This test fix has not yet been compiled or executed; it is queued for a matching-head CI run.
+
+
+### Thirteenth 30 November 2026 update — correct Home/Stock/Scanner walkthrough routing
+- Followed the actual navigation callbacks in `RetailPosApp.kt` and found another route mismatch in the full acceptance journey:
+  - Saving either barcode or loose stock switches the selected tab to Stock.
+  - The Stock tab must return to Home before the Home dashboard's primary Make Bill action can be used.
+  - Home's Make Bill action opens the barcode scanner directly; it does not first open the Sell tab's `Scan barcode` control.
+- Updated the walkthrough to return Home after loose stock, launch Make Bill, and enter the known barcode directly in the scanner that Make Bill opens. The later unknown-barcode test correctly uses the Sell tab's Scan barcode control after the first receipt.
+- Commit: `487d2be67b819912fb4cfdb5dfd902c8aadf9f5d`.
+- This correction is queued for CI; the currently active run uses an older test revision.
