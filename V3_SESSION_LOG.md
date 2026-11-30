@@ -205,3 +205,11 @@ Physical device checks remain distinct from emulator/source checks. Never claim 
   - Scroll the Receive and Adjust actions into view before tapping.
 - Latest source/test commit: `92275a04f145422f699695b4ae7fe2b1c615948d`.
 - The next queued workflow is run 113 (`46415986685`); the active run 111 is testing the earlier source revision. The latest source commit must still be verified by a workflow whose head SHA equals the latest branch head.
+
+
+### Third 30 November 2026 update — touch semantics
+- Added accessible radio-group semantics to payment method, customer selection, stock product selection, stock-adjustment reason, return bill, return line, return reason and refund method rows in `PrototypePages.kt`.
+- Each selection row now exposes `Role.RadioButton` and a minimum 48 dp touch height; child `RadioButton` controls delegate selection to the parent row to avoid duplicate click actions.
+- This is a source-level accessibility improvement. It has **not yet been verified by CI or TalkBack**.
+- Commit: `6c1c3d9f5e052a30f44263cde86b43b9e6fd1758`.
+- Latest branch head is now expected to be the session-log commit created after this section. Check the branch and latest Actions run before resuming.
