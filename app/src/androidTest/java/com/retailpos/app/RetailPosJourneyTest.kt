@@ -175,7 +175,8 @@ class RetailPosJourneyTest {
 
         composeRule.onNodeWithText("Home").performClick()
         composeRule.onNodeWithText("My Sales").performScrollTo()
-        composeRule.onNodeWithText("Best Items").performScrollTo().performClick()
+        // Both dashboard shortcuts are in the same lazy-list row; scroll the row once, then tap.
+        composeRule.onNodeWithText("Best Items").performClick()
         composeRule.onNodeWithText("Best Items").assertIsDisplayed()
         captureScreen("walkthrough-best-items")
 
@@ -309,7 +310,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Selling price per piece (₹)").performScrollTo().performTextInput("10")
         composeRule.onNodeWithText("Add to shop stock").performScrollTo().performClick()
         composeRule.onNodeWithText("Search stock items").performScrollTo().performTextInput("Coke 250ml")
-        composeRule.onAllNodesWithText("Coke 250ml")[1].assertIsDisplayed()
+        composeRule.onNodeWithText("10 pc · cost ₹6 / pc").assertIsDisplayed()
 
         composeRule.onNodeWithText("Home").performClick()
         composeRule.onNodeWithText("Stock Loose Items").performScrollTo().performClick()
@@ -320,7 +321,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Selling price per kg (₹)").performScrollTo().performTextInput("15")
         composeRule.onNodeWithText("Add loose item to stock").performScrollTo().performClick()
         composeRule.onNodeWithText("Search stock items").performScrollTo().performTextInput("Sugar")
-        composeRule.onAllNodesWithText("Sugar")[1].assertIsDisplayed()
+        composeRule.onNodeWithText("5 kg · cost ₹10 / kg").assertIsDisplayed()
     }
 
     @Test
@@ -455,7 +456,8 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Ayesha Rao").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Open account").performScrollTo().performClick()
         captureScreen("customer-new-account")
-        composeRule.onNodeWithText("Preview reminder").performScrollTo().performScrollTo().performClick()
+        composeRule.onNodeWithText("Ayesha Rao").assertIsDisplayed()
+        composeRule.onNodeWithText("Preview reminder").performScrollTo().performClick()
         composeRule.onNodeWithText("Preview only").assertIsDisplayed()
         composeRule.onNodeWithText("Preview only — no WhatsApp message was sent.", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("OK").performClick()
@@ -467,8 +469,8 @@ class RetailPosJourneyTest {
         composeTestRuleShopSetup("Udhaar Demo")
 
         composeRule.onNodeWithText("Udhaar").performClick()
-        composeRule.onAllNodesWithText("Open account")[0].performScrollTo().performClick()
-        composeRule.onAllNodesWithText("Manoj Kumar")[0].assertIsDisplayed()
+        composeRule.onNodeWithText("Manoj Kumar").performScrollTo().performClick()
+        composeRule.onNodeWithText("Manoj Kumar").assertIsDisplayed()
         captureScreen("customer-account")
         composeRule.onNodeWithText("Amount received (₹)").performScrollTo().performTextInput("100")
         composeRule.onNodeWithText("Record demo payment").performScrollTo().performClick()
@@ -485,7 +487,7 @@ class RetailPosJourneyTest {
 
         composeRule.onNodeWithText("Sales").performClick()
         composeRule.onNodeWithText("INV-1048").performScrollTo()
-        composeRule.onNodeWithText("View bill").performClick()
+        composeRule.onNodeWithText("View bill").performScrollTo().performClick()
         composeRule.onNodeWithText("Receipt").assertIsDisplayed()
         composeRule.onNodeWithText("Start return").performScrollTo().performScrollTo().performClick()
 
@@ -511,6 +513,11 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Low confidence").performScrollTo().performClick()
         captureScreen("capture-low-confidence-review")
         composeRule.onNodeWithText("Run sample recognition").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText(
+                "Sample recognition complete. Review and correct every suggested field before saving."
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Sample recognition complete. Review and correct every suggested field before saving.").assertIsDisplayed()
         captureScreen("capture-low-confidence")
         composeRule.onNodeWithText("Product name").performScrollTo().performTextReplacement("Corrected biscuits")
@@ -526,7 +533,8 @@ class RetailPosJourneyTest {
         composeTestRuleShopSetup("Best Items Demo")
 
         composeRule.onNodeWithText("My Sales").performScrollTo()
-        composeRule.onNodeWithText("Best Items").performScrollTo().performClick()
+        // Both dashboard shortcuts are in the same lazy-list row; scroll the row once, then tap.
+        composeRule.onNodeWithText("Best Items").performClick()
         composeRule.onNodeWithText("Best Items").assertIsDisplayed()
         composeRule.onNodeWithText("Maggi 2-Minute Noodles").assertIsDisplayed()
         captureScreen("best-items")
@@ -652,6 +660,7 @@ class RetailPosJourneyTest {
     fun joinScreenClearlyRejectsUnverifiedSixDigitCode() {
         completeOwnerOnboarding()
         composeRule.onNodeWithText("Join a shop").performScrollTo().performClick()
+        composeRule.onNodeWithText("Join a shop").assertIsDisplayed()
         composeRule.onNodeWithText("Joining code").performScrollTo().performTextInput("123456")
         composeRule.onNodeWithText("Join shop").performClick()
 
