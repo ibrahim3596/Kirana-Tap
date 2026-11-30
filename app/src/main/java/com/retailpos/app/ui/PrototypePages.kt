@@ -170,11 +170,11 @@ private fun FormField(
     secure: Boolean = false
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
             modifier = Modifier.fillMaxWidth(),
+            label = { Text(label) },
             placeholder = { Text(placeholder) },
             singleLine = true,
             shape = RoundedCornerShape(RetailRadii.field),

@@ -140,13 +140,13 @@ This checklist is the execution tracker. Update it in the same commit as each co
 - [ ] UI-130 — Test every visible button, field, tab, route and back action.
 - [ ] UI-131 — Check small Android screen width and normal screen width.
 - [ ] UI-132 — Check large text/font scaling and scroll behaviour.
-- [ ] UI-133 — Consistent colors, typography, spacing, cards and interaction states.
+- [x] UI-133 — Consistent semantic color, typography, spacing, card, radius and interaction-state tokens; source-level contrast checks recorded in the UI review.
 - [ ] UI-134 — Loading, empty, error, validation, confirmation and offline states.
 - [ ] UI-135 — Accessibility labels, contrast, focus order and touch target review.
 - [ ] UI-136 — Capture screenshots of every completed screen and major state.
 - [ ] UI-137 — Complete setup → capture/add product → sell → receipt → Udhaar → collect → stock → return → reports demo journey.
 - [x] UI-138 — Static callback/route audit found no dead visible buttons; preview-only integrations are explicitly labelled.
-- [ ] UI-139 — Record final UI review notes and known limitations.
+- [x] UI-139 — Record source-level UI review notes, verified boundaries and remaining device-only limitations in `docs/REBUILD_V3_UI_REVIEW.md`.
 - [ ] UI-140 — UI sign-off: freeze the screen contracts before backend implementation.
 
 - [x] UI-141 — Product detail screen shows selling price, purchase cost, unit, barcode/SKU/MRP, stock status and movement history; master-price changes open the separate editor.
@@ -234,6 +234,7 @@ The supplied Vanik/Vaanik walkthrough transcript is now the reference workflow f
 - [x] WL-078 — Dashboard Make Bill opens the scanner directly; Profile replaces the generic Settings label for account access.
 - [x] WL-079 — Product detail allows direct selling-price updates; historical bill prices remain immutable and future bills use the new price.
 - [x] WL-080 — Completing a pending item confirms that it is now stocked and subsequent scans will reuse the saved details.
+- [x] WL-081 — Main form labels are associated with text fields; cart removal is labelled; warning colors adapt for light and dark themes.
 
 ### Walkthrough acceptance
 - [ ] WL-060 — Complete owner signup → tutorial → shop setup → barcode stock → loose stock → Make Bill → Pending Items → My Sales → Udhaar Paid → Best Items → Profile.

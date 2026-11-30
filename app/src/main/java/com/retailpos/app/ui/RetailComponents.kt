@@ -139,7 +139,7 @@ fun SearchField(
         value = value,
         onValueChange = onValueChange,
         modifier = modifier.fillMaxWidth(),
-        placeholder = { Text(placeholder, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+        label = { Text(placeholder) },
         singleLine = true,
         shape = RoundedCornerShape(RetailRadii.field),
         colors = OutlinedTextFieldDefaults.colors(

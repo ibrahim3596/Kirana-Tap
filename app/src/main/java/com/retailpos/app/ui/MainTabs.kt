@@ -234,7 +234,7 @@ fun SellTab(
                             quantityEditorValue = quantityLabel(line.quantity)
                         }) { Text("Change quantity") }
                     }
-                    TextButton(onClick = { store.removeFromCart(product.id) }) { Text("×") }
+                    TextButton(onClick = { store.removeFromCart(product.id) }) { Text("Remove") }
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     Text(moneyPaise((product.sellingPricePaise * line.quantity).toLong()), fontWeight = FontWeight.Bold)

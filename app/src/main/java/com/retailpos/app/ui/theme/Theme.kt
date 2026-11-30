@@ -55,7 +55,7 @@ object RetailElevation {
 }
 
 private val LightColors = lightColorScheme(
-    primary = RetailPalette.Orange,
+    primary = RetailPalette.OrangeDeep,
     onPrimary = Color.White,
     primaryContainer = Color(0xFFFFE6D6),
     onPrimaryContainer = Color(0xFF5B280B),
