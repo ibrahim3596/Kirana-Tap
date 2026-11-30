@@ -968,10 +968,12 @@ fun PaymentPage(
     var customerId by remember { mutableStateOf<String?>(null) }
     var customerPhone by remember { mutableStateOf("") }
     var customerName by remember { mutableStateOf("") }
-    var cashReceived by remember { mutableStateOf("") }
-    var notice by remember { mutableStateOf<String?>(null) }
     val total = store.cartTotalPaise()
-    val cashAmountPaise = if (cashReceived.isBlank()) total else rupeesToPaise(cashReceived)
+    var cashReceived by remember(total) {
+        mutableStateOf(String.format(Locale.forLanguageTag("en-IN"), "%.2f", total / 100.0))
+    }
+    var notice by remember { mutableStateOf<String?>(null) }
+    val cashAmountPaise = rupeesToPaise(cashReceived)
     val receivedPaise = cashAmountPaise ?: 0L
 
     OverlayFrame("Collect payment", "Choose how the customer is paying", onBack) {
@@ -1053,7 +1055,7 @@ fun PaymentPage(
         }
         if (method == "UPI") InfoBanner("Prototype only: this preview does not open a UPI app, send a payment request or confirm money received.")
         InfoBanner("Demo checkout only. No real payment or permanent sale record will be created.")
-        PrimaryAction("Update · Create digital bill", Modifier.fillMaxWidth(), enabled = total > 0L && (method != "Udhaar" || customerId != null) && (method != "Cash" || (cashAmountPaise != null && receivedPaise >= total))) {
+        PrimaryAction("Complete demo sale", Modifier.fillMaxWidth(), enabled = total > 0L && (method != "Udhaar" || customerId != null) && (method != "Cash" || (cashAmountPaise != null && receivedPaise >= total))) {
             onComplete(method, customerId)
         }
         if (notice != null) Text(notice.orEmpty(), color = MaterialTheme.colorScheme.error)
