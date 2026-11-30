@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -95,10 +96,10 @@ fun SurfaceCard(
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(RetailRadii.card),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-    ) { Column(modifier = Modifier.padding(16.dp)) { content() } }
+        elevation = CardDefaults.cardElevation(defaultElevation = RetailElevation.card)
+    ) { Column(modifier = Modifier.padding(RetailSpacing.md)) { content() } }
 }
 
 @Composable
@@ -124,7 +125,7 @@ fun SecondaryAction(text: String, modifier: Modifier = Modifier, onClick: () -> 
     OutlinedButton(
         onClick = onClick,
         modifier = modifier.height(RetailSpacing.actionHeight),
-        shape = RoundedCornerShape(14.dp)
+        shape = RoundedCornerShape(RetailRadii.field)
     ) { Text(text, fontWeight = FontWeight.SemiBold) }
 }
 
@@ -153,21 +154,22 @@ fun SearchField(
 @Composable
 fun ProductAvatar(emoji: String, modifier: Modifier = Modifier, size: Int = 48) {
     Box(
-        modifier = modifier.size(size.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(14.dp)),
+        modifier = modifier.size(size.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(RetailRadii.field)),
         contentAlignment = Alignment.Center
     ) { Text(emoji, fontSize = (size * 0.46f).sp) }
 }
 
 @Composable
 fun StatusTag(text: String, tone: TagTone = TagTone.Neutral) {
+    val isDarkSurface = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val color = when (tone) {
         TagTone.Success -> MaterialTheme.colorScheme.tertiary
-        TagTone.Warning -> Color(0xFFB54708)
+        TagTone.Warning -> if (isDarkSurface) Color(0xFFFFB547) else Color(0xFF9A3412)
         TagTone.Danger -> MaterialTheme.colorScheme.error
         TagTone.Neutral -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     Box(
-        modifier = Modifier.background(color.copy(alpha = 0.10f), CircleShape).padding(horizontal = 10.dp, vertical = 5.dp)
+        modifier = Modifier.background(color.copy(alpha = 0.10f), CircleShape).padding(horizontal = RetailSpacing.sm, vertical = RetailSpacing.xs)
     ) {
         Text(text, style = MaterialTheme.typography.labelSmall, color = color, fontWeight = FontWeight.SemiBold)
     }
@@ -199,7 +201,7 @@ fun MutedText(text: String, modifier: Modifier = Modifier) {
 @Composable
 fun InfoBanner(text: String, modifier: Modifier = Modifier) {
     Row(
-        modifier = modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(14.dp)).padding(12.dp),
+        modifier = modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(RetailRadii.field)).padding(RetailSpacing.sm),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
