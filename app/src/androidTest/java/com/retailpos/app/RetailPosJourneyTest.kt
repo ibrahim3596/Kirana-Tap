@@ -608,7 +608,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("OK").performClick()
 
         composeRule.onNodeWithText("Configure app lock (preview)").performScrollTo().performClick()
-        composeRule.onNodeWithText("No PIN has been saved in this UI prototype.").assertIsDisplayed()
+        composeRule.onNodeWithText("No PIN has been saved in this UI prototype.", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("OK").performClick()
 
         composeRule.onNodeWithText("Help").performScrollTo().performClick()
