@@ -213,3 +213,10 @@ Physical device checks remain distinct from emulator/source checks. Never claim 
 - This is a source-level accessibility improvement. It has **not yet been verified by CI or TalkBack**.
 - Commit: `6c1c3d9f5e052a30f44263cde86b43b9e6fd1758`.
 - Latest branch head is now expected to be the session-log commit created after this section. Check the branch and latest Actions run before resuming.
+
+
+### Fourth 30 November 2026 update — screenshot reliability
+- Replaced Compose semantics-root screenshot capture in `RetailPosJourneyTest.kt` with a direct Activity window/decor-view bitmap capture on the UI thread.
+- This avoids ambiguity when multiple Compose roots exist (for example overlays or IME roots), and fails with a clear size message if the Activity window is not laid out.
+- Commit: `0d91939aa36840ae34f8da80a69991576f645f5a`.
+- The change has not yet been compiled or exercised by CI. Wait for a latest-head run before treating it as verified.
