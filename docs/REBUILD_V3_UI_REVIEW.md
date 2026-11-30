@@ -18,6 +18,10 @@ The working V3 UI follows the Vanik walkthrough’s shop-owner flow:
 
 All data remains in an in-memory demo provider. These screens demonstrate the proposed interaction flow; they are not a production POS or a persistent accounting system.
 
+## Financial display consistency
+
+Cart lines, receipt lines and return lines now use the same paise rounding rule as checkout. The rupee-to-paise parser rounds to paise rather than truncating extra decimal precision; a fractional loose-quantity regression test covers the half-paise boundary.
+
 ## Source-level interaction audit
 
 The UI source was scanned for empty click/action callbacks. No visible button has an empty callback. Known-barcode scans that cannot be added due to insufficient stock return to Sell with an explicit notice; a subsequent successful scan clears it. The only empty Back callbacks are on the welcome and Set Up / Join choice screens, whose Back controls are explicitly hidden; those screens require their visible Next/Skip or choice actions.

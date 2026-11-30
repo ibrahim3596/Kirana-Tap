@@ -41,6 +41,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import com.retailpos.app.ui.theme.RetailRadii
 import com.retailpos.app.ui.theme.RetailSpacing
+import kotlin.math.roundToLong
 
 @Composable
 fun OwnerAuthPage(store: RetailMockStore, onContinue: () -> Unit) {
@@ -191,7 +192,7 @@ private fun FormField(
 }
 
 private fun rupeesToPaise(value: String): Long? =
-    value.trim().replace(",", "").toDoubleOrNull()?.takeIf { it >= 0.0 }?.let { (it * 100.0).toLong() }
+    value.trim().replace(",", "").toDoubleOrNull()?.takeIf { it >= 0.0 }?.let { (it * 100.0).roundToLong() }
 
 @Composable
 fun SettingsPage(store: RetailMockStore, onBack: () -> Unit, onShopProfile: () -> Unit, onTutorial: () -> Unit) {
@@ -1044,7 +1045,7 @@ fun ReceiptPage(store: RetailMockStore, billId: String, onBack: () -> Unit, onRe
                             Text(line.name, fontWeight = FontWeight.SemiBold)
                             Text("${quantityLabel(line.quantity)} ${line.unit} × ${moneyPaise(line.unitPricePaise)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Text(moneyPaise((line.unitPricePaise * line.quantity).toLong()), fontWeight = FontWeight.SemiBold)
+                        Text(moneyPaise((line.unitPricePaise * line.quantity).roundToLong()), fontWeight = FontWeight.SemiBold)
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -1369,7 +1370,7 @@ fun ReturnPage(store: RetailMockStore, initialBillId: String?, onBack: () -> Uni
                         val remaining = (line.quantity - alreadyReturned).coerceAtLeast(0.0)
                         Text("Sold ${quantityLabel(line.quantity)} · Returned ${quantityLabel(alreadyReturned)} · Remaining ${quantityLabel(remaining)} ${line.unit}", style = MaterialTheme.typography.bodySmall)
                     }
-                    Text(moneyPaise((line.unitPricePaise * line.quantity).toLong()), fontWeight = FontWeight.Bold)
+                    Text(moneyPaise((line.unitPricePaise * line.quantity).roundToLong()), fontWeight = FontWeight.Bold)
                 }
             }
             FormField("Return quantity", quantity, { quantity = it }, numeric = true)

@@ -240,6 +240,7 @@ The supplied Vanik/Vaanik walkthrough transcript is now the reference workflow f
 - [x] WL-084 — Home dashboard shows known gross profit with cost coverage and warns when purchase costs are missing.
 - [x] WL-085 — A credit return that settles the customer's balance also marks the outstanding credit orders Paid.
 - [x] WL-086 — Paid credit bills can be refunded by Cash/UPI; unpaid credit bills continue to use an Udhaar reduction.
+- [x] WL-087 — Cart/receipt/return line totals and rupee-to-paise parsing use consistent paise rounding for fractional quantities.
 
 ### Walkthrough acceptance
 - [ ] WL-060 — Complete owner signup → tutorial → shop setup → barcode stock → loose stock → Make Bill → Pending Items → My Sales → Udhaar Paid → Best Items → Profile.

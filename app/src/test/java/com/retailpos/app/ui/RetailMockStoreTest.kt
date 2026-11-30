@@ -326,5 +326,27 @@ class RetailMockStoreTest {
         assertEquals(originalStock + 0.25, requireNotNull(store.product("p4")).stock, 0.0001)
         assertEquals("Cash", store.returns.first().refundMethod)
     }
+    @Test
+    fun fractionalQuantityLineTotalsUseTheSamePaiseRoundingAsCheckout() {
+        val store = RetailMockStore()
+        val product = requireNotNull(
+            store.saveProduct(
+                id = null,
+                name = "Loose lentils",
+                brand = "Loose",
+                barcode = "",
+                unit = "kg",
+                sellingPricePaise = 1_001L,
+                unitCostPaise = 500L,
+                stock = 3.0,
+                lowStockAt = 0.5,
+                image = "⚖️"
+            )
+        )
+
+        assertTrue(store.addToCart(product.id))
+        assertTrue(store.setCartQuantity(product.id, 1.5))
+        assertEquals(1_502L, store.cartSubtotalPaise())
+    }
 
 }
