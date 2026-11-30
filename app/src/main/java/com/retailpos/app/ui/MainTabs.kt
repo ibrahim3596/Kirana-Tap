@@ -50,6 +50,9 @@ fun HomeTab(
     onMySales: () -> Unit,
     onBestItems: () -> Unit
 ) {
+    val todayBills = store.bills.filter { it.dateLabel == "Today" }
+    val todayCostCoverage = store.knownCostCoveragePercent(todayBills)
+
     LazyColumn(
         modifier = Modifier.padding(horizontal = 18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -67,12 +70,16 @@ fun HomeTab(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("TODAY'S SALES", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(moneyPaise(store.todaySalesPaise()), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-                        Text("${store.bills.count { it.dateLabel == "Today" }} bills completed", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${todayBills.size} bills completed", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Column(horizontalAlignment = Alignment.End) {
-                        Text("Known profit", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Known gross profit", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(moneyPaise(store.todayProfitPaise()), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary)
+                        Text("${todayCostCoverage}% cost coverage", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                }
+                if (todayCostCoverage < 100) {
+                    InfoBanner("Purchase cost is missing for some sold items. Known profit is incomplete.")
                 }
                 PrimaryAction("Make Bill", Modifier.fillMaxWidth(), onClick = onSell)
             }
@@ -261,7 +268,6 @@ fun SellTab(
                         Text("Subtotal", style = MaterialTheme.typography.bodyMedium)
                         Text(moneyPaise(store.cartSubtotalPaise()), style = MaterialTheme.typography.bodyMedium)
                     }
-                    Text("Bill discount (₹)", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(
                         value = discountInput,
                         onValueChange = { value ->
@@ -274,6 +280,7 @@ fun SellTab(
                         },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
+                        label = { Text("Bill discount (₹)") },
                         placeholder = { Text("0.00") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                     )

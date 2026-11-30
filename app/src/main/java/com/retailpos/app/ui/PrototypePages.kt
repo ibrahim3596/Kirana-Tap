@@ -846,8 +846,15 @@ fun CaptureReviewPage(
                 }
             }
             Text("Try a sample result", style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("Known", "Unknown barcode", "Low confidence").forEach { item ->
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Known", "Unknown barcode").forEach { item ->
+                        if (scenario == item) Button(onClick = { scenario = item }) { Text(item) }
+                        else OutlinedButton(onClick = { scenario = item }) { Text(item) }
+                    }
+                }
+                Row {
+                    val item = "Low confidence"
                     if (scenario == item) Button(onClick = { scenario = item }) { Text(item) }
                     else OutlinedButton(onClick = { scenario = item }) { Text(item) }
                 }
@@ -1267,10 +1274,18 @@ fun ExpensePage(store: RetailMockStore, onBack: () -> Unit, onSaved: () -> Unit)
         SurfaceCard {
             FormField("Expense name", title, { title = it }, "e.g. Electricity bill")
             Text("Category", style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("Utilities", "Rent", "Daily", "Travel", "Other").forEach { option ->
-                    if (category == option) Button(onClick = { category = option }) { Text(option) }
-                    else OutlinedButton(onClick = { category = option }) { Text(option) }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Utilities", "Rent", "Daily").forEach { option ->
+                        if (category == option) Button(onClick = { category = option }) { Text(option) }
+                        else OutlinedButton(onClick = { category = option }) { Text(option) }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Travel", "Other").forEach { option ->
+                        if (category == option) Button(onClick = { category = option }) { Text(option) }
+                        else OutlinedButton(onClick = { category = option }) { Text(option) }
+                    }
                 }
             }
             FormField("Amount (₹)", amount, { amount = it }, "0.00", numeric = true)

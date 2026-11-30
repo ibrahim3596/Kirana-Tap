@@ -237,6 +237,7 @@ The supplied Vanik/Vaanik walkthrough transcript is now the reference workflow f
 - [x] WL-081 — Main form labels are associated with text fields; cart removal is labelled; warning colors adapt for light and dark themes.
 - [x] WL-082 — Customer account credit-order cards also expose the Paid action and update the same collection ledger.
 - [x] WL-083 — Failed known-barcode scans return to Sell with a visible insufficient-stock message; a successful scan clears the prior notice.
+- [x] WL-084 — Home dashboard shows known gross profit with cost coverage and warns when purchase costs are missing.
 
 ### Walkthrough acceptance
 - [ ] WL-060 — Complete owner signup → tutorial → shop setup → barcode stock → loose stock → Make Bill → Pending Items → My Sales → Udhaar Paid → Best Items → Profile.

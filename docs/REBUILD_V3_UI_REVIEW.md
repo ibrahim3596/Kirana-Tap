@@ -9,7 +9,7 @@
 The working V3 UI follows the Vanik walkthrough’s shop-owner flow:
 
 - First-run mobile/PIN form, tutorial, Set Up / Join choice and shop profile.
-- Dashboard with Make Bill, barcode stock, loose stock, Pending Items, My Sales, Best Items and Profile entry points.
+- Dashboard with Make Bill, barcode stock, loose stock, Pending Items, My Sales, Best Items and Profile entry points; known gross profit shows cost coverage and an incomplete-cost warning.
 - Barcode stock receipt and loose-stock receipt forms.
 - Make Bill with barcode scan flow, barcode/loose item filters, cart quantity editor, discounts and cash/UPI/Udhaar choices.
 - Unknown-barcode quick sale and Pending Items completion, including repeat-scan reuse and cost backfill.

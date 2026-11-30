@@ -229,7 +229,7 @@ fun RetailPosApp() {
                         val savedProduct = store.product(productId)
                         store.searchQuery = ""
                         if (page.initialBarcode != null && savedProduct != null && savedProduct.stock >= 1.0) {
-                            store.addToCart(productId)
+                            store.addScannedProductToCart(productId)
                             selectedTab = MainTab.Sell
                         } else {
                             selectedTab = MainTab.Products
