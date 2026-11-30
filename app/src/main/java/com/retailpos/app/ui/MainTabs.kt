@@ -132,7 +132,7 @@ fun HomeTab(
             }
         }
         item {
-            SectionTitle("Recent bills", "My Sales") { onMySales() }
+            SectionTitle("Recent bills", "My Sales", onAction = onMySales, actionTestTag = "home-recent-bills-my-sales")
             if (store.bills.isEmpty()) EmptyPanel("No bills yet", "Your completed sales will appear here.", "Make a Bill", onSell)
         }
         items(store.bills.take(3), key = { it.id }) { bill ->
