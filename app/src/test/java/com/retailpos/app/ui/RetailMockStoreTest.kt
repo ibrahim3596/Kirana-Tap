@@ -418,6 +418,91 @@ class RetailMockStoreTest {
     }
 
     @Test
+    fun productBarcodesRejectQrAndPaymentPayloads() {
+        val store = RetailMockStore()
+        val paymentPayload = "upi://pay?pa=merchant@upi&pn=Sample"
+
+        assertFalse(isValidRetailBarcode(paymentPayload))
+        assertFalse(isValidRetailBarcode("1234567"))
+        assertTrue(isValidRetailBarcode("8901058001234"))
+
+        assertNull(
+            store.createPendingBarcodeProduct(
+                name = "Payment QR",
+                barcode = paymentPayload,
+                sellingPricePaise = 2_000L
+            )
+        )
+        assertNull(
+            store.saveProduct(
+                id = null,
+                name = "Payment QR",
+                brand = "Sample",
+                barcode = paymentPayload,
+                unit = "pc",
+                sellingPricePaise = 2_000L,
+                unitCostPaise = 1_000L,
+                stock = 2.0,
+                lowStockAt = 1.0,
+                image = "📦"
+            )
+        )
+    }
+
+    @Test
+    fun pieceItemsRequireWholeQuantitiesWhileLooseItemsAllowDecimals() {
+        val store = RetailMockStore()
+        assertTrue(store.addToCart("p1"))
+        assertFalse(store.setCartQuantity("p1", 1.5))
+        assertTrue(store.setCartQuantity("p1", 2.0))
+        assertFalse(store.receiveStockBatch("p1", 1.5, 10_000L))
+        assertFalse(store.adjustStock("p1", -1.5, "Physical count correction"))
+
+        val pending = requireNotNull(
+            store.createPendingBarcodeProduct(
+                name = "Pending tea",
+                barcode = "8900000012345",
+                sellingPricePaise = 2_000L
+            )
+        )
+        assertFalse(store.completePendingProduct(pending.id, 1_500L, 2.5))
+
+        assertNull(
+            store.saveProduct(
+                id = null,
+                name = "Fractional pieces",
+                brand = "Sample",
+                barcode = "8900000012346",
+                unit = "pc",
+                sellingPricePaise = 2_000L,
+                unitCostPaise = 1_000L,
+                stock = 1.5,
+                lowStockAt = 1.0,
+                image = "📦"
+            )
+        )
+        val loose = requireNotNull(
+            store.addLooseProduct(
+                name = "Loose oil",
+                unit = "L",
+                quantity = 1.5,
+                totalPurchaseCostPaise = 15_000L,
+                sellingPricePaise = 12_000L
+            )
+        )
+        assertEquals(1.5, loose.stock, 0.0001)
+    }
+
+    @Test
+    fun nonFiniteQuantitiesAreRejected() {
+        val store = RetailMockStore()
+        assertTrue(store.addToCart("p1"))
+        assertFalse(store.setCartQuantity("p1", Double.NaN))
+        assertFalse(store.receiveStockBatch("p1", Double.POSITIVE_INFINITY, 10_000L))
+        assertNull(store.addLooseProduct("Invalid oil", "L", Double.NaN, 100L, 100L))
+    }
+
+    @Test
     fun productMasterRejectsZeroSellingPrice() {
         val store = RetailMockStore()
 
