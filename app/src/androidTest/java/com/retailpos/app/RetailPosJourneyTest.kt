@@ -1,5 +1,10 @@
 package com.retailpos.app
 
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onRoot
+import java.io.File
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -17,6 +22,16 @@ import org.junit.runner.RunWith
 class RetailPosJourneyTest {
     @get:Rule
     val composeRule = createAndroidComposeRule<MainActivity>()
+
+    private fun captureScreen(name: String) {
+        composeRule.waitForIdle()
+        val root = composeRule.onRoot().captureToImage().asAndroidBitmap()
+        val base = composeRule.activity.getExternalFilesDir(null) ?: composeRule.activity.filesDir
+        val folder = File(base, "ui-screenshots").apply { mkdirs() }
+        File(folder, "$name.png").outputStream().use { output ->
+            root.compress(Bitmap.CompressFormat.PNG, 100, output)
+        }
+    }
 
     private fun completeOwnerOnboarding() {
         composeRule.onNodeWithText("Mobile number").performTextInput("9876543210")
@@ -43,21 +58,27 @@ class RetailPosJourneyTest {
 
         composeRule.onNodeWithText("Test Kirana").assertIsDisplayed()
         composeRule.onNodeWithText("Make Bill").assertIsDisplayed()
+        captureScreen("home-dashboard")
 
         composeRule.onNodeWithText("Bill").performClick()
         composeRule.onNodeWithText("Scan barcode items or select loose goods").assertIsDisplayed()
+        captureScreen("make-bill")
 
         composeRule.onNodeWithText("Items").performClick()
         composeRule.onNodeWithText("Your shop catalogue").assertIsDisplayed()
+        captureScreen("products")
 
         composeRule.onNodeWithText("Stock").performClick()
         composeRule.onNodeWithText("Barcode items and loose items").assertIsDisplayed()
+        captureScreen("stock")
 
         composeRule.onNodeWithText("Udhaar").performClick()
         composeRule.onNodeWithText("Udhaar and collections").assertIsDisplayed()
+        captureScreen("customers-udhaar")
 
         composeRule.onNodeWithText("Sales").performClick()
         composeRule.onNodeWithText("Today's sales, credit and profit").assertIsDisplayed()
+        captureScreen("my-sales")
     }
 
     @Test
@@ -78,6 +99,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Complete demo sale").performClick()
 
         composeRule.onNodeWithText("Receipt").assertIsDisplayed()
+        captureScreen("cash-receipt")
         composeRule.onNodeWithText("This is a temporary demo receipt, not a saved financial record.").assertIsDisplayed()
         composeRule.onNodeWithText("Share on WhatsApp (preview)").assertIsDisplayed()
     }
@@ -126,6 +148,7 @@ class RetailPosJourneyTest {
         composeTestRuleShopSetup("Barcode Validation Demo")
 
         composeRule.onNodeWithText("Make Bill").performClick()
+        captureScreen("barcode-scanner")
         composeRule.onNodeWithText("Test barcode value")
             .performTextReplacement("upi://pay?pa=merchant@upi")
         composeRule.onNodeWithText("Resolve barcode").performClick()
@@ -281,6 +304,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Items").performClick()
         composeRule.onNodeWithText("Intelligent capture").performClick()
         composeRule.onNodeWithText("Low confidence").performClick()
+        captureScreen("capture-low-confidence")
         composeRule.onNodeWithText("Product name").performTextReplacement("Corrected biscuits")
         composeRule.onNodeWithText("Save product").performClick()
 
@@ -309,6 +333,7 @@ class RetailPosJourneyTest {
         composeTestRuleShopSetup("Invite Preview Demo")
 
         composeRule.onNodeWithText("Profile").performClick()
+        captureScreen("profile")
         composeRule.onNodeWithText("Generate sample joining code").performClick()
         composeRule.onNodeWithText("Sample joining code · Preview").assertIsDisplayed()
         composeRule.onNodeWithText(
