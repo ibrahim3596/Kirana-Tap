@@ -21,12 +21,12 @@ The V3 app is a Jetpack Compose Android prototype. The visible flows are still b
 
 ### Current branch source and verification state
 
-- Latest source commit: `b909fddd5de34eea7570d027814a9cad5612e3b5` — IME-aware scrollable overlay forms.
-- Other recent source/test commits: `0d91939` (Activity-window screenshots), `6c1c3d9` (radio-row accessibility semantics), `57543dbc` (IME padding on tab lists), `e089d0d` (overlay safe insets), and `92275a0` (scroll before tapping lazy-list actions).
-- Latest handoff-log commit at the time of this entry: `c628836c6491cb8d9ce1d0c777338701df056968`.
-- Active CI run 111: `46415030235`, job `141835567181`, testing earlier commit `f69d9a6f18c732e97394d255fd8ebf45c7b03049`.
-- Run 111 has passed APK assembly, JVM unit tests, lint and Compose UI test-source compilation. Its emulator test step was still in progress at the last check.
-- Latest queued CI run 123: `46417380472`, head `c628836c6491cb8d9ce1d0c777338701df056968`, pending behind run 111. It includes all source changes and this handoff log.
+- Latest app/UI source fixes currently in branch: `b909fddd5de34eea7570d027814a9cad5612e3b5` (IME-aware scrollable overlay forms), plus `0d91939` (Activity-window screenshots), `6c1c3d9` (radio-row accessibility semantics), `57543dbc` (IME padding on tab lists), `e089d0d` (overlay safe insets), and `92275a0` (scroll before tapping lazy-list actions).
+- Workflow hardening commit: `28b30b7b0a9dc2b303f0a8c5881209a321138c8d` — disable the emulator action's flaky one-shot animation setup; increase boot timeout; configure animation/display/font settings with ADB retries inside the script.
+- The workflow must still be tested on the newest branch head. The CI run for the previous head is **run 124**, ID `46417729384`, head `a3acff4b0a43bcbc0d311f778e647c49f5074f09`, result **failure before UI tests started**.
+- Run 124 passed APK assembly, JVM unit tests, lint and Compose UI test-source compilation. The emulator booted, then the runner failed during its own automatic animation configuration with `cmd: Failure calling service settings: Broken pipe (32)` and ADB exit code 224. The user test script never started; no screenshot or instrumentation report artifacts were generated. This is an emulator-runner setup failure, not evidence of an app UI test failure or pass.
+- Workflow patch `28b30b7` sets `disable-animations: false` to bypass that flaky pre-script command, moves animation setup into the test script with bounded retries, and raises emulator boot timeout to 900 seconds.
+- **Next action:** inspect the new Actions run for the workflow patch; confirm its head SHA matches the branch. If emulator setup reaches the script, use the compact (900x1600, 440 dpi, font scale 1.3) and standard runs to diagnose actual app/test failures.
 - No green emulator result exists yet for the latest source head. Do not mark UI sign-off or screenshot review complete until a matching-head run passes and artifacts are inspected.
 
 Latest completed CI before this fix:
@@ -241,3 +241,15 @@ A source audit identified a real form usability risk: overlays ignored the safe 
   - `57543dbc075e2f15f863478e723a1198e98defcc` — add IME padding to tab lists.
   - `b909fddd5de34eea7570d027814a9cad5612e3b5` — resize overlay forms for keyboard.
 - These are source changes and need Android build, emulator, keyboard visibility and font-scale verification.
+
+
+### Sixth 30 November 2026 update — CI emulator setup hardening
+- Inspected run 124 (`46417729384`) in detail. All non-emulator verification steps passed. The emulator booted after roughly 9.5 minutes but the `reactivecircus/android-emulator-runner` action failed while applying its own animation settings, returning ADB exit 224 / settings service Broken pipe. The job never reached the supplied test script and had no screenshots or connected-test reports.
+- Updated `.github/workflows/android-build.yml`:
+  - `disable-animations: false` prevents the action's pre-script one-shot settings calls.
+  - Set `emulator-boot-timeout: 900` for this software-rendered, no-KVM runner.
+  - Added a bounded 12-attempt ADB retry helper and moved animation, screen size, density and font-scale setup into the script.
+  - Keeps restoration of normal display settings and attempts both compact and standard test passes even when the compact pass fails.
+  - Copies any test reports into the screenshot artifact folders when available.
+- Commit: `28b30b7b0a9dc2b303f0a8c5881209a321138c8d`.
+- This hardening has not yet been verified; the next workflow run must execute it before any app-level test results can be claimed.
