@@ -3,7 +3,8 @@ package com.retailpos.app
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onAllNodes
 import java.io.File
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -25,7 +26,7 @@ class RetailPosJourneyTest {
 
     private fun captureScreen(name: String) {
         composeRule.waitForIdle()
-        val root = composeRule.onRoot().captureToImage().asAndroidBitmap()
+        val root = composeRule.onAllNodes(isRoot()).onFirst().captureToImage().asAndroidBitmap()
         val base = composeRule.activity.getExternalFilesDir(null) ?: composeRule.activity.filesDir
         val folder = File(base, "ui-screenshots").apply { mkdirs() }
         File(folder, "$name.png").outputStream().use { output ->
@@ -475,7 +476,7 @@ class RetailPosJourneyTest {
 
         listOf("Bill", "Items", "Stock", "Udhaar", "Sales").forEach { tab ->
             composeRule.onNodeWithText(tab).performClick()
-            composeRule.activity.onBackPressedDispatcher.onBackPressed()
+            composeRule.runOnUiThread { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
             composeRule.onNodeWithText("Make Bill").assertIsDisplayed()
         }
 
