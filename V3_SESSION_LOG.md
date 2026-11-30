@@ -21,20 +21,21 @@ The V3 app is a Jetpack Compose Android prototype. The visible flows are still b
 
 ### Current branch source and verification state
 
-- Latest app/UI source fixes include:
-  - `5c1fbcb` / `d3e498f` — horizontally scrollable filter, language, unit and expense selector rows for compact and large-text layouts.
-  - IME padding for tab and overlay forms, safe insets for overlays, radio-group semantics and minimum 48 dp selection-row height.
-- Latest journey-test changes include:
-  - `5b6b829` — cart quantity validation, bill discounts, clear bill and recovery preview.
-  - `9c0f1c4` — product archive confirmation.
-  - `6d0a510` plus `19f81f9`, `487d2be`, `7f96b6c` — complete owner walkthrough and corrected scanner/Home/My Sales navigation.
-  - `1b92b2a` / `bb94a0f` — Profile edit, language, plan, app-lock and Help preview coverage.
-  - `96b2d7b` — dashboard shortcut targeting, stock detail assertions, delayed capture-state wait, customer selection, return action scrolling and join-route assertion.
-  - `076727d` — reminder alert title assertion corrected to the rendered `Customer update` text; return action and expense-row assertions aligned with lazy-list rendering.
-- CI emulator script: `5547f6043f81af5bccb426753ef83d6361cb1616`. The runner invokes newline-separated script lines independently, so the ADB retry helper and two device-profile runs are now a single folded shell command. Job timeout is 90 minutes for the no-KVM software-rendered emulator and two full UI passes.
-- **Active run 138**: `46426966979`, job `141884909010`, head `9cd59f0b9b910ced14c167e49b1c20714ac858be`. APK assembly, JVM unit tests, lint and Compose UI test-source compilation passed. The emulator journey step remains in progress; live job logs are not retrievable while it is running. This run predates the latest walkthrough and assertion corrections. No UI-test pass is claimed.
-- **Latest queued run 153**: `46436225812`, head `6aba570a17abf08a09a77f518075ec7e143aae4d`. It includes code/test commit `076727d` and the latest handoff record. It has not started because run 138 is still active.
-- UI sign-off remains **NOT COMPLETE**. No successful matching-head emulator report or screenshot artifact has been inspected. UI-130/131/132/134/135/136/137/140 remain open. Physical Android device, hardware scanner, TalkBack and second-phone sync are separate manual/integration boundaries.
+- Latest app/layout changes:
+  - `5c1fbcb` / `d3e498f` — horizontally scrollable selectors and filters for compact/large-text screens.
+  - IME padding on tab/overlay forms; preserved system safe insets on overlays; accessible radio-group semantics and 48 dp selection-row height.
+- Latest journey-test hardening:
+  - `96b2d7b` — dashboard shortcut targeting, stock-row assertions, capture wait, unique customer selection, return and join route targeting.
+  - `076727d` — correct reminder dialog title and lazy-list row scrolling.
+  - `3badafd` — capture-save test now expects Products list, the actual destination.
+  - `86b784d` — walkthrough targets the newest Udhaar Paid action.
+  - `cc9dd5f` — return test expects the single matching original receipt row.
+  - `b3b6cd3` — use first visible Add action after scrolling Maggi into view and remove an ambiguous Expenses heading lookup.
+- Other acceptance coverage: `5b6b829` cart quantity/discount/clear/recovery, `9c0f1c4` archive confirmation, `6d0a510` complete walkthrough, `1b92b2a` / `bb94a0f` Profile interactions, plus barcode/Home/My Sales route fixes `19f81f9`, `487d2be`, `7f96b6c`.
+- CI emulator script: `5547f6043f81af5bccb426753ef83d6361cb1616`. The emulator runner invokes newline-separated script lines independently; the ADB retry helper and both profile runs are now one folded shell command. Job timeout is 90 minutes for the no-KVM software-rendered emulator and two UI test passes.
+- **Active run 138**: `46426966979`, job `141884909010`, head `9cd59f0b9b910ced14c167e49b1c20714ac858be`. APK assembly, JVM unit tests, lint and Compose UI test-source compilation passed. Emulator journey step still in progress; live logs are not retrievable while active. This run predates most current journey-test corrections. No UI pass is claimed.
+- **Latest queued branch-head run 162**: `46437681831`, head `0854870cd2abfc955caf373e15c0de31b00aabbf`. It includes the latest test batch through `b3b6cd3` and the session log. It will execute after run 138.
+- UI sign-off remains **NOT COMPLETE**. No matching-head emulator report or screenshot artifact has been inspected. UI-130/131/132/134/135/136/137/140 remain open. Physical Android, camera scanner, TalkBack and second-phone sync checks remain separate manual/integration boundaries.
 - Backend remains blocked until UI-140 has evidence-backed sign-off.
 
 Latest completed CI before this fix:
