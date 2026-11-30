@@ -158,7 +158,7 @@ class RetailPosJourneyTest {
 
         composeRule.onNodeWithText("Bill").performClick()
         composeRule.onNodeWithText("Maggi 2-Minute Noodles").performScrollTo()
-        composeRule.onNodeWithText("Add").performClick()
+        composeRule.onAllNodesWithText("Add")[0].performClick()
         composeRule.onNodeWithText("Continue to payment ·", substring = true).performScrollTo().performClick()
         composeRule.onNodeWithText("Udhaar").performClick()
         composeRule.onNodeWithText("Manoj Kumar").performClick()
@@ -197,7 +197,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Bill").performClick()
         composeRule.onNodeWithText("Scan barcode items or select loose goods").assertIsDisplayed()
         composeRule.onNodeWithText("Maggi 2-Minute Noodles").performScrollTo()
-        composeRule.onNodeWithText("Add").performClick()
+        composeRule.onAllNodesWithText("Add")[0].performClick()
         composeRule.onNodeWithText("Continue to payment ·", substring = true).performScrollTo().performClick()
 
         composeRule.onNodeWithText("Collect payment").assertIsDisplayed()
@@ -225,7 +225,7 @@ class RetailPosJourneyTest {
 
         composeRule.onNodeWithText("Bill").performClick()
         composeRule.onNodeWithText("Maggi 2-Minute Noodles").performScrollTo()
-        composeRule.onNodeWithText("Add").performClick()
+        composeRule.onAllNodesWithText("Add")[0].performClick()
         composeRule.onNodeWithText("Change quantity").performScrollTo().performClick()
         composeRule.onNodeWithText("Quantity (pc)").performTextReplacement("1.5")
         composeRule.onNodeWithText("Save quantity").performClick()
@@ -360,7 +360,6 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("UPI").performClick()
         composeRule.onNodeWithText("Save expense (demo)").performScrollTo().performClick()
 
-        composeRule.onNodeWithText("Expenses").performScrollTo()
         composeRule.onNodeWithText("Internet bill").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Utilities · UPI", substring = true).performScrollTo().assertIsDisplayed()
     }
