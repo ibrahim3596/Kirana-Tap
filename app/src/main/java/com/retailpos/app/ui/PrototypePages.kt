@@ -704,16 +704,27 @@ private fun PendingItemCard(store: RetailMockStore, product: DemoProduct, onSave
 
 @Composable
 fun PendingItemsPage(store: RetailMockStore, onBack: () -> Unit) {
+    var savedNotice by remember { mutableStateOf<String?>(null) }
     OverlayFrame("Pending Items", "Complete products sold before stock setup", onBack) {
         if (store.pendingProducts().isEmpty()) {
             EmptyPanel("No pending items", "Every scanned product has its purchase cost and stock details.")
         } else {
             Text("${store.pendingProducts().size} items need more information.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             store.pendingProducts().forEach { product ->
-                PendingItemCard(store, product) { }
+                PendingItemCard(store, product) {
+                    savedNotice = "${product.name} has been added to stock. Future scans will use its saved product details."
+                }
             }
         }
         InfoBanner("Once saved, future scans of the barcode will add the product directly to the bill.")
+        if (savedNotice != null) {
+            AlertDialog(
+                onDismissRequest = { savedNotice = null },
+                title = { Text("Item added to stock") },
+                text = { Text(savedNotice.orEmpty()) },
+                confirmButton = { TextButton(onClick = { savedNotice = null }) { Text("Done") } }
+            )
+        }
     }
 }
 

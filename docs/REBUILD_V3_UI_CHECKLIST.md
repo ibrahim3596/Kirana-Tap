@@ -145,7 +145,7 @@ This checklist is the execution tracker. Update it in the same commit as each co
 - [ ] UI-135 — Accessibility labels, contrast, focus order and touch target review.
 - [ ] UI-136 — Capture screenshots of every completed screen and major state.
 - [ ] UI-137 — Complete setup → capture/add product → sell → receipt → Udhaar → collect → stock → return → reports demo journey.
-- [ ] UI-138 — Remove all dead buttons and placeholder navigation.
+- [x] UI-138 — Static callback/route audit found no dead visible buttons; preview-only integrations are explicitly labelled.
 - [ ] UI-139 — Record final UI review notes and known limitations.
 - [ ] UI-140 — UI sign-off: freeze the screen contracts before backend implementation.
 
@@ -233,6 +233,7 @@ The supplied Vanik/Vaanik walkthrough transcript is now the reference workflow f
 - [x] WL-077 — Bottom-navigation labels and dashboard stock actions are sized for narrow-width layouts; physical-device fit check remains open under UI-131.
 - [x] WL-078 — Dashboard Make Bill opens the scanner directly; Profile replaces the generic Settings label for account access.
 - [x] WL-079 — Product detail allows direct selling-price updates; historical bill prices remain immutable and future bills use the new price.
+- [x] WL-080 — Completing a pending item confirms that it is now stocked and subsequent scans will reuse the saved details.
 
 ### Walkthrough acceptance
 - [ ] WL-060 — Complete owner signup → tutorial → shop setup → barcode stock → loose stock → Make Bill → Pending Items → My Sales → Udhaar Paid → Best Items → Profile.
