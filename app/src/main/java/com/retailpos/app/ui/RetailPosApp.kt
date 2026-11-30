@@ -69,8 +69,12 @@ fun RetailPosApp() {
     var shopSetupFromSettings by remember { mutableStateOf(false) }
     var tutorialFromSettings by remember { mutableStateOf(false) }
 
-    BackHandler(enabled = overlay != null) {
+    BackHandler(enabled = overlay != null || selectedTab != MainTab.Home) {
         when {
+            overlay == null -> {
+                selectedTab = MainTab.Home
+                store.searchQuery = ""
+            }
             overlay == RetailOverlay.OwnerAuth || overlay == RetailOverlay.Tutorial || overlay == RetailOverlay.ShopChoice -> Unit
             overlay == RetailOverlay.JoinShop -> overlay = RetailOverlay.ShopChoice
             overlay == RetailOverlay.ShopSetup && shopSetupFromSettings -> {
