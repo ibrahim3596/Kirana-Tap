@@ -3,7 +3,7 @@
 > **Read this file first when resuming the project in a new ChatGPT session.**  
 > This is the durable project context, not a declaration that the UI is finished.
 
-**Last updated:** 30 November 2026  
+**Last updated:** 30 November 2026 (updated after the first emulator-debug iteration)  
 **Repository:** https://github.com/ibrahim3596/retailappgpt  
 **Active branch:** `rebuild/v3-foundation`  
 **Do not develop V3 on `main`.** The older V2 implementation remains on `main`.
@@ -193,3 +193,15 @@ Physical device checks remain distinct from emulator/source checks. Never claim 
 - Routed both Back-dispatch callbacks through the Compose rule's UI-thread helper.
 - Committed as `7e98aae8fbdaf53a1ec3ae44ec82bf07f9dc7269`.
 - Created this handoff file. The workflow for the latest commit remains to be checked; no green result is claimed yet.
+
+
+### Additional 30 November 2026 work (after the first handoff-log commit)
+- Run 111 (`46415030235`) includes the fixed Compose node collection code. Its APK build, JVM tests, lint and Compose UI test-source compilation have passed; the emulator step is still running at the time of this update. The run's head is the previous log commit, before the latest scroll-target fixes.
+- Reviewed older emulator run 101 (`46388921508`, job `141746170571`). It had 15 failures in the compact/font-scale pass. Exact issues included missing lazy-list nodes (for example `Add`, `Receive`, `Best Items`), off-screen scroll/input actions, one profile Back call on the wrong thread, and screenshot capture ambiguity. Do not treat these failures as current until the newer run reports.
+- Updated `.github/workflows/android-build.yml` to set `cancel-in-progress: false`, so a new push should queue behind an active verification run rather than cancelling the in-progress run. Pending duplicate runs may still be superseded by a newer pending run.
+- Updated `RetailPosJourneyTest.kt`:
+  - Scroll to Maggi 2-Minute Noodles before selecting `Add` in both Udhaar and UPI checkout journeys.
+  - Scroll to dashboard Stock Barcode Items / Stock Loose Items actions before tapping.
+  - Scroll the Receive and Adjust actions into view before tapping.
+- Latest source/test commit: `92275a04f145422f699695b4ae7fe2b1c615948d`.
+- The next queued workflow is run 113 (`46415986685`); the active run 111 is testing the earlier source revision. The latest source commit must still be verified by a workflow whose head SHA equals the latest branch head.
