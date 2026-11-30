@@ -129,6 +129,29 @@ class RetailPosJourneyTest {
     }
 
     @Test
+    fun cashierCanEditCartQuantityApplyDiscountAndClearBill() {
+        completeOwnerOnboarding()
+        composeTestRuleShopSetup("Cart Controls Demo")
+
+        composeRule.onNodeWithText("Bill").performClick()
+        composeRule.onNodeWithText("Maggi 2-Minute Noodles").performScrollTo()
+        composeRule.onNodeWithText("Add").performClick()
+        composeRule.onNodeWithText("Change quantity").performScrollTo().performClick()
+        composeRule.onNodeWithText("Quantity (pc)").performTextReplacement("1.5")
+        composeRule.onNodeWithText("Save quantity").performClick()
+        composeRule.onNodeWithText("Piece quantities must be whole numbers.").assertIsDisplayed()
+        composeRule.onNodeWithText("Quantity (pc)").performTextReplacement("2")
+        composeRule.onNodeWithText("Save quantity").performClick()
+        composeRule.onNodeWithText("Bill discount (₹)").performScrollTo().performTextInput("2")
+        composeRule.onNodeWithText("₹26").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Clear bill").performScrollTo().performClick()
+        composeRule.onNodeWithText("Your bill is empty").assertIsDisplayed()
+        composeRule.onNodeWithText("Preview interrupted bill recovery").performScrollTo().performClick()
+        composeRule.onNodeWithText("Interrupted bill recovery").assertIsDisplayed()
+        composeRule.onNodeWithText("Got it").performClick()
+    }
+
+    @Test
     fun dashboardUnknownBarcodeCanBeSoldAndCompletedLater() {
         completeOwnerOnboarding()
         composeRule.onNodeWithText("Set up a shop").performScrollTo().performClick()
