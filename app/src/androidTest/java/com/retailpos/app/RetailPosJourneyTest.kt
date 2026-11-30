@@ -168,7 +168,8 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Payment: Udhaar").assertIsDisplayed()
         composeRule.onNodeWithText("‹ Back").performClick()
 
-        composeRule.onNodeWithText("Sales").performClick()
+        composeRule.onNodeWithText("Home").performClick()
+        composeRule.onNodeWithText("My Sales").performScrollTo().performClick()
         composeRule.onNodeWithText("Paid").performScrollTo().performClick()
         composeRule.onNodeWithText("Paid").assertIsDisplayed()
 
