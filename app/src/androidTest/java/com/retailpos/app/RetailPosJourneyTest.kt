@@ -69,10 +69,12 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Bill").performClick()
         composeRule.onNodeWithText("Scan barcode items or select loose goods").assertIsDisplayed()
         composeRule.onAllNodesWithText("Add").onFirst().performClick()
-        composeRule.onNodeWithText("Update · Create digital bill ·", substring = true).performClick()
+        composeRule.onNodeWithText("Continue to payment ·", substring = true).performClick()
 
         composeRule.onNodeWithText("Collect payment").assertIsDisplayed()
-        composeRule.onNodeWithText("Update · Create digital bill").performClick()
+        composeRule.onNodeWithText("Cash received (₹)").performTextReplacement("20")
+        composeRule.onNodeWithText("Change due: ₹6").assertIsDisplayed()
+        composeRule.onNodeWithText("Complete demo sale").performClick()
 
         composeRule.onNodeWithText("Receipt").assertIsDisplayed()
         composeRule.onNodeWithText("This is a temporary demo receipt, not a saved financial record.").assertIsDisplayed()
