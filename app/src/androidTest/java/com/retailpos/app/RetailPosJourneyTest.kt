@@ -2,7 +2,7 @@ package com.retailpos.app
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText\nimport androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -49,6 +49,26 @@ class RetailPosJourneyTest {
 
         composeRule.onNodeWithText("Sales").performClick()
         composeRule.onNodeWithText("Today's sales, credit and profit").assertIsDisplayed()
+    }
+
+    @Test
+    fun cashierCanAddStockedItemCompleteCashBillAndViewReceipt() {
+        completeOwnerOnboarding()
+        composeRule.onNodeWithText("Set up a shop").performClick()
+        composeRule.onNodeWithText("Shop name").performTextInput("Counter Demo")
+        composeRule.onNodeWithText("Save shop profile").performClick()
+
+        composeRule.onNodeWithText("Bill").performClick()
+        composeRule.onNodeWithText("Scan barcode items or select loose goods").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Add").onFirst().performClick()
+        composeRule.onNodeWithText("Update · Create digital bill ·", substring = true).performClick()
+
+        composeRule.onNodeWithText("Collect payment").assertIsDisplayed()
+        composeRule.onNodeWithText("Update · Create digital bill").performClick()
+
+        composeRule.onNodeWithText("Receipt").assertIsDisplayed()
+        composeRule.onNodeWithText("This is a temporary demo receipt, not a saved financial record.").assertIsDisplayed()
+        composeRule.onNodeWithText("Share on WhatsApp (preview)").assertIsDisplayed()
     }
 
     @Test
