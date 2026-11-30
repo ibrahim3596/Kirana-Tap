@@ -242,6 +242,27 @@ class RetailPosJourneyTest {
     }
 
     @Test
+    fun dashboardRecentBillDetailsLowStockAndReportsLinksWork() {
+        completeOwnerOnboarding()
+        composeTestRuleShopSetup("Dashboard Links Demo")
+
+        composeRule.onNodeWithText("View all").performScrollTo().performClick()
+        composeRule.onNodeWithText("Stock on hand").assertIsDisplayed()
+        composeRule.onNodeWithText("Home").performClick()
+
+        composeRule.onNodeWithText("INV-1048").performScrollTo()
+        composeRule.onAllNodesWithText("Details")[0].performClick()
+        composeRule.onNodeWithText("Receipt").assertIsDisplayed()
+        composeRule.onNodeWithText("RECEIPT · INV-1048").assertIsDisplayed()
+        captureScreen("dashboard-recent-bill-details")
+        composeRule.onNodeWithText("‹ Back").performClick()
+
+        composeRule.onNodeWithText("Recent bills").performScrollTo()
+        composeRule.onAllNodesWithText("My Sales")[1].performClick()
+        composeRule.onNodeWithText("Payment mix", substring = true).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun dashboardUnknownBarcodeCanBeSoldAndCompletedLater() {
         completeOwnerOnboarding()
         composeRule.onNodeWithText("Set up a shop").performScrollTo().performClick()
