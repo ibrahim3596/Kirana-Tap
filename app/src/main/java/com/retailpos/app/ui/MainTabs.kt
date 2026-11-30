@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
@@ -55,7 +56,7 @@ fun HomeTab(
     val todayCostCoverage = store.knownCostCoveragePercent(todayBills)
 
     LazyColumn(
-        modifier = Modifier.padding(horizontal = RetailSpacing.screenHorizontal),
+        modifier = Modifier.padding(horizontal = RetailSpacing.screenHorizontal).imePadding(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -171,7 +172,7 @@ fun SellTab(
         }
     }
     LazyColumn(
-        modifier = Modifier.padding(horizontal = RetailSpacing.screenHorizontal),
+        modifier = Modifier.padding(horizontal = RetailSpacing.screenHorizontal).imePadding(),
         verticalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap)
     ) {
         item {
@@ -374,7 +375,7 @@ fun ProductsTab(
     onProduct: (String) -> Unit,
     onEditProduct: (String) -> Unit
 ) {
-    LazyColumn(modifier = Modifier.padding(horizontal = RetailSpacing.screenHorizontal), verticalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap)) {
+    LazyColumn(modifier = Modifier.padding(horizontal = RetailSpacing.screenHorizontal).imePadding(), verticalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap)) {
         item {
             ScreenTitle("Products", "Your shop catalogue", trailing = { TextButton(onClick = onNewProduct) { Text("＋ Add") } })
             SearchField(store.searchQuery, { store.searchQuery = it }, "Search product or barcode")
@@ -427,7 +428,7 @@ fun StockTab(
         }
         typeMatches && statusMatches
     }
-    LazyColumn(modifier = Modifier.padding(horizontal = RetailSpacing.screenHorizontal), verticalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap)) {
+    LazyColumn(modifier = Modifier.padding(horizontal = RetailSpacing.screenHorizontal).imePadding(), verticalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap)) {
         item {
             ScreenTitle("Stock", "Barcode items and loose items")
             Row(horizontalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap)) {
@@ -488,7 +489,7 @@ fun CustomersTab(
     onCustomer: (String) -> Unit,
     onAddCustomer: () -> Unit
 ) {
-    LazyColumn(modifier = Modifier.padding(horizontal = RetailSpacing.screenHorizontal), verticalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap)) {
+    LazyColumn(modifier = Modifier.padding(horizontal = RetailSpacing.screenHorizontal).imePadding(), verticalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap)) {
         item {
             ScreenTitle("Customers", "Udhaar and collections", trailing = { TextButton(onClick = onAddCustomer) { Text("＋ Add") } })
             MetricCard("Total Udhaar", moneyPaise(store.totalReceivablePaise()), "Outstanding customer balance", Modifier.fillMaxWidth())
@@ -548,7 +549,7 @@ fun ReportsTab(
     val upiTotal = store.paymentTotalPaise(periodBills, "UPI")
     val udhaarTotal = store.paymentTotalPaise(periodBills, "Udhaar")
     val netItemsSold = (periodBills.sumOf { it.itemCount } - returnedUnits).coerceAtLeast(0.0)
-    LazyColumn(modifier = Modifier.padding(horizontal = RetailSpacing.screenHorizontal), verticalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap)) {
+    LazyColumn(modifier = Modifier.padding(horizontal = RetailSpacing.screenHorizontal).imePadding(), verticalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap)) {
         item {
             ScreenTitle("My Sales", "Track sales, credit and profit", trailing = { TextButton(onClick = onExpense) { Text("＋ Expense") } })
             Row(horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
