@@ -207,6 +207,21 @@ class RetailPosJourneyTest {
     }
 
     @Test
+    fun mySalesSwitchesBetweenTodayWeekAndAllTime() {
+        completeOwnerOnboarding()
+        composeTestRuleShopSetup("Reports Demo")
+
+        composeRule.onNodeWithText("Sales").performClick()
+        composeRule.onNodeWithText("Today sales").assertIsDisplayed()
+
+        composeRule.onAllNodesWithText("Week").onFirst().performClick()
+        composeRule.onNodeWithText("Week sales").assertIsDisplayed()
+
+        composeRule.onAllNodesWithText("All time").onFirst().performClick()
+        composeRule.onNodeWithText("All time sales").assertIsDisplayed()
+    }
+
+    @Test
     fun profileLabelsGeneratedJoiningCodeAsUnverifiedPreview() {
         completeOwnerOnboarding()
         composeTestRuleShopSetup("Invite Preview Demo")
