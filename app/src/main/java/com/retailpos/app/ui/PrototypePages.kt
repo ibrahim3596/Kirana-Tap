@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -168,7 +169,7 @@ private fun OverlayFrame(
             }
         }
         Column(
-            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = RetailSpacing.lg, vertical = RetailSpacing.md),
+            modifier = Modifier.weight(1f).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = RetailSpacing.lg, vertical = RetailSpacing.md),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             content = content
         )
