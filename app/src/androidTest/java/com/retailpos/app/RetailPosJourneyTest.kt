@@ -120,7 +120,8 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Add loose item to stock").performScrollTo().performClick()
 
         composeRule.onNodeWithText("Make Bill").performScrollTo().performClick()
-        composeRule.onNodeWithText("Dairy Milk 20g").performScrollTo().performClick()
+        composeRule.onNodeWithText("Scan barcode").performScrollTo().performClick()
+        composeRule.onNodeWithText("Test barcode value").performScrollTo().performTextReplacement("8900000000000")
         composeRule.onNodeWithText("Resolve barcode").performClick()
         composeRule.onNodeWithText("Continue to payment ·", substring = true).performScrollTo().performClick()
         composeRule.onNodeWithText("Complete demo sale").performScrollTo().performClick()
