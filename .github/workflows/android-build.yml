@@ -56,24 +56,57 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_2
-          disable-animations: true
+          # Avoid the runner action's one-shot post-boot `settings` calls: they
+          # have intermittently killed ADB before the test script even starts.
+          # Set animation scales ourselves with retries below.
+          disable-animations: false
+          emulator-boot-timeout: 900
           script: |
             set +e
-            adb shell wm size 900x1600
-            adb shell wm density 440
-            adb shell settings put system font_scale 1.3
+
+            adb_retry() {
+              attempt=1
+              while [ "$attempt" -le 12 ]; do
+                adb "$@" && return 0
+                echo "ADB command failed (attempt $attempt/12): adb $*"
+                attempt=$((attempt + 1))
+                sleep 5
+              done
+              echo "ADB command failed after 12 attempts: adb $*"
+              return 1
+            }
+
+            # The emulator runner has already waited for boot. Give Android
+            # services a brief settle period, then configure display and IME
+            # settings with retries to survive first-boot service restarts.
+            adb_retry wait-for-device || exit 1
+            sleep 8
+            adb_retry shell settings put global window_animation_scale 0 || exit 1
+            adb_retry shell settings put global transition_animation_scale 0 || exit 1
+            adb_retry shell settings put global animator_duration_scale 0 || exit 1
+
+            adb_retry shell wm size 900x1600 || exit 1
+            adb_retry shell wm density 440 || exit 1
+            adb_retry shell settings put system font_scale 1.3 || exit 1
+            sleep 3
+
             gradle --no-daemon :app:connectedDebugAndroidTest
             compact_exit=$?
             mkdir -p ui-screenshots/compact
             adb pull /sdcard/Android/data/com.retailpos.app/files/ui-screenshots ui-screenshots/compact || true
+            cp -R app/build/reports/androidTests/connected/debug ui-screenshots/compact/test-report 2>/dev/null || true
 
-            adb shell wm size reset
-            adb shell wm density reset
-            adb shell settings put system font_scale 1.0
+            # Restore the standard profile even when the compact test fails.
+            adb_retry shell wm size reset || true
+            adb_retry shell wm density reset || true
+            adb_retry shell settings put system font_scale 1.0 || true
+            sleep 3
+
             gradle --no-daemon :app:connectedDebugAndroidTest
             standard_exit=$?
             mkdir -p ui-screenshots/standard
             adb pull /sdcard/Android/data/com.retailpos.app/files/ui-screenshots ui-screenshots/standard || true
+            cp -R app/build/reports/androidTests/connected/debug ui-screenshots/standard/test-report 2>/dev/null || true
 
             if [ "$compact_exit" -ne 0 ]; then
               exit "$compact_exit"
