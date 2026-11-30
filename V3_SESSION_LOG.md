@@ -420,3 +420,11 @@ A source-level compact-layout audit found selector rows whose combined button wi
 - The matrix uses `fail-fast: false`, 90-minute per-profile timeout, separate screenshot/report/APK artifacts for each profile, and the one-line ADB retry script.
 - Commit: `dac7b340d0548458aec6104dee66092b3697ff56`.
 - This workflow change has not yet run. It is queued behind active run138. It changes CI scheduling/artifact isolation, not app behaviour.
+
+
+### Twenty-sixth 30 November 2026 update — allow fresh branch-head CI beside stale run138
+- Run138 (`46426966979`) remained `in_progress` beyond the point where live logs were retrievable, and had not started artifact uploads. It is an older SHA and predates the current test fixes.
+- Updated workflow concurrency group to `retailpos-v3-ui-matrix-${{ github.ref }}` so the new parallel compact/standard workflow can execute independently rather than waiting behind the old run's legacy group.
+- The previous run is not cancelled or altered; this change only isolates new verification runs.
+- Commit: `a98108d8f0c2d2718f39a282bbeec55c20a8cf34`.
+- Verify that the next run starts with matrix jobs for both `compact` and `standard` and matches the latest branch head.
