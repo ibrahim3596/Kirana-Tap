@@ -132,6 +132,31 @@ class RetailPosJourneyTest {
     }
 
     @Test
+    fun ownerCanCreateProductAndChangeMasterPriceOutsideCheckout() {
+        completeOwnerOnboarding()
+        composeTestRuleShopSetup("Catalogue Demo")
+
+        composeRule.onNodeWithText("Items").performClick()
+        composeRule.onNodeWithText("Add manually").performClick()
+        composeRule.onNodeWithText("Product name").performTextInput("Test Flour")
+        composeRule.onNodeWithText("Selling price (₹ / pc)").performTextInput("30")
+        composeRule.onNodeWithText("Purchase / unit cost (₹ / pc)").performTextInput("20")
+        composeRule.onNodeWithText("Current stock (pc)").performTextInput("5")
+        composeRule.onNodeWithText("Low-stock alert at (pc)").performTextInput("2")
+        composeRule.onNodeWithText("Save product").performClick()
+
+        composeRule.onNodeWithText("Search products").performTextInput("Test Flour")
+        composeRule.onNodeWithText("Test Flour").assertIsDisplayed()
+        composeRule.onNodeWithText("Details").performClick()
+        composeRule.onNodeWithText("Change selling price").performClick()
+        composeRule.onNodeWithText("New selling price (₹ / pc)").performTextReplacement("35")
+        composeRule.onNodeWithText("Save").performClick()
+
+        composeRule.onNodeWithText("Selling price").assertIsDisplayed()
+        composeRule.onNodeWithText("₹35").assertIsDisplayed()
+    }
+
+    @Test
     fun customerAccountAcceptsPartialCollectionAndUpdatesBalance() {
         completeOwnerOnboarding()
         composeTestRuleShopSetup("Udhaar Demo")
