@@ -273,3 +273,9 @@ A source-level compact-layout audit found selector rows whose combined button wi
   - `5b6b829358a7905a0dfed610fe7f2cf254e5c86f` — cart quantity, discount, clear and recovery coverage.
   - `9c0f1c4865621bbe61ad1f315b35ebed6afb528c` — product archive confirmation coverage.
 - These newly added tests are not yet compiled or run. The new latest-head CI run must verify them.
+
+
+### Ninth 30 November 2026 update — emulator job budget
+- Raised the Android workflow job timeout from 60 to 90 minutes. The job provisions a software-rendered emulator without KVM and executes the full Compose suite twice (compact/large text and standard), so a 60-minute ceiling was too tight for a cold emulator boot plus both runs.
+- Commit: `779980bb960023caf20a3287952e0326666b0146`.
+- The timeout change is queued for CI verification; it does not change app behaviour.
