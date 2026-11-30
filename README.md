@@ -36,7 +36,7 @@ The prototype is built with Kotlin and Jetpack Compose. The local domain/databas
 
 ## Build
 
-The GitHub Actions workflow installs Gradle 8.13 and runs the V3 debug APK build, unit-test task and lint on pushes to `rebuild/v3-foundation`.
+The GitHub Actions workflow installs Gradle 8.13 and runs the V3 debug APK build, JVM unit tests, lint and Compose Android UI journeys on pushes to `rebuild/v3-foundation`. The UI suite runs at compact width with enlarged text and again at the standard emulator size. Screenshots are uploaded as the `retailpos-v3-ui-screenshots` artifact; the APK is uploaded as `retailpos-v3-ui-debug-apk`.
 
 A Gradle wrapper is not yet committed. Use the workflow or a local Gradle 8.13 installation until wrapper generation is completed.
 

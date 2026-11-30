@@ -1392,6 +1392,7 @@ fun ExpensePage(store: RetailMockStore, onBack: () -> Unit, onSaved: () -> Unit)
 fun ReturnPage(store: RetailMockStore, initialBillId: String?, onBack: () -> Unit, onSaved: () -> Unit) {
     val firstBillId = initialBillId ?: store.bills.firstOrNull()?.id.orEmpty()
     var selectedBillId by remember(initialBillId) { mutableStateOf(firstBillId) }
+    var billQuery by remember { mutableStateOf("") }
     var selectedProductId by remember(selectedBillId) { mutableStateOf(store.bill(selectedBillId)?.lines?.firstOrNull()?.productId.orEmpty()) }
     var quantity by remember { mutableStateOf("1") }
     var reason by remember { mutableStateOf("Customer returned item") }
@@ -1409,11 +1410,23 @@ fun ReturnPage(store: RetailMockStore, initialBillId: String?, onBack: () -> Uni
     var notice by remember { mutableStateOf<String?>(null) }
     var successReturn by remember { mutableStateOf<DemoReturn?>(null) }
     val bill = store.bill(selectedBillId)
+    val query = billQuery.trim()
+    val matchingBills = store.bills.filter { item ->
+        val customer = item.customerId?.let { store.customer(it) }
+        query.isBlank() ||
+            item.number.contains(query, ignoreCase = true) ||
+            item.dateLabel.contains(query, ignoreCase = true) ||
+            item.method.contains(query, ignoreCase = true) ||
+            customer?.name?.contains(query, ignoreCase = true) == true ||
+            customer?.phone?.contains(query) == true
+    }
     OverlayFrame("Process return", "Find the original bill and choose returned items", onBack) {
         SurfaceCard {
             Text("Original sale", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            SearchField(billQuery, { billQuery = it }, "Search receipt, date or customer")
             if (store.bills.isEmpty()) EmptyPanel("No bills to return", "A return must be linked to an original sale.")
-            store.bills.forEach { item ->
+            else if (matchingBills.isEmpty()) EmptyPanel("No matching original bills", "Search by receipt number, date or customer.")
+            matchingBills.forEach { item ->
                 Row(modifier = Modifier.fillMaxWidth().clickable {
                     selectedBillId = item.id
                     selectedProductId = item.lines.firstOrNull()?.productId.orEmpty()

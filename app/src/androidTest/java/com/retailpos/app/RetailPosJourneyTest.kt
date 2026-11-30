@@ -33,11 +33,17 @@ class RetailPosJourneyTest {
         }
     }
 
-    private fun completeOwnerOnboarding() {
+    private fun completeOwnerOnboarding(captureOnboarding: Boolean = false) {
+        composeRule.onNodeWithText("Welcome to RetailPOS").assertIsDisplayed()
+        if (captureOnboarding) captureScreen("welcome-owner-auth")
         composeRule.onNodeWithText("Mobile number").performTextInput("9876543210")
         composeRule.onNodeWithText("Create a 4-digit PIN").performTextInput("1234")
         composeRule.onNodeWithText("Continue").performClick()
+        composeRule.onNodeWithText("Quick shop tour").assertIsDisplayed()
+        if (captureOnboarding) captureScreen("tutorial-first-step")
         composeRule.onNodeWithText("Skip tutorial").performClick()
+        composeRule.onNodeWithText("Set up your shop").assertIsDisplayed()
+        if (captureOnboarding) captureScreen("shop-choice")
     }
 
     private fun composeTestRuleShopSetup(shopName: String) {
@@ -49,7 +55,7 @@ class RetailPosJourneyTest {
     @Test
     fun ownerCanSetUpShopAndNavigatePrimaryTabs() {
         composeRule.onNodeWithText("Welcome to RetailPOS").assertIsDisplayed()
-        completeOwnerOnboarding()
+        completeOwnerOnboarding(captureOnboarding = true)
 
         composeRule.onNodeWithText("Set up your shop").assertIsDisplayed()
         composeRule.onNodeWithText("Set up a shop").performClick()
@@ -77,7 +83,7 @@ class RetailPosJourneyTest {
         captureScreen("customers-udhaar")
 
         composeRule.onNodeWithText("Sales").performClick()
-        composeRule.onNodeWithText("Today's sales, credit and profit").assertIsDisplayed()
+        composeRule.onNodeWithText("Track sales, credit and profit").assertIsDisplayed()
         captureScreen("my-sales")
     }
 
@@ -96,12 +102,19 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Collect payment").assertIsDisplayed()
         composeRule.onNodeWithText("Cash received (₹)").performTextReplacement("20")
         composeRule.onNodeWithText("Change due: ₹6").assertIsDisplayed()
-        composeRule.onNodeWithText("Complete demo sale").performClick()
+        composeRule.onNodeWithText("Complete demo sale").performScrollTo().performClick()
 
         composeRule.onNodeWithText("Receipt").assertIsDisplayed()
         captureScreen("cash-receipt")
         composeRule.onNodeWithText("This is a temporary demo receipt, not a saved financial record.").assertIsDisplayed()
-        composeRule.onNodeWithText("Share on WhatsApp (preview)").assertIsDisplayed()
+        composeRule.onNodeWithText("Share on WhatsApp (preview)").performScrollTo().performClick()
+        composeRule.onNodeWithText("Preview only").assertIsDisplayed()
+        composeRule.onNodeWithText("no message has been sent", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("OK").performClick()
+        composeRule.onNodeWithText("Reprint bill (preview)").performScrollTo().performClick()
+        composeRule.onNodeWithText("Preview only").assertIsDisplayed()
+        composeRule.onNodeWithText("reprinting does not create another sale", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("OK").performClick()
     }
 
     @Test
@@ -115,22 +128,24 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Barcode camera preview").assertIsDisplayed()
         composeRule.onNodeWithText("Simulate an unknown barcode").performClick()
         composeRule.onNodeWithText("Unknown barcode").assertIsDisplayed()
-                composeRule.onNodeWithText("Selling price per piece (₹)").performTextInput("25")
-        composeRule.onNodeWithText("Add to current bill").performClick()
+        captureScreen("unknown-barcode-sale")
+        composeRule.onNodeWithText("Selling price per piece (₹)").performTextInput("25")
+        composeRule.onNodeWithText("Add to current bill").performScrollTo().performClick()
 
         composeRule.onNodeWithText("Pending stock setup").assertIsDisplayed()
         composeRule.onNodeWithText("Continue to payment ·", substring = true).performClick()
-        composeRule.onNodeWithText("Complete demo sale").performClick()
+        composeRule.onNodeWithText("Complete demo sale").performScrollTo().performClick()
         composeRule.onNodeWithText("Receipt").assertIsDisplayed()
         composeRule.onNodeWithText("‹ Back").performClick()
 
         composeRule.onNodeWithText("Home").performClick()
         composeRule.onNodeWithText("Review pending items").performScrollTo().performClick()
         composeRule.onNodeWithText("Pending Items").assertIsDisplayed()
+        captureScreen("pending-items")
         composeRule.onNodeWithText("New scanned item").assertIsDisplayed()
         composeRule.onNodeWithText("Purchase price per piece (₹)").performTextInput("17")
         composeRule.onNodeWithText("Quantity currently left in your shop").performTextReplacement("5")
-        composeRule.onNodeWithText("Save item to stock").performClick()
+        composeRule.onNodeWithText("Save item to stock").performScrollTo().performClick()
         composeRule.onNodeWithText("Item added to stock").assertIsDisplayed()
         composeRule.onNodeWithText("Done").performClick()
         composeRule.onNodeWithText("No pending items").assertIsDisplayed()
@@ -164,22 +179,24 @@ class RetailPosJourneyTest {
         composeTestRuleShopSetup("Stock Demo")
 
         composeRule.onNodeWithText("Stock Barcode Items").performClick()
+        captureScreen("barcode-stock-entry")
         composeRule.onNodeWithText("Simulate scan · Unknown item").performClick()
         composeRule.onNodeWithText("Product name").performTextInput("Coke 250ml")
         composeRule.onNodeWithText("Total amount paid to distributor (₹)").performTextInput("60")
         composeRule.onNodeWithText("Number of pieces purchased").performTextInput("10")
         composeRule.onNodeWithText("Selling price per piece (₹)").performTextInput("10")
-        composeRule.onNodeWithText("Add to shop stock").performClick()
+        composeRule.onNodeWithText("Add to shop stock").performScrollTo().performClick()
         composeRule.onNodeWithText("Search stock items").performTextInput("Coke 250ml")
         composeRule.onNodeWithText("Coke 250ml").assertIsDisplayed()
 
         composeRule.onNodeWithText("Home").performClick()
         composeRule.onNodeWithText("Stock Loose Items").performClick()
+        captureScreen("loose-stock-entry")
         composeRule.onNodeWithText("Item name").performTextInput("Sugar")
         composeRule.onNodeWithText("Total amount paid to distributor (₹)").performTextInput("50")
         composeRule.onNodeWithText("Quantity purchased (kg)").performTextInput("5")
         composeRule.onNodeWithText("Selling price per kg (₹)").performTextInput("15")
-        composeRule.onNodeWithText("Add loose item to stock").performClick()
+        composeRule.onNodeWithText("Add loose item to stock").performScrollTo().performClick()
         composeRule.onNodeWithText("Search stock items").performTextInput("Sugar")
         composeRule.onNodeWithText("Sugar").assertIsDisplayed()
     }
@@ -196,12 +213,12 @@ class RetailPosJourneyTest {
         captureScreen("stock-receive")
         composeRule.onNodeWithText("Quantity purchased (pc)").performTextInput("2")
         composeRule.onNodeWithText("Total amount paid (₹)").performTextInput("30")
-        composeRule.onNodeWithText("Add stock (demo)").performClick()
+        composeRule.onNodeWithText("Add stock (demo)").performScrollTo().performClick()
 
         composeRule.onNodeWithText("Adjust").performClick()
         composeRule.onNodeWithText("Adjust stock").assertIsDisplayed()
         captureScreen("stock-adjust")
-        composeRule.onNodeWithText("Save adjustment (demo)").performClick()
+        composeRule.onNodeWithText("Save adjustment (demo)").performScrollTo().performClick()
         composeRule.onNodeWithText("Physical count correction", substring = true).performScrollTo().assertIsDisplayed()
     }
 
@@ -212,10 +229,11 @@ class RetailPosJourneyTest {
 
         composeRule.onNodeWithText("Sales").performClick()
         composeRule.onNodeWithText("＋ Expense").performClick()
+        captureScreen("expense-entry")
         composeRule.onNodeWithText("Expense name").performTextInput("Internet bill")
         composeRule.onNodeWithText("Amount (₹)").performTextInput("799")
         composeRule.onNodeWithText("UPI").performClick()
-        composeRule.onNodeWithText("Save expense (demo)").performClick()
+        composeRule.onNodeWithText("Save expense (demo)").performScrollTo().performClick()
 
         composeRule.onNodeWithText("Internet bill").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Utilities · UPI", substring = true).performScrollTo().assertIsDisplayed()
@@ -231,11 +249,31 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Continue to payment ·", substring = true).performClick()
         composeRule.onNodeWithText("Udhaar").performClick()
         composeRule.onNodeWithText("Manoj Kumar").performClick()
-        composeRule.onNodeWithText("Complete demo sale").performClick()
+        captureScreen("udhaar-payment")
+        composeRule.onNodeWithText("Complete demo sale").performScrollTo().performClick()
 
         composeRule.onNodeWithText("Receipt").assertIsDisplayed()
         composeRule.onNodeWithText("Payment: Udhaar").assertIsDisplayed()
         composeRule.onNodeWithText("Customer: Manoj Kumar · 9423401122").assertIsDisplayed()
+    }
+
+    @Test
+    fun cashierCanCompleteUpiDemoSaleWithoutClaimingPaymentConfirmation() {
+        completeOwnerOnboarding()
+        composeTestRuleShopSetup("UPI Preview Demo")
+
+        composeRule.onNodeWithText("Bill").performClick()
+        composeRule.onAllNodesWithText("Add").onFirst().performClick()
+        composeRule.onNodeWithText("Continue to payment ·", substring = true).performClick()
+        composeRule.onNodeWithText("UPI").performClick()
+        composeRule.onNodeWithText(
+            "Prototype only: this preview does not open a UPI app, send a payment request or confirm money received."
+        ).assertIsDisplayed()
+        captureScreen("upi-payment-preview")
+        composeRule.onNodeWithText("Complete demo sale").performScrollTo().performClick()
+
+        composeRule.onNodeWithText("Receipt").assertIsDisplayed()
+        composeRule.onNodeWithText("Payment: UPI").assertIsDisplayed()
     }
 
     @Test
@@ -245,22 +283,50 @@ class RetailPosJourneyTest {
 
         composeRule.onNodeWithText("Items").performClick()
         composeRule.onNodeWithText("Add manually").performClick()
+        captureScreen("product-editor")
         composeRule.onNodeWithText("Product name").performTextInput("Test Flour")
-        composeRule.onNodeWithText("Selling price (₹ / pc)").performTextInput("30")
+        composeRule.onNodeWithText("Selling price (₹ / pc)").performTextInput("0")
         composeRule.onNodeWithText("Purchase / unit cost (₹ / pc)").performTextInput("20")
         composeRule.onNodeWithText("Current stock (pc)").performTextReplacement("5")
         composeRule.onNodeWithText("Low-stock alert at (pc)").performTextReplacement("2")
-        composeRule.onNodeWithText("Save product").performClick()
+        composeRule.onNodeWithText("Save product").performScrollTo().performClick()
+        composeRule.onNodeWithText("Selling price must be greater than zero; enter valid purchase cost and quantities.").assertIsDisplayed()
+        composeRule.onNodeWithText("Selling price (₹ / pc)").performTextReplacement("30")
+        composeRule.onNodeWithText("Save product").performScrollTo().performClick()
 
         composeRule.onNodeWithText("Search product or barcode").performTextInput("Test Flour")
         composeRule.onNodeWithText("Test Flour").assertIsDisplayed()
         composeRule.onNodeWithText("Details").performClick()
+        captureScreen("product-detail")
         composeRule.onNodeWithText("Change selling price").performClick()
+        captureScreen("product-price-editor")
         composeRule.onNodeWithText("New selling price (₹ / pc)").performTextReplacement("35")
         composeRule.onNodeWithText("Save").performClick()
 
         composeRule.onNodeWithText("Selling price").assertIsDisplayed()
         composeRule.onNodeWithText("₹35").assertIsDisplayed()
+    }
+
+    @Test
+    fun ownerCanAddCustomerFindByPhoneAndPreviewWhatsAppReminder() {
+        completeOwnerOnboarding()
+        composeTestRuleShopSetup("Customer Creation Demo")
+
+        composeRule.onNodeWithText("Udhaar").performClick()
+        composeRule.onNodeWithText("＋ Add").performClick()
+        captureScreen("customer-create")
+        composeRule.onNodeWithText("Customer name").performTextInput("Ayesha Rao")
+        composeRule.onNodeWithText("Phone number").performTextInput("9123456780")
+        composeRule.onNodeWithText("Save customer").performScrollTo().performClick()
+
+        composeRule.onNodeWithText("Search by customer name or phone").performTextInput("9123456780")
+        composeRule.onNodeWithText("Ayesha Rao").assertIsDisplayed()
+        composeRule.onNodeWithText("Open account").performClick()
+        captureScreen("customer-new-account")
+        composeRule.onNodeWithText("Preview reminder").performScrollTo().performClick()
+        composeRule.onNodeWithText("Preview only").assertIsDisplayed()
+        composeRule.onNodeWithText("Preview only — no WhatsApp message was sent.").assertIsDisplayed()
+        composeRule.onNodeWithText("OK").performClick()
     }
 
     @Test
@@ -271,8 +337,9 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Udhaar").performClick()
         composeRule.onAllNodesWithText("Open account").onFirst().performClick()
         composeRule.onNodeWithText("Manoj Kumar").assertIsDisplayed()
+        captureScreen("customer-account")
         composeRule.onNodeWithText("Amount received (₹)").performTextInput("100")
-        composeRule.onNodeWithText("Record demo payment").performClick()
+        composeRule.onNodeWithText("Record demo payment").performScrollTo().performClick()
         composeRule.onNodeWithText("Customer update").assertIsDisplayed()
         composeRule.onNodeWithText("OK").performClick()
 
@@ -287,10 +354,13 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Sales").performClick()
         composeRule.onAllNodesWithText("View bill").onFirst().performScrollTo().performClick()
         composeRule.onNodeWithText("Receipt").assertIsDisplayed()
-        composeRule.onNodeWithText("Start return").performClick()
+        composeRule.onNodeWithText("Start return").performScrollTo().performClick()
 
         composeRule.onNodeWithText("Process return").assertIsDisplayed()
-        composeRule.onNodeWithText("Record demo return").performClick()
+        composeRule.onNodeWithText("Search receipt, date or customer").performTextInput("INV-1048")
+        composeRule.onNodeWithText("INV-1048").assertIsDisplayed()
+        captureScreen("return-review")
+        composeRule.onNodeWithText("Record demo return").performScrollTo().performClick()
         composeRule.onNodeWithText("Return recorded").assertIsDisplayed()
         composeRule.onNodeWithText("Done").performClick()
 
@@ -306,11 +376,12 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Items").performClick()
         composeRule.onNodeWithText("Intelligent capture").performClick()
         composeRule.onNodeWithText("Low confidence").performClick()
+        captureScreen("capture-low-confidence-review")
         composeRule.onNodeWithText("Run sample recognition").performClick()
         composeRule.onNodeWithText("Sample recognition complete. Review and correct every suggested field before saving.").assertIsDisplayed()
         captureScreen("capture-low-confidence")
         composeRule.onNodeWithText("Product name").performTextReplacement("Corrected biscuits")
-        composeRule.onNodeWithText("Save product").performClick()
+        composeRule.onNodeWithText("Save product").performScrollTo().performClick()
 
         composeRule.onNodeWithText("Corrected biscuits").assertIsDisplayed()
         composeRule.onNodeWithText("Product information", substring = true).assertIsDisplayed()
@@ -337,9 +408,49 @@ class RetailPosJourneyTest {
 
         composeRule.onAllNodesWithText("Week").onFirst().performClick()
         composeRule.onNodeWithText("Week sales").assertIsDisplayed()
+        captureScreen("my-sales-week")
 
         composeRule.onAllNodesWithText("All time").onFirst().performClick()
         composeRule.onNodeWithText("All time sales").assertIsDisplayed()
+        captureScreen("my-sales-all-time")
+    }
+
+    @Test
+    fun profilePreferencesBackupRestoreAndTutorialReplayStayPreviewOnly() {
+        completeOwnerOnboarding()
+        composeTestRuleShopSetup("Profile Controls Demo")
+
+        composeRule.onNodeWithText("Profile").performClick()
+        captureScreen("profile-controls")
+        composeRule.onNodeWithText("Receipt header (optional)").performScrollTo().performTextInput("Call 9000012345")
+        composeRule.onNodeWithText("Receipt footer").performScrollTo().performTextReplacement("Thank you from Profile Demo")
+        composeRule.onNodeWithText("Save receipt preferences").performScrollTo().performClick()
+        composeRule.onNodeWithText("Preview only").assertIsDisplayed()
+        composeRule.onNodeWithText("Receipt preferences updated in temporary preview data.").assertIsDisplayed()
+        composeRule.onNodeWithText("OK").performClick()
+
+        composeRule.onNodeWithText("Create backup").performScrollTo().performClick()
+        composeRule.onNodeWithText("Preview only").assertIsDisplayed()
+        composeRule.onNodeWithText("no backup file has been created").assertIsDisplayed()
+        composeRule.onNodeWithText("OK").performClick()
+
+        composeRule.onNodeWithText("Restore").performScrollTo().performClick()
+        composeRule.onNodeWithText("Preview only").assertIsDisplayed()
+        composeRule.onNodeWithText("no file was selected").assertIsDisplayed()
+        composeRule.onNodeWithText("OK").performClick()
+
+        composeRule.onNodeWithText("Watch tutorial again").performScrollTo().performClick()
+        composeRule.onNodeWithText("Quick shop tour").assertIsDisplayed()
+        captureScreen("tutorial-replay")
+        repeat(3) { composeRule.onNodeWithText("Next").performClick() }
+        composeRule.onNodeWithText("Track your shop").assertIsDisplayed()
+        composeRule.onNodeWithText("Finish").performClick()
+        composeRule.onNodeWithText("Profile").assertIsDisplayed()
+
+        composeRule.onNodeWithText("Privacy").performScrollTo().performClick()
+        composeRule.onNodeWithText("Preview only").assertIsDisplayed()
+        composeRule.onNodeWithText("Privacy preview").assertIsDisplayed()
+        composeRule.onNodeWithText("OK").performClick()
     }
 
     @Test

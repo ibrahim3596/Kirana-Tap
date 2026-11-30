@@ -126,7 +126,7 @@ fun PrimaryAction(
 fun SecondaryAction(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     OutlinedButton(
         onClick = onClick,
-        modifier = modifier.height(RetailSpacing.actionHeight),
+        modifier = modifier.heightIn(min = RetailSpacing.actionHeight),
         shape = RoundedCornerShape(RetailRadii.field)
     ) { Text(text, fontWeight = FontWeight.SemiBold) }
 }
@@ -187,7 +187,7 @@ fun EmptyPanel(title: String, message: String, action: String? = null, onAction:
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text("○", fontSize = 32.sp, color = MaterialTheme.colorScheme.primary)
+            Text("○", modifier = Modifier.clearAndSetSemantics {}, fontSize = 32.sp, color = MaterialTheme.colorScheme.primary)
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (action != null && onAction != null) TextButton(onClick = onAction) { Text(action) }
