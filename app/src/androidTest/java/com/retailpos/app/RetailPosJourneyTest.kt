@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
 import org.junit.Test
@@ -25,7 +26,7 @@ class RetailPosJourneyTest {
 
     private fun composeTestRuleShopSetup(shopName: String) {
         composeRule.onNodeWithText("Set up a shop").performClick()
-        composeRule.onNodeWithText("Shop name").performTextInput(shopName)
+        composeRule.onNodeWithText("Shop name").performTextReplacement(shopName)
         composeRule.onNodeWithText("Save shop profile").performClick()
     }
 
@@ -36,7 +37,7 @@ class RetailPosJourneyTest {
 
         composeRule.onNodeWithText("Set up your shop").assertIsDisplayed()
         composeRule.onNodeWithText("Set up a shop").performClick()
-        composeRule.onNodeWithText("Shop name").performTextInput("Test Kirana")
+        composeRule.onNodeWithText("Shop name").performTextReplacement("Test Kirana")
         composeRule.onNodeWithText("Save shop profile").performClick()
 
         composeRule.onNodeWithText("Test Kirana").assertIsDisplayed()
@@ -89,8 +90,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Barcode camera preview").assertIsDisplayed()
         composeRule.onNodeWithText("Simulate an unknown barcode").performClick()
         composeRule.onNodeWithText("Unknown barcode").assertIsDisplayed()
-        composeRule.onNodeWithText("Product name").performTextInput("New scanned item")
-        composeRule.onNodeWithText("Selling price per piece (₹)").performTextInput("25")
+                composeRule.onNodeWithText("Selling price per piece (₹)").performTextInput("25")
         composeRule.onNodeWithText("Add to current bill").performClick()
 
         composeRule.onNodeWithText("Pending stock setup").assertIsDisplayed()
