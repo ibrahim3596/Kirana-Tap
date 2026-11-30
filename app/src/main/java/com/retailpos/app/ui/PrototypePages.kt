@@ -319,6 +319,11 @@ fun ProductDetailPage(
     onEdit: () -> Unit
 ) {
     val product = store.product(productId)
+    var showPriceEditor by remember(productId) { mutableStateOf(false) }
+    var sellingPriceInput by remember(productId) {
+        mutableStateOf(product?.sellingPricePaise?.let { "%.2f".format(it / 100.0) }.orEmpty())
+    }
+    var priceError by remember { mutableStateOf<String?>(null) }
     OverlayFrame(product?.name ?: "Product details", "Product information and stock history", onBack) {
         if (product == null || product.archived) {
             EmptyPanel("Product not found", "This product is no longer in the active catalogue.")
@@ -348,6 +353,45 @@ fun ProductDetailPage(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetricCard("Selling price", moneyPaise(product.sellingPricePaise), "Per ${product.unit}", Modifier.weight(1f), MaterialTheme.colorScheme.primary)
                 MetricCard("Purchase cost", if (product.unitCostPaise > 0L) moneyPaise(product.unitCostPaise) else "Unknown", "Per ${product.unit}", Modifier.weight(1f), MaterialTheme.colorScheme.tertiary)
+            }
+            SecondaryAction("Change selling price", Modifier.fillMaxWidth()) {
+                sellingPriceInput = "%.2f".format(product.sellingPricePaise / 100.0)
+                priceError = null
+                showPriceEditor = true
+            }
+            if (showPriceEditor) {
+                AlertDialog(
+                    onDismissRequest = { showPriceEditor = false },
+                    title = { Text("Update selling price") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(product.name, fontWeight = FontWeight.SemiBold)
+                            FormField(
+                                "New selling price (₹ / ${product.unit})",
+                                sellingPriceInput,
+                                { sellingPriceInput = it },
+                                "0.00",
+                                numeric = true
+                            )
+                            if (priceError != null) Text(priceError.orEmpty(), color = MaterialTheme.colorScheme.error)
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            val pricePaise = rupeesToPaise(sellingPriceInput)
+                            if (pricePaise == null || pricePaise <= 0L) {
+                                priceError = "Enter a selling price greater than zero."
+                            } else if (!store.updateProductSellingPrice(product.id, pricePaise)) {
+                                priceError = "The selling price could not be updated."
+                            } else {
+                                showPriceEditor = false
+                            }
+                        }) { Text("Save") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showPriceEditor = false }) { Text("Cancel") }
+                    }
+                )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetricCard("Stock on hand", "${quantityLabel(product.stock)} ${product.unit}", "Current quantity", Modifier.weight(1f))

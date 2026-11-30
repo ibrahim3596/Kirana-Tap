@@ -195,6 +195,21 @@ class RetailMockStoreTest {
     }
 
     @Test
+    fun updatingProductSellingPriceChangesFutureBillsNotHistoricalBills() {
+        val store = RetailMockStore()
+        val product = requireNotNull(store.product("p1"))
+        val originalPrice = product.sellingPricePaise
+
+        assertTrue(store.addToCart(product.id))
+        val previousBill = requireNotNull(store.completeDemoSale("Cash"))
+        assertTrue(store.updateProductSellingPrice(product.id, 1_750L))
+
+        assertEquals(originalPrice, requireNotNull(store.bill(previousBill.id)).lines.single().unitPricePaise)
+        assertTrue(store.addToCart(product.id))
+        val futureBill = requireNotNull(store.completeDemoSale("Cash"))
+        assertEquals(1_750L, futureBill.lines.single().unitPricePaise)
+    }
+    @Test
     fun expenseKeepsSelectedPaymentMethodAndRejectsUnknownMethod() {
         val store = RetailMockStore()
         val startingCount = store.expenses.size
