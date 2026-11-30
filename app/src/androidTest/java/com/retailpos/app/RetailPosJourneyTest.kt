@@ -248,7 +248,7 @@ class RetailPosJourneyTest {
         composeTestRuleShopSetup("Dashboard Links Demo")
 
         composeRule.onNodeWithText("View all").performScrollTo().performClick()
-        composeRule.onNodeWithText("Stock on hand").assertIsDisplayed()
+        composeRule.onNodeWithText("Stock on hand").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Home").performClick()
 
         composeRule.onNodeWithText("INV-1048").performScrollTo()
