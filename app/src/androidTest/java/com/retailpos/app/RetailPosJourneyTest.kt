@@ -588,6 +588,36 @@ class RetailPosJourneyTest {
     }
 
     @Test
+    fun ownerCanEditShopAndReviewProfileLanguagePlansAndHelpPreviews() {
+        completeOwnerOnboarding()
+        composeTestRuleShopSetup("Profile Options Demo")
+
+        composeRule.onNodeWithText("Profile").performClick()
+        composeRule.onNodeWithText("Edit shop profile").performScrollTo().performClick()
+        composeRule.onNodeWithText("Shop name").performScrollTo().performTextReplacement("Updated Profile Shop")
+        composeRule.onNodeWithText("Save shop profile").performScrollTo().performClick()
+        composeRule.onNodeWithText("Updated Profile Shop").assertIsDisplayed()
+
+        composeRule.onNodeWithText("తెలుగు").performScrollTo().performClick()
+        composeRule.onNodeWithText("Monthly plan").performScrollTo().performClick()
+        composeRule.onNodeWithText("Plan selection preview only. No payment has been taken.").assertIsDisplayed()
+        composeRule.onNodeWithText("OK").performClick()
+
+        composeRule.onNodeWithText("Annual plan").performScrollTo().performClick()
+        composeRule.onNodeWithText("Plan selection preview only. No payment has been taken.").assertIsDisplayed()
+        composeRule.onNodeWithText("OK").performClick()
+
+        composeRule.onNodeWithText("Configure app lock (preview)").performScrollTo().performClick()
+        composeRule.onNodeWithText("No PIN has been saved in this UI prototype.").assertIsDisplayed()
+        composeRule.onNodeWithText("OK").performClick()
+
+        composeRule.onNodeWithText("Help").performScrollTo().performClick()
+        composeRule.onNodeWithText("Help preview: product setup, billing, stock, customer balances and returns.").assertIsDisplayed()
+        composeRule.onNodeWithText("OK").performClick()
+        captureScreen("profile-options")
+    }
+
+    @Test
     fun profileLabelsGeneratedJoiningCodeAsUnverifiedPreview() {
         completeOwnerOnboarding()
         composeTestRuleShopSetup("Invite Preview Demo")
