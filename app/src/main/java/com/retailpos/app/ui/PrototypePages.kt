@@ -1,7 +1,8 @@
 package com.retailpos.app.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -34,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -1025,10 +1027,10 @@ fun PaymentPage(
             Text("Payment method", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             listOf("Cash", "UPI", "Udhaar").forEach { choice ->
                 Row(
-                    modifier = Modifier.fillMaxWidth().clickable { method = choice }.padding(vertical = 8.dp),
+                    modifier = Modifier.fillMaxWidth().selectable(selected = method == choice, role = Role.RadioButton, onClick = { method = choice }).heightIn(min = 48.dp).padding(vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    RadioButton(selected = method == choice, onClick = { method = choice })
+                    RadioButton(selected = method == choice, onClick = null)
                     Column {
                         Text(choice, fontWeight = FontWeight.SemiBold)
                         Text(
@@ -1059,8 +1061,8 @@ fun PaymentPage(
             SurfaceCard {
                 Text("Choose customer", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 store.customers.forEach { customer ->
-                    Row(modifier = Modifier.fillMaxWidth().clickable { customerId = customer.id; customerPhone = customer.phone }.padding(vertical = RetailSpacing.chipGap), verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = customerId == customer.id, onClick = { customerId = customer.id })
+                    Row(modifier = Modifier.fillMaxWidth().selectable(selected = customerId == customer.id, role = Role.RadioButton, onClick = { customerId = customer.id; customerPhone = customer.phone }).heightIn(min = 48.dp).padding(vertical = RetailSpacing.chipGap), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = customerId == customer.id, onClick = null)
                         Column {
                             Text(customer.name, fontWeight = FontWeight.SemiBold)
                             Text("Current due ${moneyPaise(customer.balancePaise)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1266,14 +1268,11 @@ fun StockReceivePage(store: RetailMockStore, productId: String?, onBack: () -> U
         SurfaceCard {
             Text("Select product", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             store.filteredProducts().forEach { item ->
-                Row(modifier = Modifier.fillMaxWidth().clickable {
+                Row(modifier = Modifier.fillMaxWidth().selectable(selected = selectedId == item.id, role = Role.RadioButton, onClick = {
                     selectedId = item.id
                     sellingPrice = String.format(Locale.forLanguageTag("en-IN"), "%.2f", item.sellingPricePaise / 100.0)
-                }.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = selectedId == item.id, onClick = {
-                        selectedId = item.id
-                        sellingPrice = String.format(Locale.forLanguageTag("en-IN"), "%.2f", item.sellingPricePaise / 100.0)
-                    })
+                }).heightIn(min = 48.dp).padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = selectedId == item.id, onClick = null)
                     Text(item.name)
                 }
             }
@@ -1326,8 +1325,8 @@ fun StockAdjustPage(store: RetailMockStore, productId: String?, onBack: () -> Un
             FormField("Quantity (${product?.unit ?: "unit"})", quantity, { quantity = it }, numeric = true)
             Text("Reason", style = MaterialTheme.typography.labelLarge)
             listOf("Physical count correction", "Damaged / lost", "Found stock").forEach { option ->
-                Row(modifier = Modifier.fillMaxWidth().clickable { reason = option }, verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = reason == option, onClick = { reason = option })
+                Row(modifier = Modifier.fillMaxWidth().selectable(selected = reason == option, role = Role.RadioButton, onClick = { reason = option }).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = reason == option, onClick = null)
                     Text(option)
                 }
             }
@@ -1427,7 +1426,7 @@ fun ReturnPage(store: RetailMockStore, initialBillId: String?, onBack: () -> Uni
             if (store.bills.isEmpty()) EmptyPanel("No bills to return", "A return must be linked to an original sale.")
             else if (matchingBills.isEmpty()) EmptyPanel("No matching original bills", "Search by receipt number, date or customer.")
             matchingBills.forEach { item ->
-                Row(modifier = Modifier.fillMaxWidth().clickable {
+                Row(modifier = Modifier.fillMaxWidth().selectable(selected = selectedBillId == item.id, role = Role.RadioButton, onClick = {
                     selectedBillId = item.id
                     selectedProductId = item.lines.firstOrNull()?.productId.orEmpty()
                     refundMethod = when {
@@ -1435,16 +1434,8 @@ fun ReturnPage(store: RetailMockStore, initialBillId: String?, onBack: () -> Uni
                         item.method == "UPI" -> "UPI"
                         else -> "Cash"
                     }
-                }.padding(vertical = RetailSpacing.chipGap), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = selectedBillId == item.id, onClick = {
-                        selectedBillId = item.id
-                        selectedProductId = item.lines.firstOrNull()?.productId.orEmpty()
-                        refundMethod = when {
-                            item.method == "Udhaar" && item.id !in store.paidCreditBillIds -> "Udhaar reduction"
-                            item.method == "UPI" -> "UPI"
-                            else -> "Cash"
-                        }
-                    })
+                }).heightIn(min = 48.dp).padding(vertical = RetailSpacing.chipGap), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = selectedBillId == item.id, onClick = null)
                     Column(modifier = Modifier.weight(1f)) {
                         Text(item.number, fontWeight = FontWeight.SemiBold)
                         Text("${item.dateLabel} · ${moneyPaise(item.totalPaise)}", style = MaterialTheme.typography.bodySmall)
@@ -1455,8 +1446,8 @@ fun ReturnPage(store: RetailMockStore, initialBillId: String?, onBack: () -> Uni
         if (bill != null) SurfaceCard {
             Text("Return line", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             bill.lines.forEach { line ->
-                Row(modifier = Modifier.fillMaxWidth().clickable { selectedProductId = line.productId }.padding(vertical = RetailSpacing.chipGap), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = selectedProductId == line.productId, onClick = { selectedProductId = line.productId })
+                Row(modifier = Modifier.fillMaxWidth().selectable(selected = selectedProductId == line.productId, role = Role.RadioButton, onClick = { selectedProductId = line.productId }).heightIn(min = 48.dp).padding(vertical = RetailSpacing.chipGap), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = selectedProductId == line.productId, onClick = null)
                     Column(modifier = Modifier.weight(1f)) {
                         Text(line.name, fontWeight = FontWeight.SemiBold)
                         val alreadyReturned = store.returnedQuantity(bill.id, line.productId)
@@ -1469,8 +1460,8 @@ fun ReturnPage(store: RetailMockStore, initialBillId: String?, onBack: () -> Uni
             FormField("Return quantity", quantity, { quantity = it }, numeric = true)
             Text("Reason", style = MaterialTheme.typography.labelLarge)
             listOf("Customer returned item", "Damaged item", "Wrong item supplied").forEach { option ->
-                Row(modifier = Modifier.fillMaxWidth().clickable { reason = option }, verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = reason == option, onClick = { reason = option })
+                Row(modifier = Modifier.fillMaxWidth().selectable(selected = reason == option, role = Role.RadioButton, onClick = { reason = option }).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = reason == option, onClick = null)
                     Text(option)
                 }
             }
@@ -1485,8 +1476,8 @@ fun ReturnPage(store: RetailMockStore, initialBillId: String?, onBack: () -> Uni
                 listOf("Cash", "UPI")
             }
             refundOptions.forEach { option ->
-                Row(modifier = Modifier.fillMaxWidth().clickable { refundMethod = option }.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = refundMethod == option, onClick = { refundMethod = option })
+                Row(modifier = Modifier.fillMaxWidth().selectable(selected = refundMethod == option, role = Role.RadioButton, onClick = { refundMethod = option }).heightIn(min = 48.dp).padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = refundMethod == option, onClick = null)
                     Text(option)
                 }
             }
