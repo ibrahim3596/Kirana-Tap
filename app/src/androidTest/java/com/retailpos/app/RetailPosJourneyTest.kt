@@ -97,8 +97,8 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Add to current bill").performClick()
 
         composeRule.onNodeWithText("Pending stock setup").assertIsDisplayed()
-        composeRule.onNodeWithText("Update · Create digital bill ·", substring = true).performClick()
-        composeRule.onNodeWithText("Update · Create digital bill").performClick()
+        composeRule.onNodeWithText("Continue to payment ·", substring = true).performClick()
+        composeRule.onNodeWithText("Complete demo sale").performClick()
         composeRule.onNodeWithText("Receipt").assertIsDisplayed()
         composeRule.onNodeWithText("‹ Back").performClick()
 
