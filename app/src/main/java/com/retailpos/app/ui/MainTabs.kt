@@ -528,9 +528,13 @@ fun ReportsTab(
         "Week" -> store.bills.filter { it.dateLabel == "Today" || it.dateLabel == "Yesterday" }
         else -> store.bills.toList()
     }
-    val periodExpenses = if (reportRange == "Today") {
-        store.expenses.filter { it.timeLabel.startsWith("Today") }
-    } else store.expenses.toList()
+    val periodExpenses = when (reportRange) {
+        "Today" -> store.expenses.filter { it.timeLabel.startsWith("Today") }
+        "Week" -> store.expenses.filter {
+            it.timeLabel.startsWith("Today") || it.timeLabel.startsWith("Yesterday")
+        }
+        else -> store.expenses.toList()
+    }
     val periodSales = store.netSalesPaise(periodBills)
     val periodProfit = store.grossProfitPaise(periodBills)
     val costCoverage = store.knownCostCoveragePercent(periodBills)
@@ -546,7 +550,13 @@ fun ReportsTab(
     val netItemsSold = (periodBills.sumOf { it.itemCount } - returnedUnits).coerceAtLeast(0.0)
     LazyColumn(modifier = Modifier.padding(horizontal = RetailSpacing.screenHorizontal), verticalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap)) {
         item {
-            ScreenTitle("My Sales", "Today's sales, credit and profit", trailing = { TextButton(onClick = onExpense) { Text("＋ Expense") } })
+            ScreenTitle("My Sales", "Track sales, credit and profit", trailing = { TextButton(onClick = onExpense) { Text("＋ Expense") } })
+            Row(horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
+                listOf("Today", "Week", "All time").forEach { range ->
+                    if (reportRange == range) Button(onClick = { reportRange = range }) { Text(range) }
+                    else OutlinedButton(onClick = { reportRange = range }) { Text(range) }
+                }
+            }
             SecondaryAction("View Best Items", Modifier.fillMaxWidth(), onClick = onBestItems)
             Row(horizontalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap)) {
                 MetricCard("${reportRange} sales", moneyPaise(periodSales), "${periodBills.size} bills", Modifier.weight(1f))
@@ -622,7 +632,7 @@ fun ReportsTab(
         item {
             SectionTitle("Best-selling items")
             SurfaceCard {
-                val best = store.bestSellerDetails().take(5)
+                val best = store.bestSellerDetails(periodBills).take(5)
                 if (best.isEmpty()) EmptyPanel("No sales yet", "Best sellers will appear after your first sale.")
                 best.forEachIndexed { index, item ->
                     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap), verticalAlignment = Alignment.CenterVertically) {
