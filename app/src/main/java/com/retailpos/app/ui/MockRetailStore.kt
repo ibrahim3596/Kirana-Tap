@@ -361,6 +361,12 @@ class RetailMockStore {
 
     fun pendingProducts(): List<DemoProduct> = products.filter { !it.archived && it.pendingSetup }
 
+    fun pendingProductByBarcode(barcode: String): DemoProduct? {
+        val normalized = barcode.trim()
+        if (normalized.isBlank()) return null
+        return products.firstOrNull { !it.archived && it.pendingSetup && it.barcode == normalized }
+    }
+
     fun completePendingProduct(productId: String, purchasePricePerPiecePaise: Long, remainingStock: Double): Boolean {
         val index = products.indexOfFirst { it.id == productId && it.pendingSetup }
         if (index < 0 || purchasePricePerPiecePaise < 0L || remainingStock < 0.0) return false

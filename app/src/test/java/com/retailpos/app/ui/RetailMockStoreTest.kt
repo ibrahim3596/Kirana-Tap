@@ -59,9 +59,19 @@ class RetailMockStoreTest {
         assertFalse(sale.lines.single().costKnown)
         assertEquals(0.0, requireNotNull(store.product(item.id)).stock, 0.0001)
 
+        val samePendingProduct = requireNotNull(store.pendingProductByBarcode(item.barcode))
+        assertEquals(item.id, samePendingProduct.id)
+        assertTrue(store.addToCart(samePendingProduct.id))
+        val secondSale = requireNotNull(store.completeDemoSale("Cash"))
+        assertEquals(item.id, secondSale.lines.single().productId)
+        assertFalse(secondSale.lines.single().costKnown)
+        assertEquals(1, store.pendingProducts().count { it.barcode == item.barcode })
+
         assertTrue(store.completePendingProduct(item.id, purchasePricePerPiecePaise = 1_700L, remainingStock = 5.0))
 
         val updatedSale = requireNotNull(store.bill(sale.id))
+        val updatedSecondSale = requireNotNull(store.bill(secondSale.id))
+        assertTrue(updatedSecondSale.lines.single().costKnown)
         assertTrue(updatedSale.lines.single().costKnown)
         assertEquals(1_700L, updatedSale.lines.single().unitCostPaise)
         assertEquals(1_300L, store.grossProfitPaise(listOf(updatedSale)))

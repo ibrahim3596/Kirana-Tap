@@ -224,6 +224,7 @@ The supplied Vanik/Vaanik walkthrough transcript is now the reference workflow f
 - [x] WL-068 — Completing a pending item backfills its purchase cost into the earlier demo sale line so its known profit can be calculated.
 - [x] WL-069 — Cart line opens an exact-quantity editor with unit-aware validation (whole pieces, decimal loose goods and available-stock limit).
 - [x] WL-070 — Barcode-stock entry has a sample scan action for UI review while physical camera scanning remains a later device task.
+- [x] WL-071 — Repeated scans reuse an existing pending product; barcode stock entry routes the owner to Pending Items instead of creating a duplicate.
 
 ### Walkthrough acceptance
 - [ ] WL-060 — Complete owner signup → tutorial → shop setup → barcode stock → loose stock → Make Bill → Pending Items → My Sales → Udhaar Paid → Best Items → Profile.

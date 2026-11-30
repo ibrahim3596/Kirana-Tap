@@ -203,7 +203,8 @@ fun RetailPosApp() {
                     store = store,
                     initialBarcode = null,
                     onBack = closeOverlay,
-                    onSaved = { overlay = null; selectedTab = MainTab.Stock }
+                    onSaved = { overlay = null; selectedTab = MainTab.Stock },
+                    onOpenPending = { overlay = RetailOverlay.PendingItems }
                 )
                 RetailOverlay.LooseStockEntry -> LooseStockEntryPage(
                     store = store,

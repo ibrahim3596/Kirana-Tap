@@ -35,6 +35,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 
@@ -47,7 +49,7 @@ fun OwnerAuthPage(store: RetailMockStore, onContinue: () -> Unit) {
         SurfaceCard {
             Text("Your mobile number", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             FormField("Mobile number", phone, { phone = it }, "10-digit mobile number", numeric = true)
-            FormField("Create a 4-digit PIN", pin, { pin = it.filter(Char::isDigit).take(4) }, "••••", numeric = true)
+            FormField("Create a 4-digit PIN", pin, { pin = it.filter(Char::isDigit).take(4) }, "••••", numeric = true, secure = true)
             if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
             PrimaryAction("Continue", Modifier.fillMaxWidth()) {
                 val cleanPhone = phone.filter(Char::isDigit).takeLast(10)
@@ -162,7 +164,8 @@ private fun FormField(
     value: String,
     onValueChange: (String) -> Unit,
     placeholder: String = "",
-    numeric: Boolean = false
+    numeric: Boolean = false,
+    secure: Boolean = false
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -173,7 +176,14 @@ private fun FormField(
             placeholder = { Text(placeholder) },
             singleLine = true,
             shape = RoundedCornerShape(13.dp),
-            keyboardOptions = KeyboardOptions(keyboardType = if (numeric) KeyboardType.Decimal else KeyboardType.Text)
+            visualTransformation = if (secure) PasswordVisualTransformation() else VisualTransformation.None,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = when {
+                    secure -> KeyboardType.NumberPassword
+                    numeric -> KeyboardType.Decimal
+                    else -> KeyboardType.Text
+                }
+            )
         )
     }
 }
@@ -212,7 +222,8 @@ fun SettingsPage(store: RetailMockStore, onBack: () -> Unit, onShopProfile: () -
         }
         SurfaceCard {
             SectionTitle("Language")
-            Text("Choose the language used by the app.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Choose a preferred language.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            MutedText("Language selection is preview-only; translated interface strings will be connected in the localization stage.")
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("English", "हिन्दी", "తెలుగు").forEach { language ->
                     if (store.selectedLanguage == language) Button(onClick = { store.selectedLanguage = language }) { Text(language) }
@@ -460,7 +471,8 @@ fun BarcodeStockEntryPage(
     store: RetailMockStore,
     initialBarcode: String?,
     onBack: () -> Unit,
-    onSaved: () -> Unit
+    onSaved: () -> Unit,
+    onOpenPending: () -> Unit
 ) {
     var name by remember(initialBarcode) { mutableStateOf("") }
     var barcode by remember(initialBarcode) { mutableStateOf(initialBarcode.orEmpty()) }
@@ -470,15 +482,24 @@ fun BarcodeStockEntryPage(
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     val existing = store.productByBarcode(barcode)
+    val pending = store.pendingProductByBarcode(barcode)
 
     LaunchedEffect(barcode) {
         val match = store.productByBarcode(barcode)
-        if (match != null) {
-            name = match.name
-            sellingPrice = "%.2f".format(match.sellingPricePaise / 100.0)
-        } else {
-            name = ""
-            sellingPrice = ""
+        val pendingMatch = store.pendingProductByBarcode(barcode)
+        when {
+            match != null -> {
+                name = match.name
+                sellingPrice = "%.2f".format(match.sellingPricePaise / 100.0)
+            }
+            pendingMatch != null -> {
+                name = pendingMatch.name
+                sellingPrice = "%.2f".format(pendingMatch.sellingPricePaise / 100.0)
+            }
+            else -> {
+                name = ""
+                sellingPrice = ""
+            }
         }
     }
 
@@ -496,8 +517,15 @@ fun BarcodeStockEntryPage(
                 }
             }
             FormField("Barcode", barcode, { barcode = it }, "Scan or enter barcode")
+            SecondaryAction("Simulate scan · Good Day Biscuits", Modifier.fillMaxWidth()) {
+                barcode = "8901725186302"
+            }
             FormField("Product name", name, { name = it }, "Name printed on the pack")
             if (existing != null) StatusTag("Existing product · stock will be added", TagTone.Success)
+            if (pending != null) {
+                StatusTag("Already in Pending Items", TagTone.Warning)
+                Text("This barcode has already been sold before stock setup. Complete its cost and remaining quantity from Pending Items.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         SurfaceCard {
             Text("Purchase details", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -505,7 +533,10 @@ fun BarcodeStockEntryPage(
             FormField("Number of pieces purchased", quantity, { quantity = it }, "e.g. 24", numeric = true)
             FormField("Selling price per piece (₹)", sellingPrice, { sellingPrice = it }, "Per piece", numeric = true)
             if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
-            PrimaryAction("Add to shop stock", Modifier.fillMaxWidth()) {
+            if (pending != null) {
+                SecondaryAction("Complete in Pending Items", Modifier.fillMaxWidth(), onOpenPending)
+            }
+            PrimaryAction("Add to shop stock", Modifier.fillMaxWidth(), enabled = pending == null) {
                 val qty = quantity.toDoubleOrNull()
                 val batchCost = rupeesToPaise(totalCost)
                 val selling = rupeesToPaise(sellingPrice)
@@ -671,6 +702,7 @@ fun BarcodeScannerPage(
 ) {
     var barcode by remember { mutableStateOf("8901058001234") }
     var error by remember { mutableStateOf<String?>(null) }
+    val pendingMatch = store.pendingProductByBarcode(barcode)
     OverlayFrame("Scan barcode", "Scanner preview · simulated in this UI stage", onBack) {
         SurfaceCard {
             Card(
@@ -688,9 +720,12 @@ fun BarcodeScannerPage(
             if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
             PrimaryAction("Resolve barcode", Modifier.fillMaxWidth()) {
                 val match = store.productByBarcode(barcode)
-                if (match != null) onKnownProduct(match.id)
-                else if (barcode.isBlank()) error = "Scan or enter a barcode first."
-                else onUnknownBarcode(barcode.trim())
+                when {
+                    barcode.isBlank() -> error = "Scan or enter a barcode first."
+                    match != null -> onKnownProduct(match.id)
+                    pendingMatch != null -> onKnownProduct(pendingMatch.id)
+                    else -> onUnknownBarcode(barcode.trim())
+                }
             }
         }
         SectionTitle("Try sample scans")
@@ -702,11 +737,20 @@ fun BarcodeScannerPage(
                 }
             }
         }
+        store.pendingProducts().take(3).forEach { pending ->
+            SurfaceCard {
+                ItemRow("📦", pending.name, "Pending stock setup · ${pending.barcode}", moneyPaise(pending.sellingPricePaise)) {
+                    barcode = pending.barcode
+                    error = null
+                }
+            }
+        }
         SecondaryAction("Simulate an unknown barcode", Modifier.fillMaxWidth()) {
             barcode = "8900000000000"
             onUnknownBarcode(barcode)
         }
-        InfoBanner("A known barcode adds the existing product. An unknown barcode opens reviewable product capture; arbitrary QR/payment payloads are not treated as products.")
+        if (pendingMatch != null) InfoBanner("This item is already in Pending Items. It can be billed at its saved price without creating a duplicate; complete its cost and remaining stock later.")
+        else InfoBanner("A known barcode adds the existing product. An unknown barcode opens a quick-sale setup; arbitrary QR/payment payloads are not treated as products.")
     }
 }
 
