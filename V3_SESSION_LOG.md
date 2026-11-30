@@ -314,3 +314,10 @@ A source-level compact-layout audit found selector rows whose combined button wi
 - Updated the walkthrough to return Home after loose stock, launch Make Bill, and enter the known barcode directly in the scanner that Make Bill opens. The later unknown-barcode test correctly uses the Sell tab's Scan barcode control after the first receipt.
 - Commit: `487d2be67b819912fb4cfdb5dfd902c8aadf9f5d`.
 - This correction is queued for CI; the currently active run uses an older test revision.
+
+
+### Fourteenth 30 November 2026 update — use dashboard My Sales shortcut in acceptance route
+- Adjusted the walkthrough to return to Home after the Udhaar receipt, open Reports through the Home dashboard's `My Sales` shortcut, and then settle the credit bill using the `Paid` action.
+- This now follows the named walkthrough route instead of entering Reports via the bottom navigation tab.
+- Commit: `7f96b6cb67a86e0312bd56a6dc629211a1d0f01d`.
+- Pending verification in the next matching-head CI run.
