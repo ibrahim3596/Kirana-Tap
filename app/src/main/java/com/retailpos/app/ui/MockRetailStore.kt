@@ -131,6 +131,7 @@ class RetailMockStore {
     var searchQuery by mutableStateOf("")
     var lastReceiptId by mutableStateOf<String?>(null)
     var billDiscountPaise by mutableStateOf(0L)
+    var sellNotice by mutableStateOf<String?>(null)
 
     val products = mutableStateListOf(
         DemoProduct("p1", "Maggi 2-Minute Noodles", "Maggi", "8901058001234", "pc", 1400, 1050, 113.0, 12.0, "🍜", "Packaged"),
