@@ -57,6 +57,7 @@ class RetailMockStoreTest {
         assertTrue(store.addToCart(item.id))
         val sale = requireNotNull(store.completeDemoSale("Cash"))
         assertFalse(sale.lines.single().costKnown)
+        assertEquals(0, store.knownCostCoveragePercent(listOf(sale)))
         assertEquals(0.0, requireNotNull(store.product(item.id)).stock, 0.0001)
 
         val samePendingProduct = requireNotNull(store.pendingProductByBarcode(item.barcode))
@@ -73,6 +74,7 @@ class RetailMockStoreTest {
         val updatedSecondSale = requireNotNull(store.bill(secondSale.id))
         assertTrue(updatedSecondSale.lines.single().costKnown)
         assertTrue(updatedSale.lines.single().costKnown)
+        assertEquals(100, store.knownCostCoveragePercent(listOf(updatedSale, updatedSecondSale)))
         assertEquals(1_700L, updatedSale.lines.single().unitCostPaise)
         assertEquals(1_300L, store.grossProfitPaise(listOf(updatedSale)))
         assertEquals(5.0, requireNotNull(store.productByBarcode(item.barcode)).stock, 0.0001)
@@ -251,7 +253,7 @@ class RetailMockStoreTest {
 
         val periodBills = store.bills.filter { it.dateLabel == "Today" }
         assertEquals(periodBills.sumOf { it.totalPaise }, store.netSalesPaise(periodBills))
-        assertTrue(store.knownCostCoveragePercent(periodBills) < 100)
+        assertEquals(100, store.knownCostCoveragePercent(periodBills))
         assertTrue(store.bestSellerDetails().any { it.product.id == barcodeItem.id && it.quantity >= 2.0 })
         assertTrue(store.bestSellerDetails().any { it.product.id == looseItem.id && it.quantity == 1.5 })
     }
