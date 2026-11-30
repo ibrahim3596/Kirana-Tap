@@ -1,6 +1,7 @@
 package com.retailpos.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
@@ -246,7 +247,7 @@ fun SettingsPage(store: RetailMockStore, onBack: () -> Unit, onShopProfile: () -
             SectionTitle("Language")
             Text("Choose a preferred language.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             MutedText("Language selection is preview-only; translated interface strings will be connected in the localization stage.")
-            Row(horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
                 listOf("English", "हिन्दी", "తెలుగు").forEach { language ->
                     if (store.selectedLanguage == language) Button(onClick = { store.selectedLanguage = language }) { Text(language) }
                     else OutlinedButton(onClick = { store.selectedLanguage = language }) { Text(language) }
@@ -489,7 +490,7 @@ fun ProductEditorPage(
             FormField("SKU (optional)", sku, { sku = it }, "Your shop product code")
             FormField("Barcode (optional)", barcode, { barcode = it }, "Scan or type barcode")
             Text("Selling unit", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("pc", "kg", "g", "L", "ml").forEach { option ->
                     if (unit == option) Button(onClick = { unit = option }) { Text(option) }
                     else OutlinedButton(onClick = { unit = option }) { Text(option) }
@@ -658,7 +659,7 @@ fun LooseStockEntryPage(store: RetailMockStore, onBack: () -> Unit, onSaved: () 
         SurfaceCard {
             FormField("Item name", name, { name = it }, "e.g. Sugar, Toor Dal, Rice")
             Text("Unit", style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
                 listOf("kg", "g", "L", "ml").forEach { option ->
                     if (unit == option) Button(onClick = { unit = option }) { Text(option) }
                     else OutlinedButton(onClick = { unit = option }) { Text(option) }
@@ -889,7 +890,7 @@ fun CaptureReviewPage(
             }
             Text("Try a sample result", style = MaterialTheme.typography.labelLarge)
             Column(verticalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
                     listOf("Known", "Unknown barcode").forEach { item ->
                         if (scenario == item) Button(onClick = { scenario = item; recognitionReady = false }) { Text(item) }
                         else OutlinedButton(onClick = { scenario = item; recognitionReady = false }) { Text(item) }
@@ -933,7 +934,7 @@ fun CaptureReviewPage(
             FormField("Pack / variant", pack, { pack = it })
             FormField("Barcode", barcode, { barcode = it }, "Optional")
             Text("Selling unit", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
                 listOf("pc", "kg", "g", "L", "ml").forEach { option ->
                     if (unit == option) Button(onClick = { unit = option }) { Text(option) }
                     else OutlinedButton(onClick = { unit = option }) { Text(option) }
@@ -1356,13 +1357,13 @@ fun ExpensePage(store: RetailMockStore, onBack: () -> Unit, onSaved: () -> Unit)
             FormField("Expense name", title, { title = it }, "e.g. Electricity bill")
             Text("Category", style = MaterialTheme.typography.labelLarge)
             Column(verticalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
                     listOf("Utilities", "Rent", "Daily").forEach { option ->
                         if (category == option) Button(onClick = { category = option }) { Text(option) }
                         else OutlinedButton(onClick = { category = option }) { Text(option) }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
                     listOf("Travel", "Other").forEach { option ->
                         if (category == option) Button(onClick = { category = option }) { Text(option) }
                         else OutlinedButton(onClick = { category = option }) { Text(option) }
