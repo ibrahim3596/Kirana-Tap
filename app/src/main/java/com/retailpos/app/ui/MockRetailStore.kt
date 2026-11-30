@@ -514,7 +514,7 @@ class RetailMockStore {
             balancePaise = customers[index].balancePaise - amountPaise,
             lastActivity = "Payment received just now"
         )
-        customerEntries.add(0, DemoCustomerEntry("ce${System.nanoTime()}", customerId, "Collection", "Payment received", -amountPaise, "Just now"))
+        customerEntries.add(0, DemoCustomerEntry("ce${System.nanoTime()}", customerId, "Collection", "Payment received", -amountPaise, "Today · just now"))
         return true
     }
 
@@ -549,9 +549,21 @@ class RetailMockStore {
             balancePaise = customers[customerIndex].balancePaise - amount,
             lastActivity = "Payment received just now"
         )
-        customerEntries.add(0, DemoCustomerEntry("ce${System.nanoTime()}", sale.customerId, "Collection", "Paid · ${sale.number}", -amount, "Just now", sale.number))
+        customerEntries.add(0, DemoCustomerEntry("ce${System.nanoTime()}", sale.customerId, "Collection", "Paid · ${sale.number}", -amount, "Today · just now", sale.number))
         paidCreditBillIds.add(billId)
         return true
+    }
+
+    fun collectionsReceivedPaise(period: String): Long {
+        val entries = customerEntries.filter { it.kind == "Collection" }
+        val selected = when (period) {
+            "Today" -> entries.filter { it.timeLabel.startsWith("Today") || it.timeLabel == "Just now" }
+            "Week" -> entries.filter {
+                it.timeLabel.startsWith("Today") || it.timeLabel.startsWith("Yesterday") || it.timeLabel == "Just now"
+            }
+            else -> entries
+        }
+        return selected.sumOf { (-it.amountPaise).coerceAtLeast(0L) }
     }
 
     fun returnedQuantity(billId: String, productId: String): Double =

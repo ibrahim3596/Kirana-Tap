@@ -514,6 +514,7 @@ fun ReportsTab(
     val periodProfit = store.grossProfitPaise(periodBills)
     val costCoverage = store.knownCostCoveragePercent(periodBills)
     val periodExpenseTotal = periodExpenses.sumOf { it.amountPaise }
+    val periodCollections = store.collectionsReceivedPaise(reportRange)
     val operatingResult = periodProfit - periodExpenseTotal
     val periodIds = periodBills.map { it.id }.toSet()
     val returnedUnits = store.returns.filter { it.billId in periodIds }.sumOf { it.quantity }
@@ -531,8 +532,12 @@ fun ReportsTab(
                 MetricCard("Known gross profit", moneyPaise(periodProfit), "${costCoverage}% of lines have cost", Modifier.weight(1f), MaterialTheme.colorScheme.tertiary)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MetricCard("Udhaar", moneyPaise(store.totalReceivablePaise()), "Customers owe", Modifier.weight(1f))
+                MetricCard("Udhaar", moneyPaise(store.totalReceivablePaise()), "Customers still owe", Modifier.weight(1f))
+                MetricCard("Collected", moneyPaise(periodCollections), "Payments received · ${reportRange}", Modifier.weight(1f), MaterialTheme.colorScheme.tertiary)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetricCard("Expenses", moneyPaise(periodExpenseTotal), "${periodExpenses.size} entries", Modifier.weight(1f), ColorToken.Warning)
+                MetricCard("Net items", quantityLabel(netItemsSold), "After returns", Modifier.weight(1f))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetricCard("Net items sold", quantityLabel(netItemsSold), reportRange, Modifier.weight(1f))

@@ -228,6 +228,7 @@ The supplied Vanik/Vaanik walkthrough transcript is now the reference workflow f
 - [x] WL-072 — Pending items can be re-quantified on a bill without a false zero-stock limit; stocked products still enforce available stock.
 - [x] WL-073 — My Sales chart groups and totals real demo bills by day; it does not display fabricated trend values.
 - [x] WL-074 — Shop setup can return to the setup/join choice, and expense entry records the selected payment method.
+- [x] WL-075 — Paid credit orders and customer collections update a separate received-payments total without double-counting the original sale.
 
 ### Walkthrough acceptance
 - [ ] WL-060 — Complete owner signup → tutorial → shop setup → barcode stock → loose stock → Make Bill → Pending Items → My Sales → Udhaar Paid → Best Items → Profile.

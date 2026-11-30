@@ -85,8 +85,10 @@ class RetailMockStoreTest {
         val customer = requireNotNull(store.customer("c1"))
 
         assertTrue(customer.balancePaise > 0L)
+        val collectionsBefore = store.collectionsReceivedPaise("Today")
         assertTrue(store.markCreditBillPaid("b3"))
         assertEquals(0L, requireNotNull(store.customer("c1")).balancePaise)
+        assertEquals(collectionsBefore + 25_300L, store.collectionsReceivedPaise("Today"))
         assertFalse(store.markCreditBillPaid("b3"))
         assertTrue(store.paidCreditBillIds.contains("b3"))
         assertTrue(store.customerEntries.any { it.customerId == "c1" && it.kind == "Collection" })
