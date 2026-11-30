@@ -111,6 +111,14 @@ data class DemoCustomerEntry(
     val billNumber: String? = null
 )
 
+fun isValidRetailBarcode(value: String): Boolean {
+    val barcode = value.trim()
+    return barcode.length in setOf(8, 12, 13, 14) && barcode.all { it in '0'..'9' }
+}
+
+fun hasValidUnitPrecision(unit: String, quantity: Double): Boolean =
+    quantity.isFinite() && (unit != "pc" || quantity % 1.0 == 0.0)
+
 /**
  * In-memory UI prototype only. Nothing in this class is durable or a production financial record.
  * The later data stage will replace this provider with tested Room-backed repositories.
@@ -248,7 +256,8 @@ class RetailMockStore {
 
     fun setCartQuantity(productId: String, quantity: Double): Boolean {
         val p = product(productId) ?: return false
-        if (quantity <= 0.0) {
+        if (!hasValidUnitPrecision(p.unit, quantity) || quantity < 0.0) return false
+        if (quantity == 0.0) {
             cart.removeAll { it.productId == productId }
             billDiscountPaise = billDiscountPaise.coerceAtMost(cartSubtotalPaise())
             return true
@@ -350,7 +359,7 @@ class RetailMockStore {
     }
 
     fun createPendingBarcodeProduct(name: String, barcode: String, sellingPricePaise: Long): DemoProduct? {
-        if (name.isBlank() || barcode.isBlank() || sellingPricePaise <= 0) return null
+        if (name.isBlank() || !isValidRetailBarcode(barcode) || sellingPricePaise <= 0) return null
         if (products.any { !it.archived && it.barcode == barcode.trim() }) return null
         val item = DemoProduct(
             id = "p${System.nanoTime()}",
@@ -381,7 +390,7 @@ class RetailMockStore {
 
     fun completePendingProduct(productId: String, purchasePricePerPiecePaise: Long, remainingStock: Double): Boolean {
         val index = products.indexOfFirst { it.id == productId && it.pendingSetup }
-        if (index < 0 || purchasePricePerPiecePaise < 0L || remainingStock < 0.0) return false
+        if (index < 0 || purchasePricePerPiecePaise < 0L || !hasValidUnitPrecision("pc", remainingStock) || remainingStock < 0.0) return false
         val item = products[index]
         products[index] = item.copy(
             unitCostPaise = purchasePricePerPiecePaise,
@@ -415,9 +424,10 @@ class RetailMockStore {
 
     fun receiveStockBatch(productId: String, quantity: Double, totalPurchaseCostPaise: Long): Boolean {
         val index = products.indexOfFirst { it.id == productId && !it.pendingSetup }
-        if (index < 0 || quantity <= 0.0 || totalPurchaseCostPaise < 0L) return false
+        if (index < 0 || !hasValidUnitPrecision(products[index].unit, quantity) || quantity <= 0.0 || totalPurchaseCostPaise < 0L) return false
         val item = products[index]
         val newStock = item.stock + quantity
+        if (!newStock.isFinite()) return false
         val oldStockCost = (item.unitCostPaise * item.stock).roundToLong()
         val averageCost = if (newStock <= 0.0) 0L else
             ((oldStockCost + totalPurchaseCostPaise).toDouble() / newStock).roundToLong()
@@ -427,7 +437,7 @@ class RetailMockStore {
     }
 
     fun addLooseProduct(name: String, unit: String, quantity: Double, totalPurchaseCostPaise: Long, sellingPricePaise: Long): DemoProduct? {
-        if (name.isBlank() || unit !in listOf("kg", "g", "L", "ml") || quantity <= 0.0 || totalPurchaseCostPaise < 0L || sellingPricePaise <= 0L) return null
+        if (name.isBlank() || unit !in listOf("kg", "g", "L", "ml") || !quantity.isFinite() || quantity <= 0.0 || totalPurchaseCostPaise < 0L || sellingPricePaise <= 0L) return null
         val unitCost = (totalPurchaseCostPaise.toDouble() / quantity).roundToLong()
         val item = DemoProduct(
             id = "p${System.nanoTime()}",
@@ -462,8 +472,14 @@ class RetailMockStore {
         sku: String = "",
         mrpPaise: Long? = null
     ): DemoProduct? {
-        if (name.isBlank() || sellingPricePaise <= 0 || unitCostPaise < 0 || stock < 0 || lowStockAt < 0) return null
+        val resolvedUnit = unit.ifBlank { "pc" }
+        if (
+            name.isBlank() || sellingPricePaise <= 0 || unitCostPaise < 0 ||
+            !hasValidUnitPrecision(resolvedUnit, stock) || stock < 0.0 ||
+            !hasValidUnitPrecision(resolvedUnit, lowStockAt) || lowStockAt < 0.0
+        ) return null
         if (mrpPaise != null && mrpPaise < 0) return null
+        if (barcode.isNotBlank() && !isValidRetailBarcode(barcode)) return null
         if (barcode.isNotBlank() && products.any { it.barcode == barcode.trim() && it.id != id && !it.archived }) return null
         val existingIndex = id?.let { value -> products.indexOfFirst { it.id == value } } ?: -1
         val saved = DemoProduct(
@@ -471,16 +487,16 @@ class RetailMockStore {
             name = name.trim(),
             brand = brand.trim(),
             barcode = barcode.trim(),
-            unit = unit.ifBlank { "pc" },
+            unit = resolvedUnit,
             sellingPricePaise = sellingPricePaise,
             unitCostPaise = unitCostPaise,
             stock = stock,
             lowStockAt = lowStockAt,
             image = image.ifBlank { "📦" },
-            category = if (unit == "pc") "Packaged" else "Loose",
+            category = if (resolvedUnit == "pc") "Packaged" else "Loose",
             sku = sku.trim(),
             mrpPaise = mrpPaise,
-            isLoose = unit != "pc"
+            isLoose = resolvedUnit != "pc"
         )
         if (existingIndex >= 0) products[existingIndex] = saved else products.add(0, saved)
         return saved
@@ -493,8 +509,9 @@ class RetailMockStore {
         val index = products.indexOfFirst { it.id == productId }
         if (index < 0) return false
         val p = products[index]
+        if (!hasValidUnitPrecision(p.unit, quantityDelta) || quantityDelta == 0.0) return false
         val updated = p.stock + quantityDelta
-        if (updated < 0.0) return false
+        if (!updated.isFinite() || updated < 0.0) return false
         products[index] = p.copy(stock = updated)
         movements.add(0, DemoMovement("m${System.nanoTime()}", p.name, reason, quantityDelta, "Just now"))
         return true
