@@ -403,3 +403,10 @@ A source-level compact-layout audit found selector rows whose combined button wi
 - Removed eight redundant consecutive `performScrollTo()` calls from Home, Receipt and Profile journey tests. Each target is now scrolled into view once before interaction.
 - Commit: `ec425abd7180ffeb7dac6edf777bbd54a31ef7fe`.
 - Pending matching-head Compose compilation and emulator execution.
+
+
+### Twenty-fourth 30 November 2026 update — return search field/result semantics
+- Restored the second `INV-1048` text-node assertion in the return test. The return screen exposes the entered invoice number in both the editable search field and the matching original-sale row; index `[1]` targets the result row after the query field.
+- Added a comment documenting why the duplicate text-node index is intentional.
+- Commit: `14b9dfb58c0bf5dec7e2536f91d5ab327ba4cfb9`.
+- Pending latest-head Compose compilation and emulator verification.
