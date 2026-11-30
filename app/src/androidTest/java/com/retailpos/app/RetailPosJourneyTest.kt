@@ -98,6 +98,90 @@ class RetailPosJourneyTest {
     }
 
     @Test
+    fun ownerCanCompleteTheWalkthroughDailyShopJourney() {
+        completeOwnerOnboarding()
+        composeTestRuleShopSetup("Walkthrough Demo")
+
+        composeRule.onNodeWithText("Stock Barcode Items").performScrollTo().performClick()
+        composeRule.onNodeWithText("Simulate scan · Unknown item").performClick()
+        composeRule.onNodeWithText("Product name").performScrollTo().performTextInput("Dairy Milk 20g")
+        composeRule.onNodeWithText("Total amount paid to distributor (₹)").performScrollTo().performTextInput("60")
+        composeRule.onNodeWithText("Number of pieces purchased").performScrollTo().performTextInput("10")
+        composeRule.onNodeWithText("Selling price per piece (₹)").performScrollTo().performTextInput("12")
+        captureScreen("walkthrough-barcode-stock")
+        composeRule.onNodeWithText("Add to shop stock").performScrollTo().performClick()
+
+        composeRule.onNodeWithText("Stock Loose Items").performScrollTo().performClick()
+        composeRule.onNodeWithText("Item name").performScrollTo().performTextInput("Sugar")
+        composeRule.onNodeWithText("Total amount paid to distributor (₹)").performScrollTo().performTextInput("50")
+        composeRule.onNodeWithText("Quantity purchased (kg)").performScrollTo().performTextInput("5")
+        composeRule.onNodeWithText("Selling price per kg (₹)").performScrollTo().performTextInput("15")
+        captureScreen("walkthrough-loose-stock")
+        composeRule.onNodeWithText("Add loose item to stock").performScrollTo().performClick()
+
+        composeRule.onNodeWithText("Make Bill").performScrollTo().performClick()
+        composeRule.onNodeWithText("Dairy Milk 20g").performScrollTo().performClick()
+        composeRule.onNodeWithText("Resolve barcode").performClick()
+        composeRule.onNodeWithText("Continue to payment ·", substring = true).performScrollTo().performClick()
+        composeRule.onNodeWithText("Complete demo sale").performScrollTo().performClick()
+        composeRule.onNodeWithText("Receipt").assertIsDisplayed()
+        captureScreen("walkthrough-known-barcode-receipt")
+        composeRule.onNodeWithText("‹ Back").performClick()
+
+        composeRule.onNodeWithText("Scan barcode").performScrollTo().performClick()
+        composeRule.onNodeWithText("Test barcode value").performScrollTo().performTextReplacement("8900000000001")
+        composeRule.onNodeWithText("Resolve barcode").performClick()
+        composeRule.onNodeWithText("Unknown barcode").assertIsDisplayed()
+        composeRule.onNodeWithText("Product name").performScrollTo().performTextReplacement("Chips 10g")
+        composeRule.onNodeWithText("Selling price per piece (₹)").performScrollTo().performTextInput("5")
+        composeRule.onNodeWithText("Add to current bill").performScrollTo().performClick()
+        composeRule.onNodeWithText("Continue to payment ·", substring = true).performScrollTo().performClick()
+        composeRule.onNodeWithText("Complete demo sale").performScrollTo().performClick()
+        composeRule.onNodeWithText("Receipt").assertIsDisplayed()
+        captureScreen("walkthrough-unknown-barcode-receipt")
+        composeRule.onNodeWithText("‹ Back").performClick()
+
+        composeRule.onNodeWithText("Home").performClick()
+        composeRule.onNodeWithText("Review pending items").performScrollTo().performClick()
+        composeRule.onNodeWithText("Pending Items").assertIsDisplayed()
+        composeRule.onNodeWithText("Purchase price per piece (₹)").performScrollTo().performTextInput("3")
+        composeRule.onNodeWithText("Quantity currently left in your shop").performScrollTo().performTextReplacement("5")
+        captureScreen("walkthrough-pending-items")
+        composeRule.onNodeWithText("Save item to stock").performScrollTo().performClick()
+        composeRule.onNodeWithText("Item added to stock").assertIsDisplayed()
+        composeRule.onNodeWithText("Done").performClick()
+        composeRule.onNodeWithText("No pending items").assertIsDisplayed()
+        composeRule.onNodeWithText("‹ Back").performClick()
+
+        composeRule.onNodeWithText("Bill").performClick()
+        composeRule.onNodeWithText("Maggi 2-Minute Noodles").performScrollTo()
+        composeRule.onNodeWithText("Add").performClick()
+        composeRule.onNodeWithText("Continue to payment ·", substring = true).performScrollTo().performClick()
+        composeRule.onNodeWithText("Udhaar").performClick()
+        composeRule.onNodeWithText("Manoj Kumar").performClick()
+        captureScreen("walkthrough-udhaar-payment")
+        composeRule.onNodeWithText("Complete demo sale").performScrollTo().performClick()
+        composeRule.onNodeWithText("Receipt").assertIsDisplayed()
+        composeRule.onNodeWithText("Payment: Udhaar").assertIsDisplayed()
+        composeRule.onNodeWithText("‹ Back").performClick()
+
+        composeRule.onNodeWithText("Sales").performClick()
+        composeRule.onNodeWithText("Paid").performScrollTo().performClick()
+        composeRule.onNodeWithText("Paid").assertIsDisplayed()
+
+        composeRule.onNodeWithText("Home").performClick()
+        composeRule.onNodeWithText("My Sales").performScrollTo()
+        composeRule.onNodeWithText("Best Items").performScrollTo().performClick()
+        composeRule.onNodeWithText("Best Items").assertIsDisplayed()
+        captureScreen("walkthrough-best-items")
+
+        composeRule.onNodeWithText("‹ Back").performClick()
+        composeRule.onNodeWithText("Profile").performClick()
+        composeRule.onNodeWithText("Profile").assertIsDisplayed()
+        captureScreen("walkthrough-profile")
+    }
+
+    @Test
     fun cashierCanAddStockedItemCompleteCashBillAndViewReceipt() {
         completeOwnerOnboarding()
         composeRule.onNodeWithText("Set up a shop").performScrollTo().performClick()
