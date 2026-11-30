@@ -428,3 +428,14 @@ A source-level compact-layout audit found selector rows whose combined button wi
 - The previous run is not cancelled or altered; this change only isolates new verification runs.
 - Commit: `a98108d8f0c2d2718f39a282bbeec55c20a8cf34`.
 - Verify that the next run starts with matrix jobs for both `compact` and `standard` and matches the latest branch head.
+
+
+### Twenty-seventh 30 November 2026 update — dashboard secondary route coverage
+- Added `dashboardRecentBillDetailsLowStockAndReportsLinksWork` to the Compose journey suite.
+- The test covers three dashboard routes that were visible but not explicitly exercised:
+  - Home low-stock `View all` → Stock tab.
+  - A recent seeded bill's `Details` action → its original receipt.
+  - The `My Sales` link in the Recent bills section → Reports.
+- It captures a dedicated `dashboard-recent-bill-details` screenshot.
+- Commit: `fa17cef5efdd1686d9d0464fd2adb5db2cccd599`.
+- Run172 is already testing the previous test suite revision; this coverage is queued for the next branch-head matrix run.
