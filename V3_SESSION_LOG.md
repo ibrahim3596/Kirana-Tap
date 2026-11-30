@@ -363,3 +363,10 @@ A source-level compact-layout audit found selector rows whose combined button wi
 - Expense journey now scrolls the newly-added `Internet bill` row into view before asserting it.
 - Commit: `076727d338d21a52a397649d0d3ccfa34601f27a`.
 - The changed tests require latest-head Compose compilation and both emulator profiles. No acceptance gate is marked complete from this source-only edit.
+
+
+### Eighteenth 30 November 2026 update — capture save destination assertion
+- Confirmed from the app navigation callback that saving a corrected capture product returns to the Products tab. The journey test incorrectly expected the Product Editor's `Product information` section after save.
+- Updated `ownerCanCorrectLowConfidenceCaptureBeforeSaving` to assert the Products screen and the saved `Corrected biscuits` catalogue item.
+- Commit: `3badafd8f6176e3ea0ea2b80024821538dcbe8c9`.
+- Pending matching-head Compose compilation and compact/standard emulator execution.
