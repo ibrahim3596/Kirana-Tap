@@ -206,7 +206,7 @@ private fun FormField(
 }
 
 private fun rupeesToPaise(value: String): Long? =
-    value.trim().replace(",", "").toDoubleOrNull()?.takeIf { it >= 0.0 }?.let { (it * 100.0).roundToLong() }
+    value.trim().replace(",", "").toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }?.let { (it * 100.0).roundToLong() }
 
 @Composable
 fun SettingsPage(store: RetailMockStore, onBack: () -> Unit, onShopProfile: () -> Unit, onTutorial: () -> Unit) {
@@ -508,7 +508,11 @@ fun ProductEditorPage(
             val stockValue = stock.toDoubleOrNull()
             val lowValue = low.toDoubleOrNull()
             if (name.isBlank()) error = "Product name is required."
-            else if (sellingPaise == null || sellingPaise <= 0L || costPaise == null || (mrp.isNotBlank() && mrpPaise == null) || stockValue == null || lowValue == null || stockValue < 0 || lowValue < 0) {
+            else if (barcode.isNotBlank() && !isValidRetailBarcode(barcode)) {
+                error = "Use an 8, 12, 13 or 14 digit retail barcode, or leave the field blank."
+            } else if (unit == "pc" && ((stockValue != null && !hasValidUnitPrecision(unit, stockValue)) || (lowValue != null && !hasValidUnitPrecision(unit, lowValue)))) {
+                error = "Piece stock and low-stock thresholds must be whole numbers."
+            } else if (sellingPaise == null || sellingPaise <= 0L || costPaise == null || (mrp.isNotBlank() && mrpPaise == null) || stockValue == null || lowValue == null || stockValue < 0 || lowValue < 0 || !stockValue.isFinite() || !lowValue.isFinite()) {
                 error = "Selling price must be greater than zero; enter valid purchase cost and quantities."
             } else {
                 val result = store.saveProduct(productId, name, brand, barcode, unit, sellingPaise, costPaise, stockValue, lowValue, original?.image ?: "📦", sku, mrpPaise)
@@ -612,9 +616,10 @@ fun BarcodeStockEntryPage(
                 val selling = rupeesToPaise(sellingPrice)
                 when {
                     barcode.isBlank() -> error = "Scan or enter the barcode."
+                    !isValidRetailBarcode(barcode) -> error = "Use an 8, 12, 13 or 14 digit retail barcode. QR/payment payloads are not product barcodes."
                     name.isBlank() -> error = "Enter the product name."
-                    qty == null || qty <= 0.0 || batchCost == null || selling == null || selling <= 0L ->
-                        error = "Enter valid purchase total, quantity and selling price."
+                    qty == null || qty <= 0.0 || !hasValidUnitPrecision("pc", qty) || batchCost == null || selling == null || selling <= 0L ->
+                        error = "Enter valid purchase total, a whole-number piece count and selling price."
                     existing != null -> {
                         val received = store.receiveStockBatch(existing.id, qty, batchCost)
                         if (received) {
@@ -691,7 +696,8 @@ fun UnknownBarcodeSalePage(store: RetailMockStore, barcode: String, onBack: () -
             if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
             PrimaryAction("Add to current bill", Modifier.fillMaxWidth()) {
                 val amount = rupeesToPaise(price)
-                if (name.isBlank() || amount == null || amount <= 0L) error = "Enter a product name and selling price."
+                if (!isValidRetailBarcode(barcode)) error = "This is not a supported retail barcode. QR/payment payloads cannot be sold as product barcodes."
+                else if (name.isBlank() || amount == null || amount <= 0L) error = "Enter a product name and selling price."
                 else {
                     val item = store.createPendingBarcodeProduct(name, barcode, amount)
                     if (item == null) error = "This barcode is already saved or the item details are invalid."
@@ -719,8 +725,9 @@ private fun PendingItemCard(store: RetailMockStore, product: DemoProduct, onSave
         PrimaryAction("Save item to stock", Modifier.fillMaxWidth()) {
             val cost = rupeesToPaise(purchasePrice)
             val qty = remainingStock.toDoubleOrNull()
-            if (cost == null || qty == null || qty < 0.0) error = "Enter a valid purchase price and remaining quantity."
-            else if (store.completePendingProduct(product.id, cost, qty)) onSaved()
+            if (cost == null || qty == null || qty < 0.0 || !hasValidUnitPrecision("pc", qty)) {
+                error = "Enter a valid purchase price and a whole-number remaining piece count."
+            } else if (store.completePendingProduct(product.id, cost, qty)) onSaved()
             else error = "This pending item could not be completed."
         }
     }
@@ -803,6 +810,7 @@ fun BarcodeScannerPage(
                 val match = store.productByBarcode(barcode)
                 when {
                     barcode.isBlank() -> error = "Scan or enter a barcode first."
+                    !isValidRetailBarcode(barcode) -> error = "Use an 8, 12, 13 or 14 digit retail barcode. QR/payment payloads are not product barcodes."
                     match != null -> onKnownProduct(match.id)
                     pendingMatch != null -> onKnownProduct(pendingMatch.id)
                     else -> onUnknownBarcode(barcode.trim())
@@ -932,20 +940,32 @@ fun CaptureReviewPage(
                 val stockValue = openingStock.toDoubleOrNull()
                 val sellingValue = rupeesToPaise(selling)
                 val costValue = rupeesToPaise(cost)
-                val result = if (stockValue != null && stockValue >= 0 && sellingValue != null && sellingValue > 0L && costValue != null) {
+                val result = if (
+                    stockValue != null && stockValue >= 0.0 && hasValidUnitPrecision(unit, stockValue) &&
+                    (barcode.isBlank() || isValidRetailBarcode(barcode)) &&
+                    sellingValue != null && sellingValue > 0L && costValue != null
+                ) {
                     store.saveProduct(null, name, brand, barcode, unit, sellingValue, costValue, stockValue, 5.0, "📦")
                 } else null
-                if (result == null) notice = "Enter valid stock, selling price and purchase cost."
+                if (barcode.isNotBlank() && !isValidRetailBarcode(barcode)) notice = "Use an 8, 12, 13 or 14 digit retail barcode, or leave the field blank."
+                else if (unit == "pc" && stockValue != null && !hasValidUnitPrecision(unit, stockValue)) notice = "Piece stock must be entered as a whole number."
+                else if (result == null) notice = "Enter valid stock, selling price and purchase cost."
                 else onSaved(result.id)
             }
             SecondaryAction("Save and add to current bill (demo)", Modifier.fillMaxWidth()) {
                 val stockValue = openingStock.toDoubleOrNull()
                 val sellingValue = rupeesToPaise(selling)
                 val costValue = rupeesToPaise(cost)
-                val saved = if (stockValue != null && stockValue >= 1 && sellingValue != null && sellingValue > 0L && costValue != null) {
+                val saved = if (
+                    stockValue != null && stockValue >= 1.0 && hasValidUnitPrecision(unit, stockValue) &&
+                    (barcode.isBlank() || isValidRetailBarcode(barcode)) &&
+                    sellingValue != null && sellingValue > 0L && costValue != null
+                ) {
                     store.saveProduct(null, name, brand, barcode, unit, sellingValue, costValue, stockValue, 5.0, "📦")
                 } else null
-                if (saved == null) notice = "Enter valid prices and at least one unit of opening stock to add this product to the bill."
+                if (barcode.isNotBlank() && !isValidRetailBarcode(barcode)) notice = "Use an 8, 12, 13 or 14 digit retail barcode."
+                else if (unit == "pc" && stockValue != null && !hasValidUnitPrecision(unit, stockValue)) notice = "Piece stock must be entered as a whole number."
+                else if (saved == null) notice = "Enter valid prices and at least one unit of opening stock to add this product to the bill."
                 else onAddToBill(saved.id)
             }
         }
@@ -1254,6 +1274,8 @@ fun StockReceivePage(store: RetailMockStore, productId: String?, onBack: () -> U
             val price = rupeesToPaise(sellingPrice)
             if (product == null || qty == null || qty <= 0.0 || batchCost == null || price == null || price <= 0L) {
                 error = "Enter a valid quantity, total purchase cost and selling price."
+            } else if (!hasValidUnitPrecision(product.unit, qty)) {
+                error = "Piece-item quantities must be whole numbers."
             } else if (store.receiveStockBatch(product.id, qty, batchCost) && store.updateProductSellingPrice(product.id, price)) {
                 onSaved()
             } else error = "Stock could not be received."
@@ -1295,7 +1317,8 @@ fun StockAdjustPage(store: RetailMockStore, productId: String?, onBack: () -> Un
         PrimaryAction("Save adjustment (demo)", Modifier.fillMaxWidth()) {
             val qty = quantity.toDoubleOrNull()
             val delta = if (direction == "Increase") qty else qty?.let { -it }
-            if (product == null || delta == null || delta == 0.0) error = "Enter a valid quantity."
+            if (product == null || delta == null || delta == 0.0 || !delta.isFinite()) error = "Enter a valid quantity."
+            else if (!hasValidUnitPrecision(product.unit, delta)) error = "Piece-item quantities must be whole numbers."
             else if (store.adjustStock(product.id, delta, reason)) onSaved()
             else error = "Stock cannot become negative."
         }
