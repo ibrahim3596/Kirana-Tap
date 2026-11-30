@@ -1,6 +1,8 @@
 package com.retailpos.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -195,7 +197,7 @@ fun SellTab(
                 SecondaryAction("Scan barcode", Modifier.weight(1f), onScanBarcode)
                 SecondaryAction("Clear bill", Modifier.weight(1f)) { store.clearCart(); discountInput = ""; cartError = null }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
                 listOf("All", "Barcode Items", "Loose Items").forEach { option ->
                     val key = when (option) { "Barcode Items" -> "Barcode"; "Loose Items" -> "Loose"; else -> "All" }
                     if (productMode == key) Button(onClick = { productMode = key }) { Text(option) }
@@ -440,13 +442,13 @@ fun StockTab(
                 PrimaryAction("Stock Loose Items", Modifier.weight(1f), onClick = onStockLoose)
             }
             SearchField(store.searchQuery, { store.searchQuery = it }, "Search stock items")
-            Row(horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
                 listOf("All", "Barcode", "Loose").forEach { option ->
                     if (stockType == option) Button(onClick = { stockType = option }) { Text(option) }
                     else OutlinedButton(onClick = { stockType = option }) { Text(option) }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
                 listOf("All", "Low", "Out").forEach { option ->
                     if (stockFilter == option) Button(onClick = { stockFilter = option }) { Text(option) }
                     else OutlinedButton(onClick = { stockFilter = option }) { Text(option) }
@@ -552,7 +554,7 @@ fun ReportsTab(
     LazyColumn(modifier = Modifier.padding(horizontal = RetailSpacing.screenHorizontal).imePadding(), verticalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap)) {
         item {
             ScreenTitle("My Sales", "Track sales, credit and profit", trailing = { TextButton(onClick = onExpense) { Text("＋ Expense") } })
-            Row(horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
                 listOf("Today", "Week", "All time").forEach { range ->
                     if (reportRange == range) Button(onClick = { reportRange = range }) { Text(range) }
                     else OutlinedButton(onClick = { reportRange = range }) { Text(range) }
