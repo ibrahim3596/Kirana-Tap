@@ -58,14 +58,24 @@ fun ScreenTitle(
 }
 
 @Composable
-fun SectionTitle(title: String, action: String? = null, onAction: (() -> Unit)? = null) {
+fun SectionTitle(
+    title: String,
+    action: String? = null,
+    onAction: (() -> Unit)? = null,
+    actionTestTag: String? = null
+) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(top = RetailSpacing.sm, bottom = RetailSpacing.xs),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        if (action != null && onAction != null) TextButton(onClick = onAction) { Text(action) }
+        if (action != null && onAction != null) {
+            TextButton(
+                onClick = onAction,
+                modifier = if (actionTestTag == null) Modifier else Modifier.testTag(actionTestTag)
+            ) { Text(action) }
+        }
     }
 }
 
