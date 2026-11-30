@@ -707,8 +707,9 @@ class RetailMockStore {
     fun totalReceivablePaise(): Long = customers.sumOf { it.balancePaise }
     fun lowStockProducts(): List<DemoProduct> = products.filter { !it.archived && !it.pendingSetup && it.stock <= it.lowStockAt }
 
-    fun bestSellerDetails(): List<DemoBestSeller> {
-        val allLines = bills.flatMap { sale -> sale.lines.map { sale to it } }
+    fun bestSellerDetails(periodBills: List<DemoBill> = bills): List<DemoBestSeller> {
+        val periodBillIds = periodBills.map { it.id }.toSet()
+        val allLines = periodBills.flatMap { sale -> sale.lines.map { sale to it } }
         return allLines.groupBy { it.second.productId }.mapNotNull { (productId, entries) ->
             val product = product(productId) ?: return@mapNotNull null
             val soldQuantity = entries.sumOf { it.second.quantity }
@@ -728,7 +729,7 @@ class RetailMockStore {
                     ((line.unitPricePaise - line.unitCostPaise) * line.quantity).roundToLong() - lineDiscount
                 }
             }
-            val returned = returns.filter { it.productId == productId }
+            val returned = returns.filter { it.productId == productId && it.billId in periodBillIds }
             val returnedQuantity = returned.sumOf { it.quantity }
             val returnedRevenue = returned.sumOf { it.refundPaise }
             val returnedProfit = returned.sumOf { item ->
