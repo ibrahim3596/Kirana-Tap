@@ -19,12 +19,15 @@
 
 The V3 app is a Jetpack Compose Android prototype. The visible flows are still backed by an in-memory demo provider. A successful UI test does not mean the app has production persistence, authentication, camera scanning, payments, WhatsApp, or multi-device sync.
 
-### Current branch head after the latest test fix
+### Current branch source and verification state
 
-- Commit: `7e98aae8fbdaf53a1ec3ae44ec82bf07f9dc7269`
-- Message: `test(v3): fix Compose test node collection API`
-- Changed file: `app/src/androidTest/java/com/retailpos/app/RetailPosJourneyTest.kt`
-- CI for this exact commit: **not yet verified at the time of this update**. Check GitHub Actions before assuming any test passed.
+- Latest source/test commit: `0d91939aa36840ae34f8da80a69991576f645f5a`
+- Message: `test(v3): capture screenshots from activity window`
+- Latest handoff-log commit (current branch head at last check): `aea2e48e71a553fc2c95f5f90f37c5921980af1c`
+- Active CI run 111: `46415030235`, job `141835567181`, testing earlier commit `f69d9a6f18c732e97394d255fd8ebf45c7b03049`.
+- Run 111 has passed APK assembly, JVM unit tests, lint and Compose UI test-source compilation. Its emulator test step was still in progress at the last check.
+- Latest queued CI run 118: `46416743443`, head `aea2e48e71a553fc2c95f5f90f37c5921980af1c`, pending behind run 111. This run contains the current source/test fixes and the session log update.
+- No green emulator result exists yet for the latest source head. Do not mark UI sign-off or screenshot review complete until a matching-head run passes and artifacts are inspected.
 
 Latest completed CI before this fix:
 - Workflow run **109**, ID `46402618421`
@@ -220,3 +223,9 @@ Physical device checks remain distinct from emulator/source checks. Never claim 
 - This avoids ambiguity when multiple Compose roots exist (for example overlays or IME roots), and fails with a clear size message if the Activity window is not laid out.
 - Commit: `0d91939aa36840ae34f8da80a69991576f645f5a`.
 - The change has not yet been compiled or exercised by CI. Wait for a latest-head run before treating it as verified.
+
+
+### Verification queue snapshot — 30 November 2026
+- Active run 111 is older than the latest source; it is being kept to capture test evidence without discarding the active emulator job.
+- Latest-head run 118 is queued. Pushes while a run is active may replace the single pending workflow execution; avoid additional commits until run 111 completes unless a blocking defect is found.
+- The current branch now contains the lazy-list interaction updates, radio-row accessibility semantics, and Activity-window screenshot capture. Their build/unit/lint/Compose-test-source results are not all verified together on the latest commit yet.
