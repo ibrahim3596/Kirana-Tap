@@ -139,4 +139,29 @@ class RetailMockStoreTest {
         assertEquals(600L, best.revenuePaise)
         assertEquals(75L, best.profitPaise)
     }
+    @Test
+    fun customerCreditCanBeResolvedByMobileWithoutDuplicates() {
+        val store = RetailMockStore()
+
+        val created = requireNotNull(store.getOrCreateCustomerByPhone("+91 90000 12345", "Walk-in"))
+        val countAfterCreate = store.customers.size
+        val existing = requireNotNull(store.getOrCreateCustomerByPhone("9000012345", "Different name"))
+
+        assertEquals(created.id, existing.id)
+        assertEquals(countAfterCreate, store.customers.size)
+        assertNull(store.getOrCreateCustomerByPhone("12345"))
+    }
+
+    @Test
+    fun joiningCodeIsSixDigitsAndCanBeEnteredInPrototype() {
+        val store = RetailMockStore()
+        val code = store.makeJoiningCode()
+
+        assertEquals(6, code.length)
+        assertTrue(code.all(Char::isDigit))
+        assertTrue(store.joinShop(code))
+        assertEquals(code, store.joinedShopCode)
+        assertFalse(store.joinShop("12345"))
+    }
+
 }

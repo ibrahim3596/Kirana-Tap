@@ -19,7 +19,7 @@ This checklist is the execution tracker. Update it in the same commit as each co
 
 ## 1. Design system and app shell
 
-- [ ] UI-010 — Finalise brand palette, semantic colors, typography, spacing, corner radius and elevation.
+- [x] UI-010 — Finalise warm-orange primary CTAs, teal support colour, semantic states, typography, spacing, corner radius and elevation tokens.
 - [x] UI-011 — Build reusable buttons, text fields, search, cards, status tags, list rows, dialogs and empty states.
 - [x] UI-012 — Build responsive screen headers and owner-focused navigation.
 - [x] UI-013 — Add back navigation and overlay/sheet conventions for secondary screens.
@@ -222,6 +222,8 @@ The supplied Vanik/Vaanik walkthrough transcript is now the reference workflow f
 - [x] WL-066 — Receipt offers separate WhatsApp-share and reprint previews; neither claims an external action was completed.
 - [x] WL-067 — Owner-auth and shop-choice screens do not expose a misleading Back action; setup can be exited deliberately to the choice screen.
 - [x] WL-068 — Completing a pending item backfills its purchase cost into the earlier demo sale line so its known profit can be calculated.
+- [x] WL-069 — Cart line opens an exact-quantity editor with unit-aware validation (whole pieces, decimal loose goods and available-stock limit).
+- [x] WL-070 — Barcode-stock entry has a sample scan action for UI review while physical camera scanning remains a later device task.
 
 ### Walkthrough acceptance
 - [ ] WL-060 — Complete owner signup → tutorial → shop setup → barcode stock → loose stock → Make Bill → Pending Items → My Sales → Udhaar Paid → Best Items → Profile.

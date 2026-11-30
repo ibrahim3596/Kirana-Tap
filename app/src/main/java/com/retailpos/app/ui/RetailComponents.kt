@@ -31,6 +31,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.retailpos.app.ui.theme.RetailElevation
+import com.retailpos.app.ui.theme.RetailRadii
+import com.retailpos.app.ui.theme.RetailSpacing
 
 @Composable
 fun ScreenTitle(
@@ -39,7 +42,7 @@ fun ScreenTitle(
     trailing: (@Composable () -> Unit)? = null
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp),
+        modifier = Modifier.fillMaxWidth().padding(bottom = RetailSpacing.lg),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -54,7 +57,7 @@ fun ScreenTitle(
 @Composable
 fun SectionTitle(title: String, action: String? = null, onAction: (() -> Unit)? = null) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = RetailSpacing.sm, bottom = RetailSpacing.xs),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -74,10 +77,10 @@ fun MetricCard(
     Card(
         modifier = modifier,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        shape = RoundedCornerShape(18.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        shape = RoundedCornerShape(RetailRadii.card),
+        elevation = CardDefaults.cardElevation(defaultElevation = RetailElevation.card)
     ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Column(modifier = Modifier.padding(RetailSpacing.md), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (supporting != null) Text(supporting, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -108,8 +111,8 @@ fun PrimaryAction(
     Button(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.height(52.dp),
-        shape = RoundedCornerShape(14.dp),
+        modifier = modifier.height(RetailSpacing.actionHeight),
+        shape = RoundedCornerShape(RetailRadii.field),
         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
     ) {
         Text(text, fontWeight = FontWeight.SemiBold)
@@ -120,7 +123,7 @@ fun PrimaryAction(
 fun SecondaryAction(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     OutlinedButton(
         onClick = onClick,
-        modifier = modifier.height(50.dp),
+        modifier = modifier.height(RetailSpacing.actionHeight),
         shape = RoundedCornerShape(14.dp)
     ) { Text(text, fontWeight = FontWeight.SemiBold) }
 }
@@ -138,7 +141,7 @@ fun SearchField(
         modifier = modifier.fillMaxWidth(),
         placeholder = { Text(placeholder, color = MaterialTheme.colorScheme.onSurfaceVariant) },
         singleLine = true,
-        shape = RoundedCornerShape(15.dp),
+        shape = RoundedCornerShape(RetailRadii.field),
         colors = OutlinedTextFieldDefaults.colors(
             unfocusedContainerColor = MaterialTheme.colorScheme.surface,
             focusedContainerColor = MaterialTheme.colorScheme.surface,

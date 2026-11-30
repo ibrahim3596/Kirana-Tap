@@ -826,7 +826,8 @@ fun PaymentPage(
     var cashReceived by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf<String?>(null) }
     val total = store.cartTotalPaise()
-    val receivedPaise = rupeesToPaise(cashReceived) ?: total
+    val cashAmountPaise = if (cashReceived.isBlank()) total else rupeesToPaise(cashReceived)
+    val receivedPaise = cashAmountPaise ?: 0L
 
     OverlayFrame("Collect payment", "Choose how the customer is paying", onBack) {
         SurfaceCard {
@@ -861,7 +862,11 @@ fun PaymentPage(
             SurfaceCard {
                 FormField("Cash received (₹)", cashReceived, { cashReceived = it }, "Amount received", numeric = true)
                 Text("Change due: ${moneyPaise((receivedPaise - total).coerceAtLeast(0L))}", fontWeight = FontWeight.Bold)
-                if (receivedPaise < total) Text("Amount received is less than the bill total.", color = MaterialTheme.colorScheme.error)
+                if (cashReceived.isNotBlank() && cashAmountPaise == null) {
+                    Text("Enter a valid cash amount.", color = MaterialTheme.colorScheme.error)
+                } else if (receivedPaise < total) {
+                    Text("Amount received is less than the bill total.", color = MaterialTheme.colorScheme.error)
+                }
             }
         }
         if (method == "Udhaar") {
@@ -903,7 +908,7 @@ fun PaymentPage(
         }
         if (method == "UPI") InfoBanner("Prototype only: this preview does not open a UPI app, send a payment request or confirm money received.")
         InfoBanner("Demo checkout only. No real payment or permanent sale record will be created.")
-        PrimaryAction("Update · Create digital bill", Modifier.fillMaxWidth(), enabled = total > 0L && (method != "Udhaar" || customerId != null) && (method != "Cash" || receivedPaise >= total)) {
+        PrimaryAction("Update · Create digital bill", Modifier.fillMaxWidth(), enabled = total > 0L && (method != "Udhaar" || customerId != null) && (method != "Cash" || (cashAmountPaise != null && receivedPaise >= total))) {
             onComplete(method, customerId)
         }
         if (notice != null) Text(notice.orEmpty(), color = MaterialTheme.colorScheme.error)
@@ -984,7 +989,7 @@ fun CustomerDetailPage(store: RetailMockStore, customerId: String, onBack: () ->
                 FormField("Phone number", phone, { phone = it }, "10-digit phone")
                 PrimaryAction("Save customer", Modifier.fillMaxWidth()) {
                     val saved = store.saveCustomer(name, phone)
-                    if (saved == null) notice = "Enter the customer's name and phone number."
+                    if (saved == null) notice = "Enter a name and valid 10-digit mobile number. A customer with this number may already exist; select them from the Udhaar list instead."
                     else onBack()
                 }
             }

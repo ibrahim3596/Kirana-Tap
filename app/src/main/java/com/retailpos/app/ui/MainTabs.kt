@@ -153,6 +153,8 @@ fun SellTab(
     var productMode by remember { mutableStateOf("All") }
     var cartError by remember { mutableStateOf<String?>(null) }
     var showRecoveryPreview by remember { mutableStateOf(false) }
+    var quantityEditorProductId by remember { mutableStateOf<String?>(null) }
+    var quantityEditorValue by remember { mutableStateOf("") }
     val billProducts = store.filteredProducts().filter { product ->
         when (productMode) {
             "Barcode" -> !product.isLoose
@@ -224,32 +226,12 @@ fun SellTab(
                         Text(product.name, fontWeight = FontWeight.SemiBold)
                         Text("${moneyPaise(product.sellingPricePaise)} / ${product.unit}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    if (product.unit == "pc") {
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(quantityLabel(line.quantity) + " " + product.unit, fontWeight = FontWeight.Bold)
                         TextButton(onClick = {
-                            if (!store.setCartQuantity(product.id, line.quantity - 1)) cartError = "Quantity could not be updated."
-                            else cartError = null
-                        }) { Text("−") }
-                        Text(quantityLabel(line.quantity), fontWeight = FontWeight.Bold)
-                        TextButton(onClick = {
-                            if (!store.setCartQuantity(product.id, line.quantity + 1)) cartError = "Only ${quantityLabel(product.stock)} ${product.unit} is available."
-                            else cartError = null
-                        }) { Text("+") }
-                    } else {
-                        var looseQuantity by remember(line.quantity) { mutableStateOf(quantityLabel(line.quantity)) }
-                        OutlinedTextField(
-                            value = looseQuantity,
-                            onValueChange = { value ->
-                                looseQuantity = value
-                                value.toDoubleOrNull()?.takeIf { it > 0 }?.let {
-                                    if (!store.setCartQuantity(product.id, it)) cartError = "Requested quantity exceeds available stock."
-                                    else cartError = null
-                                }
-                                if (value.isNotBlank() && value.toDoubleOrNull() == null) cartError = "Enter a valid decimal quantity."
-                            },
-                            modifier = Modifier.width(78.dp),
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
-                        )
+                            quantityEditorProductId = product.id
+                            quantityEditorValue = quantityLabel(line.quantity)
+                        }) { Text("Change quantity") }
                     }
                     TextButton(onClick = { store.removeFromCart(product.id) }) { Text("×") }
                 }
@@ -296,6 +278,52 @@ fun SellTab(
                     if (cartError != null) Text(cartError.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     MutedText("Product selling prices come from Product details. A bill discount applies to this bill only.")
                 }
+            }
+        }
+        item {
+            val editingProduct = quantityEditorProductId?.let { store.product(it) }
+            if (editingProduct != null) {
+                AlertDialog(
+                    onDismissRequest = { quantityEditorProductId = null },
+                    title = { Text("Change quantity") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(editingProduct.name, fontWeight = FontWeight.SemiBold)
+                            OutlinedTextField(
+                                value = quantityEditorValue,
+                                onValueChange = { quantityEditorValue = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                label = { Text("Quantity (${editingProduct.unit})") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                            )
+                            MutedText("Available: ${quantityLabel(editingProduct.stock)} ${editingProduct.unit}")
+                            if (cartError != null) Text(cartError.orEmpty(), color = MaterialTheme.colorScheme.error)
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            val quantity = quantityEditorValue.toDoubleOrNull()
+                            when {
+                                quantity == null || quantity <= 0.0 ->
+                                    cartError = "Enter a quantity greater than zero."
+                                editingProduct.unit == "pc" && quantity % 1.0 != 0.0 ->
+                                    cartError = "Piece quantities must be whole numbers."
+                                quantity > editingProduct.stock ->
+                                    cartError = "Requested quantity exceeds available stock."
+                                !store.setCartQuantity(editingProduct.id, quantity) ->
+                                    cartError = "Quantity could not be updated."
+                                else -> {
+                                    cartError = null
+                                    quantityEditorProductId = null
+                                }
+                            }
+                        }) { Text("Save quantity") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { quantityEditorProductId = null }) { Text("Cancel") }
+                    }
+                )
             }
         }
         item {
