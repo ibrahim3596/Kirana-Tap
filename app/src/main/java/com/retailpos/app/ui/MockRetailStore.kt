@@ -553,10 +553,10 @@ class RetailMockStore {
     }
 
     fun joinShop(code: String): Boolean {
-        if (code.filter(Char::isDigit).length != 6) return false
-        joinedShopCode = code
-        setupComplete = true
-        return true
+        // UI-only prototype: never pretend that a format-valid code grants shop access.
+        // A future repository implementation must verify the invitation with the sync service.
+        if (code.length != 6 || code.any { !it.isDigit() }) return false
+        return false
     }
 
     fun markCreditBillPaid(billId: String): Boolean {
