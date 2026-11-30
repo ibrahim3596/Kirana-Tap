@@ -427,7 +427,7 @@ class RetailPosJourneyTest {
         captureScreen("product-detail")
         composeRule.onNodeWithText("Change selling price").performScrollTo().performClick()
         captureScreen("product-price-editor")
-        composeRule.onNodeWithText("New selling price (₹ / pc)").performScrollTo().performTextReplacement("35")
+        composeRule.onNodeWithText("New selling price (₹ / pc)").performTextReplacement("35")
         composeRule.onNodeWithText("Save").performClick()
 
         composeRule.onNodeWithText("Selling price").assertIsDisplayed()
