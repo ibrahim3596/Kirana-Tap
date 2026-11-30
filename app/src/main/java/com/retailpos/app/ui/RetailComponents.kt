@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -157,7 +158,7 @@ fun ProductAvatar(emoji: String, modifier: Modifier = Modifier, size: Int = 48) 
     Box(
         modifier = modifier.size(size.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(RetailRadii.field)),
         contentAlignment = Alignment.Center
-    ) { Text(emoji, fontSize = (size * 0.46f).sp) }
+    ) { Text(emoji, modifier = Modifier.clearAndSetSemantics {}, fontSize = (size * 0.46f).sp) }
 }
 
 @Composable
