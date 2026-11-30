@@ -51,7 +51,7 @@ fun OwnerAuthPage(store: RetailMockStore, onContinue: () -> Unit) {
     OverlayFrame("Welcome to RetailPOS", "Create your shop account", onBack = {}, showBack = false) {
         SurfaceCard {
             Text("Your mobile number", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            FormField("Mobile number", phone, { phone = it }, "10-digit mobile number", numeric = true)
+            FormField("Mobile number", phone, { phone = it.filter(Char::isDigit).take(10) }, "10-digit mobile number", phoneInput = true)
             FormField("Create a 4-digit PIN", pin, { pin = it.filter(Char::isDigit).take(4) }, "••••", numeric = true, secure = true)
             if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
             PrimaryAction("Continue", Modifier.fillMaxWidth()) {
@@ -122,7 +122,7 @@ fun JoinShopPage(store: RetailMockStore, onBack: () -> Unit, onJoined: () -> Uni
     var error by remember { mutableStateOf<String?>(null) }
     OverlayFrame("Join a shop", "Ask the owner for a 6-digit joining code", onBack) {
         SurfaceCard {
-            FormField("Joining code", code, { code = it.filter(Char::isDigit).take(6) }, "6-digit code", numeric = true)
+            FormField("Joining code", code, { code = it.filter(Char::isDigit).take(6) }, "6-digit code", wholeNumber = true)
             if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
             PrimaryAction("Join shop", Modifier.fillMaxWidth()) {
                 if (store.joinShop(code)) onJoined()
@@ -168,7 +168,9 @@ private fun FormField(
     onValueChange: (String) -> Unit,
     placeholder: String = "",
     numeric: Boolean = false,
-    secure: Boolean = false
+    secure: Boolean = false,
+    phoneInput: Boolean = false,
+    wholeNumber: Boolean = false
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         OutlinedTextField(
@@ -183,6 +185,8 @@ private fun FormField(
             keyboardOptions = KeyboardOptions(
                 keyboardType = when {
                     secure -> KeyboardType.NumberPassword
+                    phoneInput -> KeyboardType.Phone
+                    wholeNumber -> KeyboardType.Number
                     numeric -> KeyboardType.Decimal
                     else -> KeyboardType.Text
                 }
@@ -296,7 +300,7 @@ fun ShopSetupPage(store: RetailMockStore, onBack: () -> Unit, onSaved: () -> Uni
         SurfaceCard {
             Text("Your shop identity", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             FormField("Shop name", name, { name = it }, "e.g. Ramesh Kirana Store")
-            FormField("Phone number (optional)", phone, { phone = it }, "Shop contact")
+            FormField("Phone number (optional)", phone, { phone = it.filter(Char::isDigit).take(10) }, "Shop contact", phoneInput = true)
             if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
             PrimaryAction("Save shop profile", Modifier.fillMaxWidth()) {
                 if (name.isBlank()) error = "Enter a shop name."
@@ -1004,7 +1008,7 @@ fun PaymentPage(
                     }
                 }
                 Text("Or add/find by mobile number", style = MaterialTheme.typography.labelLarge)
-                FormField("Customer mobile number", customerPhone, { customerPhone = it }, "10-digit number", numeric = true)
+                FormField("Customer mobile number", customerPhone, { customerPhone = it.filter(Char::isDigit).take(10) }, "10-digit number", phoneInput = true)
                 FormField("Customer name (for a new customer)", customerName, { customerName = it }, "Name")
                 SecondaryAction("Contact list (preview)", Modifier.fillMaxWidth()) {
                     val firstContact = store.customers.firstOrNull()
@@ -1108,7 +1112,7 @@ fun CustomerDetailPage(store: RetailMockStore, customerId: String, onBack: () ->
         if (isNew) {
             SurfaceCard {
                 FormField("Customer name", name, { name = it }, "Full name")
-                FormField("Phone number", phone, { phone = it }, "10-digit phone")
+                FormField("Phone number", phone, { phone = it.filter(Char::isDigit).take(10) }, "10-digit phone", phoneInput = true)
                 PrimaryAction("Save customer", Modifier.fillMaxWidth()) {
                     val saved = store.saveCustomer(name, phone)
                     if (saved == null) notice = "Enter a name and valid 10-digit mobile number. A customer with this number may already exist; select them from the Udhaar list instead."

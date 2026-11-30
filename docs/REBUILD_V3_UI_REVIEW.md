@@ -39,7 +39,7 @@ The theme now uses semantic color tokens, spacing, radii and elevation. The ligh
 | Positive green | White on `#287A4C` | 5.28:1 |
 | Warning text (light) | `#9A3412` on white | 7.31:1 |
 
-Dark-mode warning text uses a lighter amber. Form fields expose their labels through the text-field label slot. Primary and secondary actions use a 52 dp height; navigation labels are shortened for narrow screens.
+Dark-mode warning text uses a lighter amber. Form fields expose their labels through the text-field label slot. Mobile-number entry uses a phone keypad with digit-length limits; joining-code entry uses a numeric keypad. Primary and secondary actions use a 52 dp height; navigation labels are shortened for narrow screens.
 
 These are source-level checks, not a replacement for TalkBack, contrast and font-scaling review on an actual device.
 
