@@ -132,6 +132,22 @@ class RetailPosJourneyTest {
     }
 
     @Test
+    fun customerAccountAcceptsPartialCollectionAndUpdatesBalance() {
+        completeOwnerOnboarding()
+        composeTestRuleShopSetup("Udhaar Demo")
+
+        composeRule.onNodeWithText("Udhaar").performClick()
+        composeRule.onAllNodesWithText("Open account").onFirst().performClick()
+        composeRule.onNodeWithText("Manoj Kumar").assertIsDisplayed()
+        composeRule.onNodeWithText("Amount received (₹)").performTextInput("100")
+        composeRule.onNodeWithText("Record demo payment").performClick()
+        composeRule.onNodeWithText("Customer update").assertIsDisplayed()
+        composeRule.onNodeWithText("OK").performClick()
+
+        composeRule.onNodeWithText("₹153").assertIsDisplayed()
+    }
+
+    @Test
     fun cashierCanRecordReturnAgainstOriginalReceipt() {
         completeOwnerOnboarding()
         composeTestRuleShopSetup("Returns Demo")
