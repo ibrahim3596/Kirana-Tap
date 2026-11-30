@@ -235,6 +235,7 @@ The supplied Vanik/Vaanik walkthrough transcript is now the reference workflow f
 - [x] WL-079 — Product detail allows direct selling-price updates; historical bill prices remain immutable and future bills use the new price.
 - [x] WL-080 — Completing a pending item confirms that it is now stocked and subsequent scans will reuse the saved details.
 - [x] WL-081 — Main form labels are associated with text fields; cart removal is labelled; warning colors adapt for light and dark themes.
+- [x] WL-082 — Customer account credit-order cards also expose the Paid action and update the same collection ledger.
 
 ### Walkthrough acceptance
 - [ ] WL-060 — Complete owner signup → tutorial → shop setup → barcode stock → loose stock → Make Bill → Pending Items → My Sales → Udhaar Paid → Best Items → Profile.

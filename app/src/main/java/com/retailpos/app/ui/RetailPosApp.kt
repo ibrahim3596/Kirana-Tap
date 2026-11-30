@@ -290,7 +290,8 @@ fun RetailPosApp() {
                 is RetailOverlay.CustomerDetail -> CustomerDetailPage(
                     store = store,
                     customerId = page.customerId,
-                    onBack = closeOverlay
+                    onBack = closeOverlay,
+                    onPaid = { billId -> store.markCreditBillPaid(billId) }
                 )
                 is RetailOverlay.StockReceive -> StockReceivePage(
                     store = store,

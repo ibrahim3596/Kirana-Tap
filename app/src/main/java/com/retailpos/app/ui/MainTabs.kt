@@ -537,10 +537,6 @@ fun ReportsTab(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetricCard("Expenses", moneyPaise(periodExpenseTotal), "${periodExpenses.size} entries", Modifier.weight(1f), ColorToken.Warning)
-                MetricCard("Net items", quantityLabel(netItemsSold), "After returns", Modifier.weight(1f))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MetricCard("Net items sold", quantityLabel(netItemsSold), reportRange, Modifier.weight(1f))
                 MetricCard("Bills", periodBills.size.toString(), reportRange, Modifier.weight(1f))
             }
             SurfaceCard {

@@ -1075,7 +1075,7 @@ fun ReceiptPage(store: RetailMockStore, billId: String, onBack: () -> Unit, onRe
 }
 
 @Composable
-fun CustomerDetailPage(store: RetailMockStore, customerId: String, onBack: () -> Unit) {
+fun CustomerDetailPage(store: RetailMockStore, customerId: String, onBack: () -> Unit, onPaid: (String) -> Unit) {
     val isNew = customerId == "new"
     val customer = store.customer(customerId)
     var name by remember { mutableStateOf("") }
@@ -1142,6 +1142,9 @@ fun CustomerDetailPage(store: RetailMockStore, customerId: String, onBack: () ->
                         Column(horizontalAlignment = Alignment.End) {
                             Text(moneyPaise(bill.totalPaise), fontWeight = FontWeight.Bold)
                             StatusTag(if (bill.id in store.paidCreditBillIds) "Paid" else "Pending", if (bill.id in store.paidCreditBillIds) TagTone.Success else TagTone.Warning)
+                            if (bill.id !in store.paidCreditBillIds) {
+                                TextButton(onClick = { onPaid(bill.id) }) { Text("Paid") }
+                            }
                         }
                     }
                 }
