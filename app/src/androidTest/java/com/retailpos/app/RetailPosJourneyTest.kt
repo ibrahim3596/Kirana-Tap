@@ -117,6 +117,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Number of pieces purchased").performTextInput("10")
         composeRule.onNodeWithText("Selling price per piece (₹)").performTextInput("10")
         composeRule.onNodeWithText("Add to shop stock").performClick()
+        composeRule.onNodeWithText("Search stock items").performTextInput("Coke 250ml")
         composeRule.onNodeWithText("Coke 250ml").assertIsDisplayed()
 
         composeRule.onNodeWithText("Home").performClick()
@@ -126,6 +127,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Quantity purchased (kg)").performTextInput("5")
         composeRule.onNodeWithText("Selling price per kg (₹)").performTextInput("15")
         composeRule.onNodeWithText("Add loose item to stock").performClick()
+        composeRule.onNodeWithText("Search stock items").performTextInput("Sugar")
         composeRule.onNodeWithText("Sugar").assertIsDisplayed()
     }
 
