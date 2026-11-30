@@ -253,3 +253,14 @@ A source audit identified a real form usability risk: overlays ignored the safe 
   - Copies any test reports into the screenshot artifact folders when available.
 - Commit: `28b30b7b0a9dc2b303f0a8c5881209a321138c8d`.
 - This hardening has not yet been verified; the next workflow run must execute it before any app-level test results can be claimed.
+
+
+### Seventh 30 November 2026 update — large-text selector reachability
+A source-level compact-layout audit found selector rows whose combined button widths could exceed the available width when font scale is 1.3:
+- Sell item-type filters, Stock type/status filters, and My Sales date-range filters now use horizontal scrolling.
+- Profile language choices, loose-stock units, capture scenarios, capture product units, manual product units, and expense categories now keep all choices reachable with horizontal scrolling.
+- These rows remain scrollable rather than being clipped by the parent screen. Their compact/large-font behaviour needs confirmation from the next emulator screenshots.
+- Commits:
+  - `5c1fbcb7c89039b807284308992f01c340707567` — MainTabs filter rows.
+  - `d3e498f40fa85593c0e9ee2036f19ebaec02aed4` — Profile and prototype form selectors.
+- Run 125 (`46424465451`) remains the active workflow testing the previous code revision. Latest-head CI must verify these selector fixes after run 125 completes.
