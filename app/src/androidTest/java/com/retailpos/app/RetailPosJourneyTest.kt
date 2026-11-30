@@ -97,6 +97,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Update · Create digital bill ·", substring = true).performClick()
         composeRule.onNodeWithText("Update · Create digital bill").performClick()
         composeRule.onNodeWithText("Receipt").assertIsDisplayed()
+        composeRule.onNodeWithText("‹ Back").performClick()
 
         composeRule.onNodeWithText("Home").performClick()
         composeRule.onNodeWithText("Review pending items").performClick()
