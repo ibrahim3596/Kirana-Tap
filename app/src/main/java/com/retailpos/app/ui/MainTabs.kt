@@ -296,7 +296,7 @@ fun SellTab(
                         Text(moneyPaise(store.cartTotalPaise()), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     }
                     Spacer(Modifier.height(RetailSpacing.cardGap))
-                    PrimaryAction("Update · Create digital bill · " + moneyPaise(store.cartTotalPaise()), Modifier.fillMaxWidth(), enabled = store.cartTotalPaise() > 0L, onClick = onPayment)
+                    PrimaryAction("Continue to payment · " + moneyPaise(store.cartTotalPaise()), Modifier.fillMaxWidth(), enabled = store.cartTotalPaise() > 0L, onClick = onPayment)
                     if (cartError != null) Text(cartError.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     MutedText("Product selling prices come from Product details. A bill discount applies to this bill only.")
                 }
