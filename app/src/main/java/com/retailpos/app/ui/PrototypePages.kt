@@ -39,6 +39,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
+import com.retailpos.app.ui.theme.RetailRadii
+import com.retailpos.app.ui.theme.RetailSpacing
 
 @Composable
 fun OwnerAuthPage(store: RetailMockStore, onContinue: () -> Unit) {
@@ -140,7 +142,7 @@ private fun OverlayFrame(
 ) {
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Row(
-            modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = RetailSpacing.sm, vertical = RetailSpacing.sm),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (showBack) TextButton(onClick = onBack) { Text("‹ Back") }
@@ -151,7 +153,7 @@ private fun OverlayFrame(
             }
         }
         Column(
-            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp),
+            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = RetailSpacing.lg, vertical = RetailSpacing.md),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             content = content
         )
@@ -175,7 +177,7 @@ private fun FormField(
             modifier = Modifier.fillMaxWidth(),
             placeholder = { Text(placeholder) },
             singleLine = true,
-            shape = RoundedCornerShape(13.dp),
+            shape = RoundedCornerShape(RetailRadii.field),
             visualTransformation = if (secure) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(
                 keyboardType = when {
@@ -507,7 +509,7 @@ fun BarcodeStockEntryPage(
         SurfaceCard {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(RetailRadii.card),
                 modifier = Modifier.fillMaxWidth().height(130.dp)
             ) {
                 Column(modifier = Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -707,7 +709,7 @@ fun BarcodeScannerPage(
         SurfaceCard {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(RetailRadii.card),
                 modifier = Modifier.fillMaxWidth().height(220.dp)
             ) {
                 Column(modifier = Modifier.fillMaxWidth().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -779,7 +781,7 @@ fun CaptureReviewPage(
             Text("Capture a product pack", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(RetailRadii.card),
                 modifier = Modifier.fillMaxWidth().height(150.dp)
             ) {
                 Column(modifier = Modifier.fillMaxWidth().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {

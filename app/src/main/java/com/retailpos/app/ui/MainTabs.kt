@@ -79,9 +79,9 @@ fun HomeTab(
         }
         item {
             SectionTitle("Add stock")
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PrimaryAction("Stock Barcode Items", Modifier.weight(1f), onClick = onStockBarcode)
-                PrimaryAction("Stock Loose Items", Modifier.weight(1f), onClick = onStockLoose)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                PrimaryAction("Stock Barcode Items", Modifier.fillMaxWidth(), onClick = onStockBarcode)
+                PrimaryAction("Stock Loose Items", Modifier.fillMaxWidth(), onClick = onStockLoose)
             }
         }
         item {
@@ -167,7 +167,7 @@ fun SellTab(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            ScreenTitle("Sell", "Find products and make a bill")
+            ScreenTitle("Make Bill", "Scan barcode items or select loose goods")
             SearchField(store.searchQuery, { store.searchQuery = it }, "Search product, SKU or barcode")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SecondaryAction("Scan barcode", Modifier.weight(1f), onScanBarcode)

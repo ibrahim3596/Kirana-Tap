@@ -18,12 +18,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 enum class MainTab(val label: String, val symbol: String) {
-    Home("Dashboard", "⌂"),
-    Sell("Make Bill", "＋"),
-    Products("Products", "▦"),
+    Home("Home", "⌂"),
+    Sell("Bill", "＋"),
+    Products("Items", "▦"),
     Stock("Stock", "▤"),
     Customers("Udhaar", "♡"),
-    Reports("My Sales", "▥")
+    Reports("Sales", "▥")
 }
 
 sealed interface RetailOverlay {

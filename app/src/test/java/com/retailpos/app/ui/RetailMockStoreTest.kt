@@ -100,8 +100,12 @@ class RetailMockStoreTest {
         val balance = requireNotNull(store.customer("c1")).balancePaise
         assertFalse("b3" in store.paidCreditBillIds)
 
-        assertTrue(store.collectPayment("c1", balance))
+        assertTrue(store.collectPayment("c1", 5_000L))
+        assertEquals(balance - 5_000L, requireNotNull(store.customer("c1")).balancePaise)
+        assertFalse("b3" in store.paidCreditBillIds)
+        assertEquals(5_000L, store.collectionsReceivedPaise("Today"))
 
+        assertTrue(store.collectPayment("c1", balance - 5_000L))
         assertEquals(0L, requireNotNull(store.customer("c1")).balancePaise)
         assertTrue("b3" in store.paidCreditBillIds)
         assertEquals(balance, store.collectionsReceivedPaise("Today"))
