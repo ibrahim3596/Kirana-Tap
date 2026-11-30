@@ -234,6 +234,17 @@ class RetailMockStore {
         return true
     }
 
+    fun addScannedProductToCart(productId: String): Boolean {
+        val scannedProduct = product(productId)
+        val added = addToCart(productId)
+        sellNotice = when {
+            added -> null
+            scannedProduct == null -> "This product is no longer available in the catalogue."
+            else -> "Not enough stock to add ${scannedProduct.name}. Available: ${quantityLabel(scannedProduct.stock)} ${scannedProduct.unit}."
+        }
+        return added
+    }
+
     fun setCartQuantity(productId: String, quantity: Double): Boolean {
         val p = product(productId) ?: return false
         if (quantity <= 0.0) {

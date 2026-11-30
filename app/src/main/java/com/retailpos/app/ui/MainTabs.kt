@@ -169,6 +169,19 @@ fun SellTab(
         item {
             ScreenTitle("Make Bill", "Scan barcode items or select loose goods")
             SearchField(store.searchQuery, { store.searchQuery = it }, "Search product, SKU or barcode")
+            if (store.sellNotice != null) {
+                SurfaceCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            store.sellNotice.orEmpty(),
+                            modifier = Modifier.weight(1f),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        TextButton(onClick = { store.sellNotice = null }) { Text("Dismiss") }
+                    }
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SecondaryAction("Scan barcode", Modifier.weight(1f), onScanBarcode)
                 SecondaryAction("Clear bill", Modifier.weight(1f)) { store.clearCart(); discountInput = ""; cartError = null }

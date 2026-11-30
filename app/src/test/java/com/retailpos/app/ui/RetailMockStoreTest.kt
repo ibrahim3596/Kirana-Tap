@@ -272,5 +272,31 @@ class RetailMockStoreTest {
         assertTrue(store.bestSellerDetails().any { it.product.id == barcodeItem.id && it.quantity >= 2.0 })
         assertTrue(store.bestSellerDetails().any { it.product.id == looseItem.id && it.quantity == 1.5 })
     }
+    @Test
+    fun scannedOutOfStockProductShowsNoticeAndDoesNotChangeCart() {
+        val store = RetailMockStore()
+        val product = requireNotNull(
+            store.saveProduct(
+                id = null,
+                name = "Out of stock tea",
+                brand = "Sample",
+                barcode = "9990000000001",
+                unit = "pc",
+                sellingPricePaise = 1_500L,
+                unitCostPaise = 1_000L,
+                stock = 0.0,
+                lowStockAt = 1.0,
+                image = "📦"
+            )
+        )
+
+        assertFalse(store.addScannedProductToCart(product.id))
+        assertTrue(store.cart.none { it.productId == product.id })
+        assertTrue(store.sellNotice.orEmpty().contains("Not enough stock"))
+        assertTrue(store.sellNotice.orEmpty().contains("0 pc"))
+
+        assertTrue(store.addScannedProductToCart("p1"))
+        assertNull(store.sellNotice)
+    }
 
 }

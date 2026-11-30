@@ -237,7 +237,7 @@ fun RetailPosApp() {
                         overlay = null
                     },
                     onAddToBill = { productId ->
-                        store.addToCart(productId)
+                        store.addScannedProductToCart(productId)
                         selectedTab = MainTab.Sell
                         overlay = null
                     }
@@ -246,7 +246,7 @@ fun RetailPosApp() {
                     store = store,
                     onBack = closeOverlay,
                     onKnownProduct = { productId ->
-                        store.addToCart(productId)
+                        store.addScannedProductToCart(productId)
                         store.searchQuery = ""
                         selectedTab = MainTab.Sell
                         overlay = null

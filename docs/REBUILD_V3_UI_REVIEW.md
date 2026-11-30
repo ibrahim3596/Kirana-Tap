@@ -20,7 +20,7 @@ All data remains in an in-memory demo provider. These screens demonstrate the pr
 
 ## Source-level interaction audit
 
-The UI source was scanned for empty click/action callbacks. No visible button has an empty callback. The only empty Back callbacks are on the welcome and Set Up / Join choice screens, whose Back controls are explicitly hidden; those screens require their visible Next/Skip or choice actions.
+The UI source was scanned for empty click/action callbacks. No visible button has an empty callback. Known-barcode scans that cannot be added due to insufficient stock return to Sell with an explicit notice; a subsequent successful scan clears it. The only empty Back callbacks are on the welcome and Set Up / Join choice screens, whose Back controls are explicitly hidden; those screens require their visible Next/Skip or choice actions.
 
 The active V3 tree contains one launcher Activity and the V3 Compose screens. The old V2 implementation, its temporary CI marker files and obsolete V2-only flows are not present in the V3 working tree. Git history and older reference branches remain intact.
 
