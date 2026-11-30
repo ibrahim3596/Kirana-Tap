@@ -225,6 +225,7 @@ fun SellTab(
                     Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
                         Text(product.name, fontWeight = FontWeight.SemiBold)
                         Text("${moneyPaise(product.sellingPricePaise)} / ${product.unit}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (product.pendingSetup) StatusTag("Pending stock setup", TagTone.Warning)
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(quantityLabel(line.quantity) + " " + product.unit, fontWeight = FontWeight.Bold)
@@ -297,7 +298,10 @@ fun SellTab(
                                 label = { Text("Quantity (${editingProduct.unit})") },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                             )
-                            MutedText("Available: ${quantityLabel(editingProduct.stock)} ${editingProduct.unit}")
+                            MutedText(
+                                if (editingProduct.pendingSetup) "Stock setup is pending; inventory is not deducted for this item yet."
+                                else "Available: ${quantityLabel(editingProduct.stock)} ${editingProduct.unit}"
+                            )
                             if (cartError != null) Text(cartError.orEmpty(), color = MaterialTheme.colorScheme.error)
                         }
                     },
@@ -309,7 +313,7 @@ fun SellTab(
                                     cartError = "Enter a quantity greater than zero."
                                 editingProduct.unit == "pc" && quantity % 1.0 != 0.0 ->
                                     cartError = "Piece quantities must be whole numbers."
-                                quantity > editingProduct.stock ->
+                                !editingProduct.pendingSetup && quantity > editingProduct.stock ->
                                     cartError = "Requested quantity exceeds available stock."
                                 !store.setCartQuantity(editingProduct.id, quantity) ->
                                     cartError = "Quantity could not be updated."

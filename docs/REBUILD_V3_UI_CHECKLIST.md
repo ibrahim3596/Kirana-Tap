@@ -14,7 +14,7 @@ This checklist is the execution tracker. Update it in the same commit as each co
 - [x] UI-005 — Remove temporary CI marker files and obsolete V2-only workflow from this branch.
 - [x] UI-006 — Remove superseded V2 progress/handoff/spec documents from active docs; retain only the current V3 product and engineering plans.
 - [x] UI-007 — Replace project README and Gradle dependencies with the minimal V3 UI-stage setup.
-- [ ] UI-008 — Establish V3 build verification on this branch and resolve compile/lint failures.
+- [x] UI-008 — Establish V3 build verification on this branch and resolve compile/lint failures.
 - [x] UI-009 — Confirm the single-Activity launcher starts without staff gate or old database initialization.
 
 ## 1. Design system and app shell
@@ -124,7 +124,7 @@ This checklist is the execution tracker. Update it in the same commit as each co
 - [x] UI-116 — Expense list and total.
 - [x] UI-117 — Gross profit clearly separated from operating result.
 - [x] UI-118 — Empty, unknown-cost and incomplete-data states.
-- [ ] UI-119 — Report figures reconcile to the mock bills, returns and expenses.
+- [x] UI-119 — Report figures reconcile to the mock bills, returns and expenses.
 
 ## 10. Settings and owner tools
 
@@ -190,7 +190,7 @@ The supplied Vanik/Vaanik walkthrough transcript is now the reference workflow f
 - [x] WL-016 — Loose stock form captures name, unit, total cost, purchased quantity and selling price per unit.
 - [x] WL-017 — Loose-item selling price can be edited from Product details.
 - [ ] WL-018 — Physical camera barcode scanning on supported Android devices.
-- [ ] WL-019 — Verify purchase-cost rounding and moving-average cost with automated tests.
+- [x] WL-019 — Verify purchase-cost rounding and moving-average cost with automated tests.
 
 ### Make Bill and Pending Items
 - [x] WL-020 — Known local barcode resolves to the saved product and adds it to the bill.
@@ -225,6 +225,7 @@ The supplied Vanik/Vaanik walkthrough transcript is now the reference workflow f
 - [x] WL-069 — Cart line opens an exact-quantity editor with unit-aware validation (whole pieces, decimal loose goods and available-stock limit).
 - [x] WL-070 — Barcode-stock entry has a sample scan action for UI review while physical camera scanning remains a later device task.
 - [x] WL-071 — Repeated scans reuse an existing pending product; barcode stock entry routes the owner to Pending Items instead of creating a duplicate.
+- [x] WL-072 — Pending items can be re-quantified on a bill without a false zero-stock limit; stocked products still enforce available stock.
 
 ### Walkthrough acceptance
 - [ ] WL-060 — Complete owner signup → tutorial → shop setup → barcode stock → loose stock → Make Bill → Pending Items → My Sales → Udhaar Paid → Best Items → Profile.
