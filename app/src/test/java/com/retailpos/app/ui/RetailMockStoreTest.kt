@@ -95,6 +95,18 @@ class RetailMockStoreTest {
     }
 
     @Test
+    fun fullCustomerCollectionMarksOutstandingCreditOrdersPaid() {
+        val store = RetailMockStore()
+        val balance = requireNotNull(store.customer("c1")).balancePaise
+        assertFalse("b3" in store.paidCreditBillIds)
+
+        assertTrue(store.collectPayment("c1", balance))
+
+        assertEquals(0L, requireNotNull(store.customer("c1")).balancePaise)
+        assertTrue("b3" in store.paidCreditBillIds)
+        assertEquals(balance, store.collectionsReceivedPaise("Today"))
+    }
+    @Test
     fun creditReturnsAreCumulativeAndReduceCustomerBalance() {
         val store = RetailMockStore()
         val product = requireNotNull(store.product("p4"))

@@ -507,17 +507,24 @@ class RetailMockStore {
         return customer
     }
 
-    fun collectPayment(customerId: String, amountPaise: Long): Boolean {
+        fun collectPayment(customerId: String, amountPaise: Long): Boolean {
         val index = customers.indexOfFirst { it.id == customerId }
         if (index < 0 || amountPaise <= 0 || amountPaise > customers[index].balancePaise) return false
+        val newBalance = customers[index].balancePaise - amountPaise
         customers[index] = customers[index].copy(
-            balancePaise = customers[index].balancePaise - amountPaise,
+            balancePaise = newBalance,
             lastActivity = "Payment received just now"
         )
         customerEntries.add(0, DemoCustomerEntry("ce${System.nanoTime()}", customerId, "Collection", "Payment received", -amountPaise, "Today · just now"))
+        if (newBalance == 0L) {
+            bills.filter { it.customerId == customerId && it.method == "Udhaar" }.forEach { sale ->
+                if (sale.id !in paidCreditBillIds) paidCreditBillIds.add(sale.id)
+            }
+        }
         return true
     }
 
+    
     fun addExpense(title: String, category: String, amountPaise: Long, paymentMethod: String = "Cash"): Boolean {
         if (title.isBlank() || amountPaise <= 0 || paymentMethod !in listOf("Cash", "UPI", "Bank")) return false
         expenses.add(0, DemoExpense("e${System.nanoTime()}", title.trim(), category, amountPaise, "Today · just now", paymentMethod))
