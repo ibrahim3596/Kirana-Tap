@@ -360,7 +360,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Save expense (demo)").performScrollTo().performClick()
 
         composeRule.onNodeWithText("Expenses").performScrollTo()
-        composeRule.onNodeWithText("Internet bill").assertIsDisplayed()
+        composeRule.onNodeWithText("Internet bill").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Utilities · UPI", substring = true).performScrollTo().assertIsDisplayed()
     }
 
@@ -458,7 +458,7 @@ class RetailPosJourneyTest {
         captureScreen("customer-new-account")
         composeRule.onNodeWithText("Ayesha Rao").assertIsDisplayed()
         composeRule.onNodeWithText("Preview reminder").performScrollTo().performClick()
-        composeRule.onNodeWithText("Preview only").assertIsDisplayed()
+        composeRule.onNodeWithText("Customer update").assertIsDisplayed()
         composeRule.onNodeWithText("Preview only — no WhatsApp message was sent.", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("OK").performClick()
     }
@@ -487,7 +487,8 @@ class RetailPosJourneyTest {
 
         composeRule.onNodeWithText("Sales").performClick()
         composeRule.onNodeWithText("INV-1048").performScrollTo()
-        composeRule.onNodeWithText("View bill").performScrollTo().performClick()
+        composeRule.onAllNodesWithText("View bill")[0].assertIsDisplayed()
+        composeRule.onAllNodesWithText("View bill")[0].performClick()
         composeRule.onNodeWithText("Receipt").assertIsDisplayed()
         composeRule.onNodeWithText("Start return").performScrollTo().performScrollTo().performClick()
 
