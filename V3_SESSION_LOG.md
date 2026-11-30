@@ -383,3 +383,10 @@ A source-level compact-layout audit found selector rows whose combined button wi
 - The return journey now asserts the single `INV-1048` match after filtering, instead of indexing a nonexistent second matching text node.
 - Commit: `cc9dd5f6e9944b28e8a6d837a89b12ba1a47af0e`.
 - Pending latest-head Compose compilation and emulator verification.
+
+
+### Twenty-first 30 November 2026 update — duplicate action selector hardening
+- Three checkout journeys now select the first visible `Add` action after scrolling the first seeded product (Maggi) into view. This avoids ambiguous `onNodeWithText("Add")` lookups when adjacent product cards are composed.
+- Expense verification now scrolls directly to the unique `Internet bill` row instead of targeting the duplicated `Expenses` label (metric card plus section heading).
+- Commit: `b3b6cd351b25f3cb9499c225705a9684e8732ae5`.
+- Requires latest-head test compilation and emulator execution.
