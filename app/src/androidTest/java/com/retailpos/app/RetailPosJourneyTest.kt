@@ -106,6 +106,33 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Review pending items").performClick()
         composeRule.onNodeWithText("Pending Items").assertIsDisplayed()
         composeRule.onNodeWithText("New scanned item").assertIsDisplayed()
+        composeRule.onNodeWithText("Purchase price per piece (₹)").performTextInput("17")
+        composeRule.onNodeWithText("Quantity currently left in your shop").performTextReplacement("5")
+        composeRule.onNodeWithText("Save item to stock").performClick()
+        composeRule.onNodeWithText("Item added to stock").assertIsDisplayed()
+        composeRule.onNodeWithText("Done").performClick()
+        composeRule.onNodeWithText("No pending items").assertIsDisplayed()
+
+        composeRule.onNodeWithText("‹ Back").performClick()
+        composeRule.onNodeWithText("Make Bill").performClick()
+        composeRule.onNodeWithText("Test barcode value").performTextReplacement("8900000000000")
+        composeRule.onNodeWithText("Resolve barcode").performClick()
+        composeRule.onNodeWithText("New scanned item").assertIsDisplayed()
+    }
+
+    @Test
+    fun scannerRejectsQrPaymentPayloads() {
+        completeOwnerOnboarding()
+        composeTestRuleShopSetup("Barcode Validation Demo")
+
+        composeRule.onNodeWithText("Make Bill").performClick()
+        composeRule.onNodeWithText("Test barcode value")
+            .performTextReplacement("upi://pay?pa=merchant@upi")
+        composeRule.onNodeWithText("Resolve barcode").performClick()
+        composeRule.onNodeWithText(
+            "Use an 8, 12, 13 or 14 digit retail barcode. QR/payment payloads are not product barcodes."
+        ).assertIsDisplayed()
+        composeRule.onNodeWithText("Scan barcode").assertIsDisplayed()
     }
 
     @Test
