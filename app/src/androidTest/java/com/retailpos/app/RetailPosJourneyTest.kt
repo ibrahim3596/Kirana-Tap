@@ -263,7 +263,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("‹ Back").performClick()
 
         composeRule.onNodeWithText("Home").performClick()
-        composeRule.onNodeWithText("Review pending items").performScrollTo().performScrollTo().performClick()
+        composeRule.onNodeWithText("Review pending items").performScrollTo().performClick()
         composeRule.onNodeWithText("Pending Items").assertIsDisplayed()
         captureScreen("pending-items")
         composeRule.onAllNodesWithText("New scanned item")[0].assertIsDisplayed()
@@ -490,7 +490,7 @@ class RetailPosJourneyTest {
         composeRule.onAllNodesWithText("View bill")[0].assertIsDisplayed()
         composeRule.onAllNodesWithText("View bill")[0].performClick()
         composeRule.onNodeWithText("Receipt").assertIsDisplayed()
-        composeRule.onNodeWithText("Start return").performScrollTo().performScrollTo().performClick()
+        composeRule.onNodeWithText("Start return").performScrollTo().performClick()
 
         composeRule.onNodeWithText("Process return").assertIsDisplayed()
         composeRule.onNodeWithText("Search receipt, date or customer").performScrollTo().performTextInput("INV-1048")
@@ -565,24 +565,24 @@ class RetailPosJourneyTest {
 
         composeRule.onNodeWithText("Profile").performClick()
         captureScreen("profile-controls")
-        composeRule.onNodeWithText("Receipt header (optional)").performScrollTo().performScrollTo().performTextInput("Call 9000012345")
-        composeRule.onNodeWithText("Receipt footer").performScrollTo().performScrollTo().performTextReplacement("Thank you from Profile Demo")
+        composeRule.onNodeWithText("Receipt header (optional)").performScrollTo().performTextInput("Call 9000012345")
+        composeRule.onNodeWithText("Receipt footer").performScrollTo().performTextReplacement("Thank you from Profile Demo")
         composeRule.onNodeWithText("Save receipt preferences").performScrollTo().performClick()
         composeRule.onNodeWithText("Preview only").assertIsDisplayed()
         composeRule.onNodeWithText("Receipt preferences updated in temporary preview data.").assertIsDisplayed()
         composeRule.onNodeWithText("OK").performClick()
 
-        composeRule.onNodeWithText("Create backup").performScrollTo().performScrollTo().performClick()
+        composeRule.onNodeWithText("Create backup").performScrollTo().performClick()
         composeRule.onNodeWithText("Preview only").assertIsDisplayed()
         composeRule.onNodeWithText("no backup file has been created", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("OK").performClick()
 
-        composeRule.onNodeWithText("Restore").performScrollTo().performScrollTo().performClick()
+        composeRule.onNodeWithText("Restore").performScrollTo().performClick()
         composeRule.onNodeWithText("Preview only").assertIsDisplayed()
         composeRule.onNodeWithText("no file was selected", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("OK").performClick()
 
-        composeRule.onNodeWithText("Watch tutorial again").performScrollTo().performScrollTo().performClick()
+        composeRule.onNodeWithText("Watch tutorial again").performScrollTo().performClick()
         composeRule.onNodeWithText("Quick shop tour").assertIsDisplayed()
         captureScreen("tutorial-replay")
         repeat(3) { composeRule.onNodeWithText("Next").performClick() }
@@ -590,7 +590,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Finish").performClick()
         composeRule.onNodeWithText("Profile").assertIsDisplayed()
 
-        composeRule.onNodeWithText("Privacy").performScrollTo().performScrollTo().performClick()
+        composeRule.onNodeWithText("Privacy").performScrollTo().performClick()
         composeRule.onNodeWithText("Preview only").assertIsDisplayed()
         composeRule.onNodeWithText("Privacy preview", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("OK").performClick()
