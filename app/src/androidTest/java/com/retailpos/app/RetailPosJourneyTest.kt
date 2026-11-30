@@ -97,7 +97,8 @@ class RetailPosJourneyTest {
 
         composeRule.onNodeWithText("Bill").performClick()
         composeRule.onNodeWithText("Scan barcode items or select loose goods").assertIsDisplayed()
-        composeRule.onAllNodesWithText("Add")[0].performClick()
+        composeRule.onNodeWithText("Maggi 2-Minute Noodles").performScrollTo()
+        composeRule.onNodeWithText("Add").performClick()
         composeRule.onNodeWithText("Continue to payment ·", substring = true).performClick()
 
         composeRule.onNodeWithText("Collect payment").assertIsDisplayed()
@@ -209,6 +210,7 @@ class RetailPosJourneyTest {
 
         composeRule.onNodeWithText("Stock").performClick()
         composeRule.onNodeWithText("Search stock items").performTextInput("Maggi")
+        composeRule.onNodeWithText("Maggi 2-Minute Noodles").performScrollTo()
         composeRule.onNodeWithText("Receive").performClick()
         composeRule.onNodeWithText("Receive stock").assertIsDisplayed()
         captureScreen("stock-receive")
@@ -393,7 +395,8 @@ class RetailPosJourneyTest {
         completeOwnerOnboarding()
         composeTestRuleShopSetup("Best Items Demo")
 
-        composeRule.onNodeWithText("Best Items").performScrollTo().performClick()
+        composeRule.onNodeWithText("My Sales").performScrollTo()
+        composeRule.onNodeWithText("Best Items").performClick()
         composeRule.onNodeWithText("Best Items").assertIsDisplayed()
         composeRule.onNodeWithText("Maggi 2-Minute Noodles").assertIsDisplayed()
         captureScreen("best-items")
