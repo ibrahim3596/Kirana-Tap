@@ -179,7 +179,7 @@ class RetailPosJourneyTest {
         completeOwnerOnboarding()
         composeTestRuleShopSetup("Stock Demo")
 
-        composeRule.onNodeWithText("Stock Barcode Items").performClick()
+        composeRule.onNodeWithText("Stock Barcode Items").performScrollTo().performClick()
         captureScreen("barcode-stock-entry")
         composeRule.onNodeWithText("Simulate scan · Unknown item").performClick()
         composeRule.onNodeWithText("Product name").performScrollTo().performTextInput("Coke 250ml")
@@ -191,7 +191,7 @@ class RetailPosJourneyTest {
         composeRule.onAllNodesWithText("Coke 250ml")[1].assertIsDisplayed()
 
         composeRule.onNodeWithText("Home").performClick()
-        composeRule.onNodeWithText("Stock Loose Items").performClick()
+        composeRule.onNodeWithText("Stock Loose Items").performScrollTo().performClick()
         captureScreen("loose-stock-entry")
         composeRule.onNodeWithText("Item name").performScrollTo().performTextInput("Sugar")
         composeRule.onNodeWithText("Total amount paid to distributor (₹)").performScrollTo().performTextInput("50")
@@ -210,14 +210,14 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Stock").performClick()
         composeRule.onNodeWithText("Search stock items").performScrollTo().performTextInput("Maggi")
         composeRule.onNodeWithText("Maggi 2-Minute Noodles").performScrollTo()
-        composeRule.onNodeWithText("Receive").performClick()
+        composeRule.onNodeWithText("Receive").performScrollTo().performClick()
         composeRule.onNodeWithText("Receive stock").assertIsDisplayed()
         captureScreen("stock-receive")
         composeRule.onNodeWithText("Quantity purchased (pc)").performScrollTo().performTextInput("2")
         composeRule.onNodeWithText("Total amount paid (₹)").performScrollTo().performTextInput("30")
         composeRule.onNodeWithText("Add stock (demo)").performScrollTo().performClick()
 
-        composeRule.onNodeWithText("Adjust").performClick()
+        composeRule.onNodeWithText("Adjust").performScrollTo().performClick()
         composeRule.onNodeWithText("Adjust stock").assertIsDisplayed()
         captureScreen("stock-adjust")
         composeRule.onNodeWithText("Save adjustment (demo)").performScrollTo().performClick()
@@ -248,6 +248,7 @@ class RetailPosJourneyTest {
         composeTestRuleShopSetup("Credit Demo")
 
         composeRule.onNodeWithText("Bill").performClick()
+        composeRule.onNodeWithText("Maggi 2-Minute Noodles").performScrollTo()
         composeRule.onAllNodesWithText("Add")[0].performClick()
         composeRule.onNodeWithText("Continue to payment ·", substring = true).performScrollTo().performClick()
         composeRule.onNodeWithText("Udhaar").performClick()
@@ -266,6 +267,7 @@ class RetailPosJourneyTest {
         composeTestRuleShopSetup("UPI Preview Demo")
 
         composeRule.onNodeWithText("Bill").performClick()
+        composeRule.onNodeWithText("Maggi 2-Minute Noodles").performScrollTo()
         composeRule.onAllNodesWithText("Add")[0].performClick()
         composeRule.onNodeWithText("Continue to payment ·", substring = true).performScrollTo().performClick()
         composeRule.onNodeWithText("UPI").performClick()
