@@ -304,6 +304,8 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Items").performClick()
         composeRule.onNodeWithText("Intelligent capture").performClick()
         composeRule.onNodeWithText("Low confidence").performClick()
+        composeRule.onNodeWithText("Run sample recognition").performClick()
+        composeRule.onNodeWithText("Sample recognition complete. Review and correct every suggested field before saving.").assertIsDisplayed()
         captureScreen("capture-low-confidence")
         composeRule.onNodeWithText("Product name").performTextReplacement("Corrected biscuits")
         composeRule.onNodeWithText("Save product").performClick()
