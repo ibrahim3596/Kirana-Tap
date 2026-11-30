@@ -329,3 +329,17 @@ A source-level compact-layout audit found selector rows whose combined button wi
 - This now follows the named walkthrough route instead of entering Reports via the bottom navigation tab.
 - Commit: `7f96b6cb67a86e0312bd56a6dc629211a1d0f01d`.
 - Pending verification in the next matching-head CI run.
+
+
+### Fifteenth 30 November 2026 update — Profile interaction coverage
+- Added `ownerCanEditShopAndReviewProfileLanguagePlansAndHelpPreviews` to exercise:
+  - Edit shop profile from Profile and save a changed shop name.
+  - Select Telugu from the language choices.
+  - Monthly and annual plan preview actions, asserting no payment is taken.
+  - App-lock preview, asserting no PIN is saved.
+  - Help preview.
+- Fixed the app-lock assertion to match the full notice by substring rather than expecting a fragment as the entire text.
+- Commits:
+  - `1b92b2a0aa02fdf5d67d685dae39a47024028bb9` — profile action coverage.
+  - `bb94a0f35f38dcbc7442a869884ae70da8033447` — exact preview-text assertion.
+- The new test has not yet been compiled or run. Latest-head CI must execute it.
