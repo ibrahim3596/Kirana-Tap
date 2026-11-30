@@ -63,7 +63,7 @@ class RetailPosJourneyTest {
     fun cashierCanAddStockedItemCompleteCashBillAndViewReceipt() {
         completeOwnerOnboarding()
         composeRule.onNodeWithText("Set up a shop").performClick()
-        composeRule.onNodeWithText("Shop name").performTextInput("Counter Demo")
+        composeRule.onNodeWithText("Shop name").performTextReplacement("Counter Demo")
         composeRule.onNodeWithText("Save shop profile").performClick()
 
         composeRule.onNodeWithText("Bill").performClick()
@@ -83,7 +83,7 @@ class RetailPosJourneyTest {
     fun dashboardUnknownBarcodeCanBeSoldAndCompletedLater() {
         completeOwnerOnboarding()
         composeRule.onNodeWithText("Set up a shop").performClick()
-        composeRule.onNodeWithText("Shop name").performTextInput("Pending Demo")
+        composeRule.onNodeWithText("Shop name").performTextReplacement("Pending Demo")
         composeRule.onNodeWithText("Save shop profile").performClick()
 
         composeRule.onNodeWithText("Make Bill").performClick()
@@ -189,6 +189,35 @@ class RetailPosJourneyTest {
 
         // Saving the return closes the return overlay and returns to the My Sales tab.
         composeRule.onNodeWithText("My Sales").assertIsDisplayed()
+    }
+
+    @Test
+    fun ownerCanCorrectLowConfidenceCaptureBeforeSaving() {
+        completeOwnerOnboarding()
+        composeTestRuleShopSetup("Capture Demo")
+
+        composeRule.onNodeWithText("Items").performClick()
+        composeRule.onNodeWithText("Intelligent capture").performClick()
+        composeRule.onNodeWithText("Low confidence").performClick()
+        composeRule.onNodeWithText("Product name").performTextReplacement("Corrected biscuits")
+        composeRule.onNodeWithText("Save product").performClick()
+
+        composeRule.onNodeWithText("Corrected biscuits").assertIsDisplayed()
+        composeRule.onNodeWithText("Product information").assertIsDisplayed()
+    }
+
+    @Test
+    fun profileLabelsGeneratedJoiningCodeAsUnverifiedPreview() {
+        completeOwnerOnboarding()
+        composeTestRuleShopSetup("Invite Preview Demo")
+
+        composeRule.onNodeWithText("Profile").performClick()
+        composeRule.onNodeWithText("Generate sample joining code").performClick()
+        composeRule.onNodeWithText("Sample joining code · Preview").assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "This sample code is not verified and cannot grant shop access. Real joining requires invitation verification and shared data sync."
+        ).assertIsDisplayed()
+        composeRule.onNodeWithText("Done").performClick()
     }
 
     @Test
