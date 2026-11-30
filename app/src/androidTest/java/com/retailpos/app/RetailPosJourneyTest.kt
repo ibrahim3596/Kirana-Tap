@@ -343,6 +343,12 @@ class RetailPosJourneyTest {
 
         composeRule.onNodeWithText("Selling price").assertIsDisplayed()
         composeRule.onNodeWithText("₹35").assertIsDisplayed()
+
+        composeRule.onNodeWithText("Edit selling price and product details").performScrollTo().performClick()
+        composeRule.onNodeWithText("Archive product").performScrollTo().performClick()
+        composeRule.onNodeWithText("Archive product?").assertIsDisplayed()
+        composeRule.onNodeWithText("Archive").performClick()
+        composeRule.onNodeWithText("Products").assertIsDisplayed()
     }
 
     @Test
