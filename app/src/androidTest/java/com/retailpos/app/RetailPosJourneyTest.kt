@@ -187,7 +187,8 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Return recorded").assertIsDisplayed()
         composeRule.onNodeWithText("Done").performClick()
 
-        composeRule.onNodeWithText("Receipt").assertIsDisplayed()
+        // Saving the return closes the return overlay and returns to the My Sales tab.
+        composeRule.onNodeWithText("My Sales").assertIsDisplayed()
     }
 
     @Test
