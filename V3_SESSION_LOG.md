@@ -264,3 +264,12 @@ A source-level compact-layout audit found selector rows whose combined button wi
   - `5c1fbcb7c89039b807284308992f01c340707567` — MainTabs filter rows.
   - `d3e498f40fa85593c0e9ee2036f19ebaec02aed4` — Profile and prototype form selectors.
 - Run 125 (`46424465451`) remains the active workflow testing the previous code revision. Latest-head CI must verify these selector fixes after run 125 completes.
+
+
+### Eighth 30 November 2026 update — expanded interaction coverage
+- Added `cashierCanEditCartQuantityApplyDiscountAndClearBill` to the Compose journey suite. It exercises piece-quantity validation, quantity update, bill discount recalculation, clear bill and interrupted-bill recovery preview.
+- Extended `ownerCanCreateProductAndChangeMasterPriceOutsideCheckout` to exercise the Product Editor archive action, the archive confirmation dialog and return to the Products screen.
+- Commits:
+  - `5b6b829358a7905a0dfed610fe7f2cf254e5c86f` — cart quantity, discount, clear and recovery coverage.
+  - `9c0f1c4865621bbe61ad1f315b35ebed6afb528c` — product archive confirmation coverage.
+- These newly added tests are not yet compiled or run. The new latest-head CI run must verify them.
