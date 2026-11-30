@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
 import org.junit.Test
@@ -131,6 +132,58 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Add loose item to stock").performClick()
         composeRule.onNodeWithText("Search stock items").performTextInput("Sugar")
         composeRule.onNodeWithText("Sugar").assertIsDisplayed()
+    }
+
+    @Test
+    fun ownerCanReceiveAndAdjustExistingStock() {
+        completeOwnerOnboarding()
+        composeTestRuleShopSetup("Inventory Demo")
+
+        composeRule.onNodeWithText("Stock").performClick()
+        composeRule.onNodeWithText("Search stock items").performTextInput("Maggi")
+        composeRule.onNodeWithText("Receive").performClick()
+        composeRule.onNodeWithText("Receive stock").assertIsDisplayed()
+        composeRule.onNodeWithText("Quantity purchased (pc)").performTextInput("2")
+        composeRule.onNodeWithText("Total amount paid (₹)").performTextInput("30")
+        composeRule.onNodeWithText("Add stock (demo)").performClick()
+
+        composeRule.onNodeWithText("Adjust").performClick()
+        composeRule.onNodeWithText("Adjust stock").assertIsDisplayed()
+        composeRule.onNodeWithText("Save adjustment (demo)").performClick()
+        composeRule.onNodeWithText("Physical count correction").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun ownerCanRecordExpenseWithPaymentMethod() {
+        completeOwnerOnboarding()
+        composeTestRuleShopSetup("Expense Demo")
+
+        composeRule.onNodeWithText("Sales").performClick()
+        composeRule.onNodeWithText("＋ Expense").performClick()
+        composeRule.onNodeWithText("Expense name").performTextInput("Internet bill")
+        composeRule.onNodeWithText("Amount (₹)").performTextInput("799")
+        composeRule.onNodeWithText("UPI").performClick()
+        composeRule.onNodeWithText("Save expense (demo)").performClick()
+
+        composeRule.onNodeWithText("Internet bill").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Utilities · UPI").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun cashierCanCompleteUdhaarSaleForAnExistingCustomer() {
+        completeOwnerOnboarding()
+        composeTestRuleShopSetup("Credit Demo")
+
+        composeRule.onNodeWithText("Bill").performClick()
+        composeRule.onAllNodesWithText("Add").onFirst().performClick()
+        composeRule.onNodeWithText("Continue to payment ·", substring = true).performClick()
+        composeRule.onNodeWithText("Udhaar").performClick()
+        composeRule.onNodeWithText("Manoj Kumar").performClick()
+        composeRule.onNodeWithText("Complete demo sale").performClick()
+
+        composeRule.onNodeWithText("Receipt").assertIsDisplayed()
+        composeRule.onNodeWithText("Payment: Udhaar").assertIsDisplayed()
+        composeRule.onNodeWithText("Manoj Kumar · 9423401122").assertIsDisplayed()
     }
 
     @Test
