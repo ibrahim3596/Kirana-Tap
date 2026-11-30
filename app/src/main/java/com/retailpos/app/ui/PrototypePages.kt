@@ -126,8 +126,11 @@ fun JoinShopPage(store: RetailMockStore, onBack: () -> Unit, onJoined: () -> Uni
             FormField("Joining code", code, { code = it.filter(Char::isDigit).take(6) }, "6-digit code", wholeNumber = true)
             if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
             PrimaryAction("Join shop", Modifier.fillMaxWidth()) {
-                if (store.joinShop(code)) onJoined()
-                else error = "Enter the 6-digit code shared by the shop owner."
+                when {
+                    code.length != 6 -> error = "Enter the 6-digit code shared by the shop owner."
+                    store.joinShop(code) -> onJoined()
+                    else -> error = "Invitation verification is not connected yet. No shop access has been granted."
+                }
             }
         }
         InfoBanner("The prototype accepts a six-digit code format only. It does not yet verify a real shop invitation or sync shop data.")
