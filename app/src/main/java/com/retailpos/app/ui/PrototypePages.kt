@@ -84,7 +84,7 @@ fun TutorialPage(store: RetailMockStore, onSkip: () -> Unit, onDone: () -> Unit)
             StatusTag("STEP ${step + 1} OF ${steps.size}", TagTone.Neutral)
             Text(steps[step].first, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Text(steps[step].second, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
                 steps.indices.forEach { index ->
                     if (index == step) StatusTag("●", TagTone.Success) else StatusTag("○", TagTone.Neutral)
                 }
@@ -232,7 +232,7 @@ fun SettingsPage(store: RetailMockStore, onBack: () -> Unit, onShopProfile: () -
             SectionTitle("Language")
             Text("Choose a preferred language.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             MutedText("Language selection is preview-only; translated interface strings will be connected in the localization stage.")
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
                 listOf("English", "हिन्दी", "తెలుగు").forEach { language ->
                     if (store.selectedLanguage == language) Button(onClick = { store.selectedLanguage = language }) { Text(language) }
                     else OutlinedButton(onClick = { store.selectedLanguage = language }) { Text(language) }
@@ -356,7 +356,7 @@ fun ProductDetailPage(
                 }
                 PrimaryAction("Edit selling price and product details", Modifier.fillMaxWidth(), onClick = onEdit)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap)) {
                 MetricCard("Selling price", moneyPaise(product.sellingPricePaise), "Per ${product.unit}", Modifier.weight(1f), MaterialTheme.colorScheme.primary)
                 MetricCard("Purchase cost", if (product.unitCostPaise > 0L) moneyPaise(product.unitCostPaise) else "Unknown", "Per ${product.unit}", Modifier.weight(1f), MaterialTheme.colorScheme.tertiary)
             }
@@ -399,7 +399,7 @@ fun ProductDetailPage(
                     }
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap)) {
                 MetricCard("Stock on hand", "${quantityLabel(product.stock)} ${product.unit}", "Current quantity", Modifier.weight(1f))
                 MetricCard("Low-stock alert", "${quantityLabel(product.lowStockAt)} ${product.unit}", "Alert threshold", Modifier.weight(1f), MaterialTheme.colorScheme.primary)
             }
@@ -630,7 +630,7 @@ fun LooseStockEntryPage(store: RetailMockStore, onBack: () -> Unit, onSaved: () 
         SurfaceCard {
             FormField("Item name", name, { name = it }, "e.g. Sugar, Toor Dal, Rice")
             Text("Unit", style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
                 listOf("kg", "g", "L", "ml").forEach { option ->
                     if (unit == option) Button(onClick = { unit = option }) { Text(option) }
                     else OutlinedButton(onClick = { unit = option }) { Text(option) }
@@ -773,7 +773,7 @@ fun BarcodeScannerPage(
                 shape = RoundedCornerShape(RetailRadii.card),
                 modifier = Modifier.fillMaxWidth().height(220.dp)
             ) {
-                Column(modifier = Modifier.fillMaxWidth().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Column(modifier = Modifier.fillMaxWidth().padding(RetailSpacing.lg), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                     Text("▥", style = MaterialTheme.typography.displayMedium, color = MaterialTheme.colorScheme.primary)
                     Text("Barcode camera preview", fontWeight = FontWeight.Bold)
                     Text("Place a product barcode inside the frame.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -848,15 +848,15 @@ fun CaptureReviewPage(
                 shape = RoundedCornerShape(RetailRadii.card),
                 modifier = Modifier.fillMaxWidth().height(150.dp)
             ) {
-                Column(modifier = Modifier.fillMaxWidth().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Column(modifier = Modifier.fillMaxWidth().padding(RetailSpacing.lg), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                     Text("▧", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.primary)
                     Text("Camera preview placeholder", fontWeight = FontWeight.SemiBold)
                     Text("A real camera feed will be connected after UI sign-off.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Text("Try a sample result", style = MaterialTheme.typography.labelLarge)
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
                     listOf("Known", "Unknown barcode").forEach { item ->
                         if (scenario == item) Button(onClick = { scenario = item }) { Text(item) }
                         else OutlinedButton(onClick = { scenario = item }) { Text(item) }
@@ -885,7 +885,7 @@ fun CaptureReviewPage(
             FormField("Pack / variant", pack, { pack = it })
             FormField("Barcode", barcode, { barcode = it }, "Optional")
             Text("Selling unit", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
                 listOf("pc", "kg", "g", "L", "ml").forEach { option ->
                     if (unit == option) Button(onClick = { unit = option }) { Text(option) }
                     else OutlinedButton(onClick = { unit = option }) { Text(option) }
@@ -1000,7 +1000,7 @@ fun PaymentPage(
             SurfaceCard {
                 Text("Choose customer", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 store.customers.forEach { customer ->
-                    Row(modifier = Modifier.fillMaxWidth().clickable { customerId = customer.id; customerPhone = customer.phone }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(modifier = Modifier.fillMaxWidth().clickable { customerId = customer.id; customerPhone = customer.phone }.padding(vertical = RetailSpacing.chipGap), verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected = customerId == customer.id, onClick = { customerId = customer.id })
                         Column {
                             Text(customer.name, fontWeight = FontWeight.SemiBold)
@@ -1058,7 +1058,7 @@ fun ReceiptPage(store: RetailMockStore, billId: String, onBack: () -> Unit, onRe
                 Text("${bill.dateLabel} · ${bill.timeLabel}")
                 Spacer(Modifier.height(8.dp))
                 bill.lines.forEach { line ->
-                    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Row(modifier = Modifier.fillMaxWidth().padding(vertical = RetailSpacing.chipGap), horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(line.name, fontWeight = FontWeight.SemiBold)
                             Text("${quantityLabel(line.quantity)} ${line.unit} × ${moneyPaise(line.unitPricePaise)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1160,7 +1160,7 @@ fun CustomerDetailPage(store: RetailMockStore, customerId: String, onBack: () ->
                 val customerBills = store.bills.filter { it.customerId == customer.id && it.method == "Udhaar" }
                 if (customerBills.isEmpty()) Text("No credit bills in this sample account.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 customerBills.forEach { bill ->
-                    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Row(modifier = Modifier.fillMaxWidth().padding(vertical = RetailSpacing.chipGap), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(bill.number, fontWeight = FontWeight.SemiBold)
                             Text("${bill.dateLabel} · ${bill.timeLabel}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1293,14 +1293,14 @@ fun ExpensePage(store: RetailMockStore, onBack: () -> Unit, onSaved: () -> Unit)
         SurfaceCard {
             FormField("Expense name", title, { title = it }, "e.g. Electricity bill")
             Text("Category", style = MaterialTheme.typography.labelLarge)
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
                     listOf("Utilities", "Rent", "Daily").forEach { option ->
                         if (category == option) Button(onClick = { category = option }) { Text(option) }
                         else OutlinedButton(onClick = { category = option }) { Text(option) }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
                     listOf("Travel", "Other").forEach { option ->
                         if (category == option) Button(onClick = { category = option }) { Text(option) }
                         else OutlinedButton(onClick = { category = option }) { Text(option) }
@@ -1360,7 +1360,7 @@ fun ReturnPage(store: RetailMockStore, initialBillId: String?, onBack: () -> Uni
                         item.method == "UPI" -> "UPI"
                         else -> "Cash"
                     }
-                }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                }.padding(vertical = RetailSpacing.chipGap), verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(selected = selectedBillId == item.id, onClick = {
                         selectedBillId = item.id
                         selectedProductId = item.lines.firstOrNull()?.productId.orEmpty()
@@ -1380,7 +1380,7 @@ fun ReturnPage(store: RetailMockStore, initialBillId: String?, onBack: () -> Uni
         if (bill != null) SurfaceCard {
             Text("Return line", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             bill.lines.forEach { line ->
-                Row(modifier = Modifier.fillMaxWidth().clickable { selectedProductId = line.productId }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(modifier = Modifier.fillMaxWidth().clickable { selectedProductId = line.productId }.padding(vertical = RetailSpacing.chipGap), verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(selected = selectedProductId == line.productId, onClick = { selectedProductId = line.productId })
                     Column(modifier = Modifier.weight(1f)) {
                         Text(line.name, fontWeight = FontWeight.SemiBold)

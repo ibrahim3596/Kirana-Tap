@@ -223,7 +223,7 @@ fun ItemRow(
 ) {
     val content: @Composable () -> Unit = {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth().padding(vertical = RetailSpacing.cardGap),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {

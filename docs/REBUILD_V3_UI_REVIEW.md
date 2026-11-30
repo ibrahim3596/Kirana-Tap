@@ -18,6 +18,10 @@ The working V3 UI follows the Vanik walkthrough’s shop-owner flow:
 
 All data remains in an in-memory demo provider. These screens demonstrate the proposed interaction flow; they are not a production POS or a persistent accounting system.
 
+## Spacing consistency
+
+Repeated screen gutters, card gaps and chip spacing are represented by shared design-system tokens and used across the main tabs, secondary screens and reusable rows.
+
 ## Currency input formatting
 
 Currency values prefilled into price-edit fields use a fixed `en-IN` format so the decimal separator remains compatible with the rupee-to-paise parser regardless of the device's regional locale.

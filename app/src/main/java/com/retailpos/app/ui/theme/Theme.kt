@@ -34,6 +34,9 @@ object RetailSpacing {
     val sm = 12.dp
     val md = 16.dp
     val lg = 20.dp
+    val screenHorizontal = 18.dp
+    val cardGap = 10.dp
+    val chipGap = 6.dp
     val xl = 24.dp
     val xxl = 32.dp
     val actionHeight = 52.dp

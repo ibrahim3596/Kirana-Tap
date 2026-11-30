@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.retailpos.app.ui.theme.RetailSpacing
 import kotlin.math.roundToLong
 
 @Composable
@@ -54,7 +55,7 @@ fun HomeTab(
     val todayCostCoverage = store.knownCostCoveragePercent(todayBills)
 
     LazyColumn(
-        modifier = Modifier.padding(horizontal = 18.dp),
+        modifier = Modifier.padding(horizontal = RetailSpacing.screenHorizontal),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -104,7 +105,7 @@ fun HomeTab(
             }
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap)) {
                 MetricCard("Customers owe", moneyPaise(store.totalReceivablePaise()), "${store.customers.count { it.balancePaise > 0 }} credit accounts", Modifier.weight(1f))
                 MetricCard("Low stock", store.lowStockProducts().size.toString(), "Need attention", Modifier.weight(1f), ColorToken.Warning)
             }
@@ -170,8 +171,8 @@ fun SellTab(
         }
     }
     LazyColumn(
-        modifier = Modifier.padding(horizontal = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        modifier = Modifier.padding(horizontal = RetailSpacing.screenHorizontal),
+        verticalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap)
     ) {
         item {
             ScreenTitle("Make Bill", "Scan barcode items or select loose goods")
@@ -193,7 +194,7 @@ fun SellTab(
                 SecondaryAction("Scan barcode", Modifier.weight(1f), onScanBarcode)
                 SecondaryAction("Clear bill", Modifier.weight(1f)) { store.clearCart(); discountInput = ""; cartError = null }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
                 listOf("All", "Barcode Items", "Loose Items").forEach { option ->
                     val key = when (option) { "Barcode Items" -> "Barcode"; "Loose Items" -> "Loose"; else -> "All" }
                     if (productMode == key) Button(onClick = { productMode = key }) { Text(option) }
@@ -207,7 +208,7 @@ fun SellTab(
         }
         items(billProducts, key = { it.id }) { product ->
             SurfaceCard {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap)) {
                     ProductAvatar(product.image, size = 48)
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(product.name, fontWeight = FontWeight.SemiBold)
@@ -242,7 +243,7 @@ fun SellTab(
             if (product != null) SurfaceCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     ProductAvatar(product.image, size = 42)
-                    Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
+                    Column(modifier = Modifier.weight(1f).padding(start = RetailSpacing.cardGap)) {
                         Text(product.name, fontWeight = FontWeight.SemiBold)
                         Text("${moneyPaise(product.sellingPricePaise)} / ${product.unit}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (product.pendingSetup) StatusTag("Pending stock setup", TagTone.Warning)
@@ -294,7 +295,7 @@ fun SellTab(
                         Text("Total", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Text(moneyPaise(store.cartTotalPaise()), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     }
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(RetailSpacing.cardGap))
                     PrimaryAction("Update · Create digital bill · " + moneyPaise(store.cartTotalPaise()), Modifier.fillMaxWidth(), enabled = store.cartTotalPaise() > 0L, onClick = onPayment)
                     if (cartError != null) Text(cartError.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     MutedText("Product selling prices come from Product details. A bill discount applies to this bill only.")
@@ -373,7 +374,7 @@ fun ProductsTab(
     onProduct: (String) -> Unit,
     onEditProduct: (String) -> Unit
 ) {
-    LazyColumn(modifier = Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(modifier = Modifier.padding(horizontal = RetailSpacing.screenHorizontal), verticalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap)) {
         item {
             ScreenTitle("Products", "Your shop catalogue", trailing = { TextButton(onClick = onNewProduct) { Text("＋ Add") } })
             SearchField(store.searchQuery, { store.searchQuery = it }, "Search product or barcode")
@@ -426,10 +427,10 @@ fun StockTab(
         }
         typeMatches && statusMatches
     }
-    LazyColumn(modifier = Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(modifier = Modifier.padding(horizontal = RetailSpacing.screenHorizontal), verticalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap)) {
         item {
             ScreenTitle("Stock", "Barcode items and loose items")
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap)) {
                 MetricCard("Low stock", store.lowStockProducts().size.toString(), "Below threshold", Modifier.weight(1f), ColorToken.Warning)
                 MetricCard("Out of stock", store.products.count { !it.archived && !it.pendingSetup && it.stock <= 0 }.toString(), "Unavailable", Modifier.weight(1f), MaterialTheme.colorScheme.error)
             }
@@ -438,13 +439,13 @@ fun StockTab(
                 PrimaryAction("Stock Loose Items", Modifier.weight(1f), onClick = onStockLoose)
             }
             SearchField(store.searchQuery, { store.searchQuery = it }, "Search stock items")
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
                 listOf("All", "Barcode", "Loose").forEach { option ->
                     if (stockType == option) Button(onClick = { stockType = option }) { Text(option) }
                     else OutlinedButton(onClick = { stockType = option }) { Text(option) }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
                 listOf("All", "Low", "Out").forEach { option ->
                     if (stockFilter == option) Button(onClick = { stockFilter = option }) { Text(option) }
                     else OutlinedButton(onClick = { stockFilter = option }) { Text(option) }
@@ -487,7 +488,7 @@ fun CustomersTab(
     onCustomer: (String) -> Unit,
     onAddCustomer: () -> Unit
 ) {
-    LazyColumn(modifier = Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(modifier = Modifier.padding(horizontal = RetailSpacing.screenHorizontal), verticalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap)) {
         item {
             ScreenTitle("Customers", "Udhaar and collections", trailing = { TextButton(onClick = onAddCustomer) { Text("＋ Add") } })
             MetricCard("Total Udhaar", moneyPaise(store.totalReceivablePaise()), "Outstanding customer balance", Modifier.fillMaxWidth())
@@ -543,19 +544,19 @@ fun ReportsTab(
     val upiTotal = store.paymentTotalPaise(periodBills, "UPI")
     val udhaarTotal = store.paymentTotalPaise(periodBills, "Udhaar")
     val netItemsSold = (periodBills.sumOf { it.itemCount } - returnedUnits).coerceAtLeast(0.0)
-    LazyColumn(modifier = Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(modifier = Modifier.padding(horizontal = RetailSpacing.screenHorizontal), verticalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap)) {
         item {
             ScreenTitle("My Sales", "Today's sales, credit and profit", trailing = { TextButton(onClick = onExpense) { Text("＋ Expense") } })
             SecondaryAction("View Best Items", Modifier.fillMaxWidth(), onClick = onBestItems)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap)) {
                 MetricCard("${reportRange} sales", moneyPaise(periodSales), "${periodBills.size} bills", Modifier.weight(1f))
                 MetricCard("Known gross profit", moneyPaise(periodProfit), "${costCoverage}% of lines have cost", Modifier.weight(1f), MaterialTheme.colorScheme.tertiary)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap)) {
                 MetricCard("Udhaar", moneyPaise(store.totalReceivablePaise()), "Customers still owe", Modifier.weight(1f))
                 MetricCard("Collected", moneyPaise(periodCollections), "Payments received · ${reportRange}", Modifier.weight(1f), MaterialTheme.colorScheme.tertiary)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap)) {
                 MetricCard("Expenses", moneyPaise(periodExpenseTotal), "${periodExpenses.size} entries", Modifier.weight(1f), ColorToken.Warning)
                 MetricCard("Bills", periodBills.size.toString(), reportRange, Modifier.weight(1f))
             }
@@ -604,13 +605,13 @@ fun ReportsTab(
             }
         }
                 item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap)) {
                 MetricCard("Known operating result", moneyPaise(operatingResult), "Known gross profit less expenses", Modifier.weight(1f), if (operatingResult >= 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error)
                 MetricCard("Cost coverage", "${costCoverage}%", "Sale lines with purchase cost recorded", Modifier.weight(1f))
             }
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap)) {
                 MetricCard("Returns", moneyPaise(returnedValue), "${quantityLabel(returnedUnits)} units", Modifier.weight(1f), MaterialTheme.colorScheme.error)
                 MetricCard("Net items", quantityLabel(netItemsSold), "After returns", Modifier.weight(1f))
             }
@@ -624,7 +625,7 @@ fun ReportsTab(
                 val best = store.bestSellerDetails().take(5)
                 if (best.isEmpty()) EmptyPanel("No sales yet", "Best sellers will appear after your first sale.")
                 best.forEachIndexed { index, item ->
-                    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap), verticalAlignment = Alignment.CenterVertically) {
                         Text("${index + 1}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                         ProductAvatar(item.product.image, size = 38)
                         Column(modifier = Modifier.weight(1f)) {

@@ -246,6 +246,7 @@ The supplied Vanik/Vaanik walkthrough transcript is now the reference workflow f
 - [x] WL-090 — Mobile fields use phone keypad with ten-digit input cap; joining code uses numeric keypad and six-digit cap.
 - [x] WL-091 — Product master and capture flows reject zero selling prices before a catalogue item is created.
 - [x] WL-092 — Currency values prefilled into edit fields use fixed en-IN decimal formatting compatible with the rupee-to-paise parser.
+- [x] WL-093 — Repeated screen gutters, card gaps and chip spacing use shared design-system tokens.
 
 ### Walkthrough acceptance
 - [ ] WL-060 — Complete owner signup → tutorial → shop setup → barcode stock → loose stock → Make Bill → Pending Items → My Sales → Udhaar Paid → Best Items → Profile.
