@@ -524,8 +524,8 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Product name").performScrollTo().performTextReplacement("Corrected biscuits")
         composeRule.onNodeWithText("Save product").performScrollTo().performClick()
 
-        composeRule.onAllNodesWithText("Corrected biscuits")[0].assertIsDisplayed()
-        composeRule.onNodeWithText("Product information", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Products").assertIsDisplayed()
+        composeRule.onNodeWithText("Corrected biscuits").assertIsDisplayed()
     }
 
     @Test
