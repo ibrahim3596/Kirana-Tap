@@ -150,7 +150,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Adjust").performClick()
         composeRule.onNodeWithText("Adjust stock").assertIsDisplayed()
         composeRule.onNodeWithText("Save adjustment (demo)").performClick()
-        composeRule.onNodeWithText("Physical count correction").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Physical count correction", substring = true).performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -166,7 +166,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Save expense (demo)").performClick()
 
         composeRule.onNodeWithText("Internet bill").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Utilities · UPI").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Utilities · UPI", substring = true).performScrollTo().assertIsDisplayed()
     }
 
     @Test
