@@ -451,3 +451,10 @@ A source-level compact-layout audit found selector rows whose combined button wi
   - `3ac0d3c51571bd7655a6b6a9036cc46ac61f894e` then `6724e11e790174ca3ffff38ea3c906692bf761ee` — query the stable tag (not text).
   - `b10911a4f24c3419d24b0d41273458a32696b016` — scroll the Stock section into view before assert.
 - Run172 was already executing the previous revision. The next latest-head matrix run must compile and execute this added dashboard route coverage.
+
+
+### Twenty-ninth 30 November 2026 update — preserve SectionTitle source compatibility
+- Static compile review found an API compatibility issue in the optional section-action test tag: adding a non-function parameter after `onAction` would break the existing trailing-lambda call for Home's Low stock → View all action.
+- Restored the original three-parameter `SectionTitle(title, action, onAction)` signature as a wrapper, and added a four-parameter overload for tagged actions. Existing trailing-lambda calls remain valid; Home's Recent bills → My Sales uses the tagged overload.
+- Commit: `a7adec0c4952a7fb439d158d30316d59afa11b9e`.
+- Requires Compose source and instrumentation test compilation in the next branch-head matrix run.
