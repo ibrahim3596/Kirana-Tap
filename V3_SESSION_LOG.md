@@ -229,3 +229,15 @@ Physical device checks remain distinct from emulator/source checks. Never claim 
 - Active run 111 is older than the latest source; it is being kept to capture test evidence without discarding the active emulator job.
 - Latest-head run 118 is queued. Pushes while a run is active may replace the single pending workflow execution; avoid additional commits until run 111 completes unless a blocking defect is found.
 - The current branch now contains the lazy-list interaction updates, radio-row accessibility semantics, and Activity-window screenshot capture. Their build/unit/lint/Compose-test-source results are not all verified together on the latest commit yet.
+
+
+### Fifth 30 November 2026 update — keyboard and system insets
+A source audit identified a real form usability risk: overlays ignored the safe insets supplied by `Scaffold`, and scrollable lists/forms did not apply IME padding. This could place controls behind the status/navigation bars or software keyboard.
+- `RetailPosApp.kt`: overlay and main content now both apply the `Scaffold` content padding. Since the bottom bar is conditionally absent on overlay screens, overlays retain system-bar safe insets without inheriting a bottom navigation bar.
+- `MainTabs.kt`: all six tab LazyColumns now apply `imePadding()` so search and checkout controls can scroll above the keyboard.
+- `PrototypePages.kt`: the shared scrollable overlay body now applies `imePadding()`.
+- Commits:
+  - `e089d0d81832f1d7b2cdcbd6bfc79b65fe1b6236` — preserve safe insets on overlays.
+  - `57543dbc075e2f15f863478e723a1198e98defcc` — add IME padding to tab lists.
+  - `b909fddd5de34eea7570d027814a9cad5612e3b5` — resize overlay forms for keyboard.
+- These are source changes and need Android build, emulator, keyboard visibility and font-scale verification.
