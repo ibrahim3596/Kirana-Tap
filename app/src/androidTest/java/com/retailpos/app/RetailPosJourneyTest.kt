@@ -1,9 +1,7 @@
 package com.retailpos.app
 
 import android.graphics.Bitmap
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.isRoot
+import android.graphics.Canvas
 import java.io.File
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -25,11 +23,23 @@ class RetailPosJourneyTest {
 
     private fun captureScreen(name: String) {
         composeRule.waitForIdle()
-        val root = composeRule.onAllNodes(isRoot())[0].captureToImage().asAndroidBitmap()
+        val decorView = composeRule.activity.window.decorView
+        var screenshot: Bitmap? = null
+        composeRule.runOnUiThread {
+            val width = decorView.width
+            val height = decorView.height
+            check(width > 0 && height > 0) {
+                "Cannot capture $name: Activity window has no laid-out size ($width x $height)."
+            }
+            screenshot = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bitmap ->
+                decorView.draw(Canvas(bitmap))
+            }
+        }
+        val bitmap = checkNotNull(screenshot) { "Screenshot capture did not run on the UI thread." }
         val base = composeRule.activity.getExternalFilesDir(null) ?: composeRule.activity.filesDir
         val folder = File(base, "ui-screenshots").apply { mkdirs() }
         File(folder, "$name.png").outputStream().use { output ->
-            root.compress(Bitmap.CompressFormat.PNG, 100, output)
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
         }
     }
 
