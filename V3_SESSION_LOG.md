@@ -391,3 +391,9 @@ A source-level compact-layout audit found selector rows whose combined button wi
 - Expense verification now scrolls directly to the unique `Internet bill` row instead of targeting the duplicated `Expenses` label (metric card plus section heading).
 - Commit: `b3b6cd351b25f3cb9499c225705a9684e8732ae5`.
 - Requires latest-head test compilation and emulator execution.
+
+
+### Twenty-second 30 November 2026 update — product price dialog interaction
+- Removed `performScrollTo()` from the new-selling-price field in the Product Detail alert dialog. That field is already visible in a non-scrollable dialog; the test now enters text directly rather than trying to scroll a dialog without a scrollable ancestor.
+- Commit: `9980a21a0f877d063eab62444d22808658ea8175`.
+- Pending matching-head test compile and emulator execution.
