@@ -175,7 +175,7 @@ The supplied Vanik/Vaanik walkthrough transcript is now the reference workflow f
 - [x] WL-003 — Set Up a Shop / Join a Shop choice screen.
 - [x] WL-004 — Shop owner enters a name and proceeds to Dashboard.
 - [x] WL-005 — Profile displays a generated six-digit joining code.
-- [x] WL-006 — Join screen accepts a six-digit code format and shows the preview-only boundary.
+- [x] WL-006 — Join screen accepts a six-digit code format and shows the preview-only boundary; the prototype explicitly refuses to grant access without server verification.
 - [ ] WL-007 — Real OTP/PIN authentication, secure PIN storage and reset/recovery.
 - [ ] WL-008 — Server-verified invitation code, expiry/revocation and access control.
 - [ ] WL-009 — Shared-shop data sync, offline queue, conflict resolution and multi-device reconciliation.
