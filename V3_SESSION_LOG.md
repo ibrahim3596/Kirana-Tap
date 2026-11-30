@@ -287,3 +287,13 @@ A source-level compact-layout audit found selector rows whose combined button wi
 - Added named screenshot checkpoints throughout the walkthrough so the run can be reviewed visually.
 - Commit: `6d0a510c5fd00247fd85c3e074a586e39f5e8408`.
 - This test has not yet been compiled or run. WL-060 remains open until it passes on the latest branch head.
+
+
+### Eleventh 30 November 2026 update — emulator script shell execution model
+- Run 125 (`46424465451`) booted the emulator and reached the supplied script, but the script failed before running tests with:
+  `/usr/bin/sh: 1: Syntax error: end of file unexpected (expecting "}")`.
+- Exact log lines showed the action executing `set +e` and then `adb_retry() {` as separate `/usr/bin/sh -c` commands. The action treats newline-delimited script lines as independent shell invocations, so a multi-line shell function cannot be declared in that block.
+- Rewrote the complete emulator script as a single folded shell command (`script: >-`) with semicolon-delimited commands. The retry function, compact test, device reset, standard test and final exit selection now share one shell process.
+- Commit: `5547f6043f81af5bccb426753ef83d6361cb1616`.
+- Run 125 had already passed APK build, JVM tests, lint and Compose test-source compilation, but **zero UI tests ran**. No screenshots or connected-test reports were produced.
+- Next action: inspect the new latest-head CI run and confirm that the one-line script reaches `connectedDebugAndroidTest`. Do not mark any emulator/UI acceptance criteria complete until actual test reports and screenshots exist.
