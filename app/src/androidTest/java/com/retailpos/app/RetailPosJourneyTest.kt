@@ -23,6 +23,12 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Skip tutorial").performClick()
     }
 
+    private fun composeTestRuleShopSetup(shopName: String) {
+        composeRule.onNodeWithText("Set up a shop").performClick()
+        composeRule.onNodeWithText("Shop name").performTextInput(shopName)
+        composeRule.onNodeWithText("Save shop profile").performClick()
+    }
+
     @Test
     fun ownerCanSetUpShopAndNavigatePrimaryTabs() {
         composeRule.onNodeWithText("Welcome to RetailPOS").assertIsDisplayed()
@@ -70,6 +76,56 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Receipt").assertIsDisplayed()
         composeRule.onNodeWithText("This is a temporary demo receipt, not a saved financial record.").assertIsDisplayed()
         composeRule.onNodeWithText("Share on WhatsApp (preview)").assertIsDisplayed()
+    }
+
+    @Test
+    fun dashboardUnknownBarcodeCanBeSoldAndCompletedLater() {
+        completeOwnerOnboarding()
+        composeRule.onNodeWithText("Set up a shop").performClick()
+        composeRule.onNodeWithText("Shop name").performTextInput("Pending Demo")
+        composeRule.onNodeWithText("Save shop profile").performClick()
+
+        composeRule.onNodeWithText("Make Bill").performClick()
+        composeRule.onNodeWithText("Barcode camera preview").assertIsDisplayed()
+        composeRule.onNodeWithText("Simulate an unknown barcode").performClick()
+        composeRule.onNodeWithText("Unknown barcode").assertIsDisplayed()
+        composeRule.onNodeWithText("Product name").performTextInput("New scanned item")
+        composeRule.onNodeWithText("Selling price per piece (₹)").performTextInput("25")
+        composeRule.onNodeWithText("Add to current bill").performClick()
+
+        composeRule.onNodeWithText("Pending stock setup").assertIsDisplayed()
+        composeRule.onNodeWithText("Update · Create digital bill ·", substring = true).performClick()
+        composeRule.onNodeWithText("Update · Create digital bill").performClick()
+        composeRule.onNodeWithText("Receipt").assertIsDisplayed()
+
+        composeRule.onNodeWithText("Home").performClick()
+        composeRule.onNodeWithText("Review pending items").performClick()
+        composeRule.onNodeWithText("Pending Items").assertIsDisplayed()
+        composeRule.onNodeWithText("New scanned item").assertIsDisplayed()
+    }
+
+    @Test
+    fun barcodeAndLooseStockEntryFormsReturnToStockList() {
+        completeOwnerOnboarding()
+        composeTestRuleShopSetup("Stock Demo")
+
+        composeRule.onNodeWithText("Stock Barcode Items").performClick()
+        composeRule.onNodeWithText("Simulate scan · Unknown item").performClick()
+        composeRule.onNodeWithText("Product name").performTextInput("Coke 250ml")
+        composeRule.onNodeWithText("Total amount paid to distributor (₹)").performTextInput("60")
+        composeRule.onNodeWithText("Number of pieces purchased").performTextInput("10")
+        composeRule.onNodeWithText("Selling price per piece (₹)").performTextInput("10")
+        composeRule.onNodeWithText("Add to shop stock").performClick()
+        composeRule.onNodeWithText("Coke 250ml").assertIsDisplayed()
+
+        composeRule.onNodeWithText("Home").performClick()
+        composeRule.onNodeWithText("Stock Loose Items").performClick()
+        composeRule.onNodeWithText("Item name").performTextInput("Sugar")
+        composeRule.onNodeWithText("Total amount paid to distributor (₹)").performTextInput("50")
+        composeRule.onNodeWithText("Quantity purchased (kg)").performTextInput("5")
+        composeRule.onNodeWithText("Selling price per kg (₹)").performTextInput("15")
+        composeRule.onNodeWithText("Add loose item to stock").performClick()
+        composeRule.onNodeWithText("Sugar").assertIsDisplayed()
     }
 
     @Test
