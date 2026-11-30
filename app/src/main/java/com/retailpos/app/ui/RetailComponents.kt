@@ -58,11 +58,16 @@ fun ScreenTitle(
 }
 
 @Composable
+fun SectionTitle(title: String, action: String? = null, onAction: (() -> Unit)? = null) {
+    SectionTitle(title, action, actionTestTag = null, onAction = onAction)
+}
+
+@Composable
 fun SectionTitle(
     title: String,
-    action: String? = null,
-    onAction: (() -> Unit)? = null,
-    actionTestTag: String? = null
+    action: String?,
+    actionTestTag: String?,
+    onAction: (() -> Unit)?
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(top = RetailSpacing.sm, bottom = RetailSpacing.xs),
