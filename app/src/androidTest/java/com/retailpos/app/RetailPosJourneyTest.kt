@@ -238,7 +238,8 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("UPI").performClick()
         composeRule.onNodeWithText("Save expense (demo)").performScrollTo().performClick()
 
-        composeRule.onNodeWithText("Internet bill").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Expenses").performScrollTo()
+        composeRule.onNodeWithText("Internet bill").assertIsDisplayed()
         composeRule.onNodeWithText("Utilities · UPI", substring = true).performScrollTo().assertIsDisplayed()
     }
 
@@ -323,7 +324,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Save customer").performScrollTo().performClick()
 
         composeRule.onNodeWithText("Search by customer name or phone").performScrollTo().performTextInput("9123456780")
-        composeRule.onNodeWithText("Ayesha Rao").assertIsDisplayed()
+        composeRule.onNodeWithText("Ayesha Rao").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Open account").performScrollTo().performClick()
         captureScreen("customer-new-account")
         composeRule.onNodeWithText("Preview reminder").performScrollTo().performScrollTo().performClick()
@@ -338,7 +339,7 @@ class RetailPosJourneyTest {
         composeTestRuleShopSetup("Udhaar Demo")
 
         composeRule.onNodeWithText("Udhaar").performClick()
-        composeRule.onAllNodesWithText("Open account")[0].performClick()
+        composeRule.onAllNodesWithText("Open account")[0].performScrollTo().performClick()
         composeRule.onAllNodesWithText("Manoj Kumar")[0].assertIsDisplayed()
         captureScreen("customer-account")
         composeRule.onNodeWithText("Amount received (₹)").performScrollTo().performTextInput("100")
@@ -355,7 +356,8 @@ class RetailPosJourneyTest {
         composeTestRuleShopSetup("Returns Demo")
 
         composeRule.onNodeWithText("Sales").performClick()
-        composeRule.onAllNodesWithText("View bill")[0].performScrollTo().performClick()
+        composeRule.onNodeWithText("INV-1048").performScrollTo()
+        composeRule.onNodeWithText("View bill").performClick()
         composeRule.onNodeWithText("Receipt").assertIsDisplayed()
         composeRule.onNodeWithText("Start return").performScrollTo().performScrollTo().performClick()
 
@@ -377,7 +379,7 @@ class RetailPosJourneyTest {
         composeTestRuleShopSetup("Capture Demo")
 
         composeRule.onNodeWithText("Items").performClick()
-        composeRule.onNodeWithText("Intelligent capture").performClick()
+        composeRule.onNodeWithText("Intelligent capture").performScrollTo().performClick()
         composeRule.onNodeWithText("Low confidence").performScrollTo().performClick()
         captureScreen("capture-low-confidence-review")
         composeRule.onNodeWithText("Run sample recognition").performScrollTo().performClick()
@@ -396,7 +398,7 @@ class RetailPosJourneyTest {
         composeTestRuleShopSetup("Best Items Demo")
 
         composeRule.onNodeWithText("My Sales").performScrollTo()
-        composeRule.onNodeWithText("Best Items").performClick()
+        composeRule.onNodeWithText("Best Items").performScrollTo().performClick()
         composeRule.onNodeWithText("Best Items").assertIsDisplayed()
         composeRule.onNodeWithText("Maggi 2-Minute Noodles").assertIsDisplayed()
         captureScreen("best-items")
