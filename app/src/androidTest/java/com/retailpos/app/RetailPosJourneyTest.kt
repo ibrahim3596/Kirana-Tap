@@ -170,8 +170,9 @@ class RetailPosJourneyTest {
 
         composeRule.onNodeWithText("Home").performClick()
         composeRule.onNodeWithText("My Sales").performScrollTo().performClick()
-        composeRule.onNodeWithText("Paid").performScrollTo().performClick()
-        composeRule.onNodeWithText("Paid").assertIsDisplayed()
+        // The newest Udhaar bill is first; settling it marks all of that customer's credit orders paid.
+        composeRule.onAllNodesWithText("Paid")[0].performScrollTo().performClick()
+        composeRule.onAllNodesWithText("Paid")[0].assertIsDisplayed()
 
         composeRule.onNodeWithText("Home").performClick()
         composeRule.onNodeWithText("My Sales").performScrollTo()
