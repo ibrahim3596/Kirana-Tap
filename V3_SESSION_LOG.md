@@ -297,3 +297,10 @@ A source-level compact-layout audit found selector rows whose combined button wi
 - Commit: `5547f6043f81af5bccb426753ef83d6361cb1616`.
 - Run 125 had already passed APK build, JVM tests, lint and Compose test-source compilation, but **zero UI tests ran**. No screenshots or connected-test reports were produced.
 - Next action: inspect the new latest-head CI run and confirm that the one-line script reaches `connectedDebugAndroidTest`. Do not mark any emulator/UI acceptance criteria complete until actual test reports and screenshots exist.
+
+
+### Twelfth 30 November 2026 update — correct scanner route in walkthrough
+- During static review of the newly added full owner journey, found an invalid sequence: the test tapped the stocked product card and then looked for the scanner's `Resolve barcode` action, which is not on the bill screen.
+- Fixed the walkthrough to open `Scan barcode`, enter the barcode that was created by the test's earlier simulated stock entry (`8900000000000`), and resolve it through the actual scanner UI. This drives the same known-product callback used by scanning and adds the item to the bill.
+- Commit: `19f81f9f126e156a59532a131e06cfc8c30c3fb6`.
+- This test fix has not yet been compiled or executed; it is queued for a matching-head CI run.
