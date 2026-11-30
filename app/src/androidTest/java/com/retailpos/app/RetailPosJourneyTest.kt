@@ -6,6 +6,7 @@ import java.io.File
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -257,8 +258,7 @@ class RetailPosJourneyTest {
         captureScreen("dashboard-recent-bill-details")
         composeRule.onNodeWithText("‹ Back").performClick()
 
-        composeRule.onNodeWithText("Recent bills").performScrollTo()
-        composeRule.onAllNodesWithText("My Sales")[1].performClick()
+        composeRule.onNodeWithText("home-recent-bills-my-sales", useUnmergedTree = true).performScrollTo().performClick()
         composeRule.onNodeWithText("Payment mix", substring = true).performScrollTo().assertIsDisplayed()
     }
 
