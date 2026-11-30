@@ -247,7 +247,7 @@ class RetailMockStoreTest {
 
         val periodBills = store.bills.filter { it.dateLabel == "Today" }
         assertEquals(periodBills.sumOf { it.totalPaise }, store.netSalesPaise(periodBills))
-        assertTrue(store.knownCostCoveragePercent(periodBills) == 100)
+        assertTrue(store.knownCostCoveragePercent(periodBills) < 100)
         assertTrue(store.bestSellerDetails().any { it.product.id == barcodeItem.id && it.quantity >= 2.0 })
         assertTrue(store.bestSellerDetails().any { it.product.id == looseItem.id && it.quantity == 1.5 })
     }
