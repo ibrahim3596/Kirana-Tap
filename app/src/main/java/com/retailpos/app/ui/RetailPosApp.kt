@@ -72,10 +72,12 @@ fun RetailPosApp() {
         when {
             overlay == RetailOverlay.OwnerAuth || overlay == RetailOverlay.Tutorial || overlay == RetailOverlay.ShopChoice -> Unit
             overlay == RetailOverlay.JoinShop -> overlay = RetailOverlay.ShopChoice
-            overlay == RetailOverlay.ShopSetup && !store.setupComplete -> Unit
             overlay == RetailOverlay.ShopSetup && shopSetupFromSettings -> {
                 overlay = RetailOverlay.Settings
                 shopSetupFromSettings = false
+            }
+            overlay == RetailOverlay.ShopSetup && !store.setupComplete -> {
+                overlay = RetailOverlay.ShopChoice
             }
             else -> overlay = null
         }

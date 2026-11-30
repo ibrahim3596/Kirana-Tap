@@ -1201,6 +1201,7 @@ fun ExpensePage(store: RetailMockStore, onBack: () -> Unit, onSaved: () -> Unit)
     var title by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("Utilities") }
     var amount by remember { mutableStateOf("") }
+    var paymentMethod by remember { mutableStateOf("Cash") }
     var error by remember { mutableStateOf<String?>(null) }
     OverlayFrame("Add expense", "Record a shop operating cost", onBack) {
         SurfaceCard {
@@ -1213,10 +1214,17 @@ fun ExpensePage(store: RetailMockStore, onBack: () -> Unit, onSaved: () -> Unit)
                 }
             }
             FormField("Amount (₹)", amount, { amount = it }, "0.00", numeric = true)
+            Text("Paid using", style = MaterialTheme.typography.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Cash", "UPI", "Bank").forEach { option ->
+                    if (paymentMethod == option) Button(onClick = { paymentMethod = option }) { Text(option) }
+                    else OutlinedButton(onClick = { paymentMethod = option }) { Text(option) }
+                }
+            }
             if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
             PrimaryAction("Save expense (demo)", Modifier.fillMaxWidth()) {
                 val value = rupeesToPaise(amount)
-                if (value == null || value <= 0 || !store.addExpense(title, category, value)) error = "Enter an expense name and a valid amount."
+                if (value == null || value <= 0 || !store.addExpense(title, category, value, paymentMethod)) error = "Enter an expense name and a valid amount."
                 else onSaved()
             }
         }

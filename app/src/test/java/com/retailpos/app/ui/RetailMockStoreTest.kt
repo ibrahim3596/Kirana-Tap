@@ -174,4 +174,15 @@ class RetailMockStoreTest {
         assertFalse(store.joinShop("12345"))
     }
 
+    @Test
+    fun expenseKeepsSelectedPaymentMethodAndRejectsUnknownMethod() {
+        val store = RetailMockStore()
+        val startingCount = store.expenses.size
+
+        assertTrue(store.addExpense("Electricity", "Utilities", 12_500L, "UPI"))
+        assertEquals(startingCount + 1, store.expenses.size)
+        assertEquals("UPI", store.expenses.first().paymentMethod)
+        assertFalse(store.addExpense("Invalid", "Other", 500L, "Cheque"))
+    }
+
 }
