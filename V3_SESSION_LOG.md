@@ -410,3 +410,13 @@ A source-level compact-layout audit found selector rows whose combined button wi
 - Added a comment documenting why the duplicate text-node index is intentional.
 - Commit: `14b9dfb58c0bf5dec7e2536f91d5ab327ba4cfb9`.
 - Pending latest-head Compose compilation and emulator verification.
+
+
+### Twenty-fifth 30 November 2026 update — parallelize device profiles
+- Run138 has been active inside the combined emulator step for an unusually long period; build, JVM tests, lint and Compose UI test-source compilation passed, while screenshots and connected reports remain unavailable until the job closes.
+- Changed the workflow from one sequential emulator job (compact then standard) to a matrix with two independent jobs:
+  - `compact`: 900×1600 px, 440 dpi, font scale 1.3.
+  - `standard`: default emulator size/density, font scale 1.0.
+- The matrix uses `fail-fast: false`, 90-minute per-profile timeout, separate screenshot/report/APK artifacts for each profile, and the one-line ADB retry script.
+- Commit: `dac7b340d0548458aec6104dee66092b3697ff56`.
+- This workflow change has not yet run. It is queued behind active run138. It changes CI scheduling/artifact isolation, not app behaviour.
