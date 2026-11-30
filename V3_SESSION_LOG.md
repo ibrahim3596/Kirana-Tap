@@ -1,0 +1,195 @@
+# RetailPOS V3 — Session Handoff Log
+
+> **Read this file first when resuming the project in a new ChatGPT session.**  
+> This is the durable project context, not a declaration that the UI is finished.
+
+**Last updated:** 30 November 2026  
+**Repository:** https://github.com/ibrahim3596/retailappgpt  
+**Active branch:** `rebuild/v3-foundation`  
+**Do not develop V3 on `main`.** The older V2 implementation remains on `main`.
+
+---
+
+## 1. Current status
+
+**Phase:** V3 UI-first rebuild and acceptance testing  
+**UI sign-off:** NOT COMPLETE  
+**Backend implementation:** BLOCKED until UI sign-off item UI-140 is satisfied  
+**Working rule:** Fix real UI defects and test defects; do not hide failures, weaken acceptance criteria, or mark checks complete without evidence.
+
+The V3 app is a Jetpack Compose Android prototype. The visible flows are still backed by an in-memory demo provider. A successful UI test does not mean the app has production persistence, authentication, camera scanning, payments, WhatsApp, or multi-device sync.
+
+### Current branch head after the latest test fix
+
+- Commit: `7e98aae8fbdaf53a1ec3ae44ec82bf07f9dc7269`
+- Message: `test(v3): fix Compose test node collection API`
+- Changed file: `app/src/androidTest/java/com/retailpos/app/RetailPosJourneyTest.kt`
+- CI for this exact commit: **not yet verified at the time of this update**. Check GitHub Actions before assuming any test passed.
+
+Latest completed CI before this fix:
+- Workflow run **109**, ID `46402618421`
+- Commit: `7b85202e088ee4dfa4fe792a257491557c7cf35e`
+- Result: **failure at Compose UI test-source compilation**, not at APK build, JVM unit tests, or lint.
+- Confirmed passing steps in run 109: `:app:assembleDebug`, `:app:testDebugUnitTest`, `:app:lintDebug`.
+- Failure: `RetailPosJourneyTest.kt:7:33 Unresolved reference 'onAllNodes'`; line 29 also had `Unresolved reference 'onFirst'`.
+- Fix now committed: remove incorrect top-level `onAllNodes` import; use `composeRule.onAllNodes(isRoot())[0]`; route both system Back dispatches through `composeRule.runOnUiThread`.
+
+Workflow URL: https://github.com/ibrahim3596/retailappgpt/actions/runs/46402618421
+
+---
+
+## 2. Product scope and decisions (do not silently change)
+
+RetailPOS is a **shopkeeper-first, offline-first POS and inventory app** for kirana/grocery/mini-market/small retail stores.
+
+### V3 core journeys
+- Owner onboarding, tutorial and shop setup.
+- Dashboard with Make Bill as the primary action.
+- Barcode-stock and loose-stock receiving.
+- Product catalogue and product details.
+- Make Bill, cart quantity editing, discounts and checkout preview.
+- Unknown barcode quick sale and Pending Items completion.
+- Receipt, My Sales, credit/Udhaar orders and collections.
+- Stock adjustments and stock movement history.
+- Returns/refunds.
+- Best Items, expenses and sales/report views.
+- Profile, receipt preferences and owner tools.
+
+### Explicitly out of scope for this V3 rebuild
+- GST/tax functionality.
+- Expiry dates, batches, FEFO.
+- Supplier management.
+- Staff roles / multi-user roles.
+- Ecommerce, online ordering, customer storefront or WhatsApp ordering.
+- Do not add a misleading Join Shop success path. The current prototype may show the join-code entry preview, but an unverified code must never grant access. Real invitation verification/shared sync remain integration work.
+- Do not claim physical camera scanning/OCR, UPI payment confirmation, WhatsApp sending, OTP, secure PIN storage, backup/restore or cross-device sync are live.
+
+**Important historical requirement update:** the user supplied a Vanik/Vaanik walkthrough transcript on 30 November 2026. The V3 checklist was updated to represent that walkthrough. The flow includes onboarding/PIN preview, tutorial, Set Up / Join choice, barcode and loose stock, Make Bill, Pending Items, sales, Udhaar and Profile. Refer to the walkthrough-led section of `docs/REBUILD_V3_UI_CHECKLIST.md` before changing any of those flows.
+
+---
+
+## 3. Key architecture / safety boundaries
+
+- UI is Jetpack Compose.
+- Current V3 screens use a mock/in-memory store; it is not a durable accounting database.
+- Do not begin Room schema, repository replacement, authentication, sync, payment or other production backend work until UI-140 sign-off.
+- Never let a six-digit join code grant access without server-side invitation verification.
+- Preserve immutable historical bill prices when changing a product's master selling price.
+- Keep all financial totals consistent using paise rounding and the existing regression tests.
+- Do not mark preview-only integration actions as completed real-world actions.
+
+---
+
+## 4. Important project files
+
+- `app/src/androidTest/java/com/retailpos/app/RetailPosJourneyTest.kt` — end-to-end Compose UI journey suite and screenshot capture.
+- `app/src/main/java/com/retailpos/app/ui/MockRetailStore.kt` — in-memory prototype state/actions.
+- `app/src/test/java/com/retailpos/app/ui/RetailMockStoreTest.kt` — store-level regression tests.
+- `.github/workflows/android-build.yml` — APK build, JVM tests, lint, Compose test compilation, emulator UI tests, screenshot/report/APK artifacts.
+- `docs/REBUILD_V3_UI_CHECKLIST.md` — detailed acceptance checklist; source of truth for UI gate IDs.
+- `docs/REBUILD_V3_UI_REVIEW.md` — source-level review and integration boundaries.
+- `docs/REBUILD_V3_PLAN.md` and `docs/REBUILD_V3_UI_FIRST_PLAN.md` — project plans.
+- `V3_SESSION_LOG.md` — this handoff log.
+
+---
+
+## 5. Recent fixes and commit history
+
+Earlier work already on `rebuild/v3-foundation`:
+- `761e37c` — prevent unverified join code from granting access.
+- `4e72201` — regression test for the unverified join flow.
+- `091468b` — clarify join-code checklist requirement.
+- `29b301e` — stabilize emulator screenshot and system Back helpers.
+- `b922d6b` — scroll to lazy-list products before interaction.
+- `aff1ef9` — make Compose journeys resilient to compact font scaling.
+- `594c48d` — stabilize reports/customer/capture journeys.
+- `538e945` — retain Android instrumentation reports for debugging.
+- `7b85202` — dispatch profile Back navigation on the main thread.
+- `7e98aae` — fix Compose test node collection API (latest at time of writing).
+
+Earlier workflow run 53 had passed APK assembly, JVM tests and lint before the emulator suite was expanded/stabilized. Do not use that old pass as evidence that the current head is green.
+
+---
+
+## 6. CI workflow and test strategy
+
+Workflow file: `.github/workflows/android-build.yml`
+
+It currently runs, in order:
+1. `:app:assembleDebug`
+2. `:app:testDebugUnitTest`
+3. `:app:lintDebug`
+4. `:app:compileDebugAndroidTestKotlin`
+5. `:app:connectedDebugAndroidTest` on an API 35 emulator at compact dimensions with font scale 1.3.
+6. Restores default emulator dimensions/font scale and runs the same journey suite again.
+7. Uploads screenshots, Android test reports and the debug APK.
+
+The UI test should exercise both compact/large-font and standard configurations. It must not be made green by skipping journeys, removing assertions, or weakening expected behavior.
+
+### Most recent diagnosed issue
+Run 109 reached the UI test source compilation stage and failed because:
+- `onAllNodes` was imported as if it were a top-level extension.
+- `onFirst()` was not a resolvable collection operation in this API setup.
+
+The current fix uses:
+```kotlin
+val root = composeRule.onAllNodes(isRoot())[0].captureToImage().asAndroidBitmap()
+```
+and the profile Back callback is also invoked on the UI thread.
+
+**Next action:** inspect the latest branch workflow after commit `7e98aae`. If compilation passes but connected UI tests fail, inspect the failing test names, assertion messages, stack traces and artifacts before editing. Fix the underlying app flow or the test's actual assumptions. Do not guess.
+
+---
+
+## 7. UI completion gates
+
+Use `docs/REBUILD_V3_UI_CHECKLIST.md` as the canonical checklist.
+
+Critical unfinished items include:
+- UI-130: every visible button, field, tab, route and Back action tested.
+- UI-131: small and normal screen widths.
+- UI-132: large font scaling and scrolling.
+- UI-134: loading, empty, error, validation, confirmation and offline states.
+- UI-135: TalkBack labels, contrast, focus order and touch-target review.
+- UI-136: screenshots of every completed screen and major state; visually inspect them.
+- UI-137: complete owner → product/stock → sale/receipt → Udhaar/collection → stock → return → reports journey.
+- UI-140: explicit UI sign-off and freeze of screen contracts before backend work.
+
+Walkthrough acceptance:
+- WL-060: complete the owner onboarding → tutorial → shop setup → barcode stock → loose stock → Make Bill → Pending Items → My Sales → Udhaar Paid → Best Items → Profile journey.
+- WL-064: review screenshots and interaction states on a small Android phone.
+- WL-061 (verified second-phone shared-data sync) requires real verification/backend and is not a preview-only UI completion item.
+
+Physical device checks remain distinct from emulator/source checks. Never claim physical-device testing happened unless it did.
+
+---
+
+## 8. How to resume in a new session
+
+1. Open this file first.
+2. Confirm the active branch is `rebuild/v3-foundation`; do not switch to or commit V3 work on `main`.
+3. Check latest workflow runs for that branch:
+   `https://api.github.com/repos/ibrahim3596/retailappgpt/actions/runs?branch=rebuild%2Fv3-foundation&per_page=10`
+4. Inspect the latest run's jobs, logs, artifacts and exact head SHA. The latest run must match the current branch head before treating it as verification.
+5. Continue fixing the actual failures. Prefer one coherent commit per fix batch and allow CI to finish before pushing another commit, because workflow concurrency cancels superseded runs.
+6. Update this log after meaningful changes: date, branch head, commits, what changed, tests actually run, pass/fail evidence, and next actions.
+7. Update checklist/review docs only when evidence supports completion.
+8. Do not start production backend work until UI-140 is complete and signed off.
+
+### Useful GitHub Actions endpoints
+- Runs: `https://api.github.com/repos/ibrahim3596/retailappgpt/actions/runs?branch=rebuild%2Fv3-foundation&per_page=10`
+- Jobs for a run: `https://api.github.com/repos/ibrahim3596/retailappgpt/actions/runs/<RUN_ID>/jobs`
+- Artifacts for a run: `https://api.github.com/repos/ibrahim3596/retailappgpt/actions/runs/<RUN_ID>/artifacts`
+
+---
+
+## 9. Session activity log
+
+### 30 November 2026
+- Reviewed branch `rebuild/v3-foundation`, UI checklist, UI review, CI workflow and latest workflow run.
+- Run 109 (`46402618421`) failed only after APK build, JVM tests and lint had succeeded. The failing step was Compose UI test-source compilation.
+- Root cause: invalid top-level `onAllNodes` import and unsupported `.onFirst()` call in `RetailPosJourneyTest.kt`.
+- Fixed root capture to use the Compose test rule's node collection and index `[0]`.
+- Routed both Back-dispatch callbacks through the Compose rule's UI-thread helper.
+- Committed as `7e98aae8fbdaf53a1ec3ae44ec82bf07f9dc7269`.
+- Created this handoff file. The workflow for the latest commit remains to be checked; no green result is claimed yet.
