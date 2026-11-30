@@ -132,6 +132,24 @@ class RetailPosJourneyTest {
     }
 
     @Test
+    fun cashierCanRecordReturnAgainstOriginalReceipt() {
+        completeOwnerOnboarding()
+        composeTestRuleShopSetup("Returns Demo")
+
+        composeRule.onNodeWithText("Sales").performClick()
+        composeRule.onAllNodesWithText("View bill").onFirst().performClick()
+        composeRule.onNodeWithText("Receipt").assertIsDisplayed()
+        composeRule.onNodeWithText("Start return").performClick()
+
+        composeRule.onNodeWithText("Process return").assertIsDisplayed()
+        composeRule.onNodeWithText("Record demo return").performClick()
+        composeRule.onNodeWithText("Return recorded").assertIsDisplayed()
+        composeRule.onNodeWithText("Done").performClick()
+
+        composeRule.onNodeWithText("Receipt").assertIsDisplayed()
+    }
+
+    @Test
     fun joinScreenClearlyRejectsUnverifiedSixDigitCode() {
         completeOwnerOnboarding()
         composeRule.onNodeWithText("Join a shop").performClick()
