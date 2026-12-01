@@ -89,6 +89,7 @@ jobs:
           retention-days: 7
 
       - name: Upload debug APK (${{ matrix.screen }})
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: retailpos-v3-ui-debug-apk-${{ matrix.screen }}

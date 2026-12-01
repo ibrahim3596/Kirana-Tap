@@ -699,12 +699,14 @@ class RetailPosJourneyTest {
 
         listOf("Bill", "Items", "Stock", "Udhaar", "Sales").forEach { tab ->
             composeRule.onNodeWithText(tab).performClick()
+            composeRule.waitForIdle()
             composeRule.runOnUiThread { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
             composeRule.waitForIdle()
             composeRule.onNodeWithText("Make Bill").assertIsDisplayed()
         }
 
         composeRule.onNodeWithText("Profile").performClick()
+        composeRule.waitForIdle()
         composeRule.runOnUiThread { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Make Bill").assertIsDisplayed()

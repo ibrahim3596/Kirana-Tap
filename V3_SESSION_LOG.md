@@ -490,3 +490,10 @@ A source-level compact-layout audit found selector rows whose combined button wi
 - Corrected instrumentation assertions for the stock-adjustment dialog, duplicate customer-name nodes, and the capture flow's Product Detail destination. The back-dispatch test now waits for Compose to settle.
 - Screenshot files now use the app-private files directory. The emulator workflow exports them through `run-as` instead of assuming external app storage. Emulator startup is switched to headless SwiftShader with animations and snapshots disabled to reduce the observed ColorBuffer/ADB instability.
 - These changes require a new CI run on this exact commit. No emulator test or UI sign-off is claimed yet.
+
+
+### Fifth 1 December 2026 update — preserve Home system-back behaviour and debug artifacts
+- Run `46653552608` / `b0b9ab2` is executing the compact and standard emulator suites after the emulator-runner shell parsing fix. The earlier run `46571916560` failed before the emulator test task could start; all static stages passed.
+- Corrected the BackHandler to be enabled only when an overlay is open or a non-Home tab is selected. Keeping it permanently enabled would have intercepted system Back at Home and prevented the normal app exit behaviour. The navigation journey now waits for Compose to settle both immediately before and after dispatching Back.
+- Changed debug APK artifact upload to `if: always()`, so the APK remains available for inspection even when a later UI test fails.
+- Full emulator results for `b0b9ab2` are still pending; the next run verifies these changes on both profiles.

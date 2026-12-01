@@ -67,7 +67,7 @@ fun RetailPosApp() {
     var shopSetupFromSettings by remember { mutableStateOf(false) }
     var tutorialFromSettings by remember { mutableStateOf(false) }
 
-    BackHandler(enabled = true) {
+    BackHandler(enabled = overlay != null || selectedTab != MainTab.Home) {
         when {
             overlay == null && selectedTab != MainTab.Home -> {
                 selectedTab = MainTab.Home
