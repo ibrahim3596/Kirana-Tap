@@ -458,3 +458,10 @@ A source-level compact-layout audit found selector rows whose combined button wi
 - Restored the original three-parameter `SectionTitle(title, action, onAction)` signature as a wrapper, and added a four-parameter overload for tagged actions. Existing trailing-lambda calls remain valid; Home's Recent bills → My Sales uses the tagged overload.
 - Commit: `a7adec0c4952a7fb439d158d30316d59afa11b9e`.
 - Requires Compose source and instrumentation test compilation in the next branch-head matrix run.
+
+
+### First 1 December 2026 update — restore Compose test-tag import
+- Inspected the latest-head compact and standard Android workflow run (run 162, `46444004222`). Both profiles reached `:app:compileDebugKotlin` and failed at `RetailComponents.kt:81` because `Modifier.testTag()` was used without importing `androidx.compose.ui.platform.testTag`.
+- Added the missing Compose UI test-tag extension import. No UI assertions, journey coverage or CI gates were weakened.
+- This repair is source-level only until a workflow against the new branch head passes. UI-130/131/132/134/135/136/137/140 remain open; no UI sign-off is claimed.
+- Current working branch remains `rebuild/v3-foundation`; release to `main` is deferred until the V3 head is verified and its history/merge path is checked.
