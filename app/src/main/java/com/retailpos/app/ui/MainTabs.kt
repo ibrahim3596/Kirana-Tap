@@ -149,7 +149,7 @@ fun HomeTab(
                 }
             }
         }
-        item { InfoBanner("UI prototype only. Shop activity is sample data held in memory; sign-in, shop joining and payment integrations are not connected.") }
+        item { InfoBanner("Local-only preview · Demo activity is held in memory and cleared when the app closes. No live sync connection is active; sign-in, shop joining and payment integrations are not connected.") }
         item { Spacer(Modifier.height(14.dp)) }
     }
 }

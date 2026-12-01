@@ -465,3 +465,10 @@ A source-level compact-layout audit found selector rows whose combined button wi
 - Added the missing Compose UI test-tag extension import. No UI assertions, journey coverage or CI gates were weakened.
 - This repair is source-level only until a workflow against the new branch head passes. UI-130/131/132/134/135/136/137/140 remain open; no UI sign-off is claimed.
 - Current working branch remains `rebuild/v3-foundation`; release to `main` is deferred until the V3 head is verified and its history/merge path is checked.
+
+
+### Second 1 December 2026 update — explicit local-only state and return in daily journey
+- Clarified the Home dashboard prototype banner: demo activity is memory-only, cleared when the app closes, and has no live sync connection. Sign-in, joining and payment integrations remain unconnected.
+- Extended the onboarding/navigation instrumentation test to assert and capture the local-only sync boundary.
+- Extended `ownerCanCompleteTheWalkthroughDailyShopJourney` to open the known-barcode receipt, record a valid return against that exact receipt, and then continue with the remaining scan, Pending Items, Udhaar collection, Best Items and Profile steps. Added a dedicated return screenshot checkpoint.
+- The current run `46554826230` is testing commit `6eb3f8a`; these changes require the next branch-head CI run and are not counted as verified yet.
