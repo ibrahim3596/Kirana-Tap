@@ -250,7 +250,8 @@ fun SellTab(
                                 cartError = "Only ${quantityLabel(product.stock)} ${product.unit} of ${product.name} is available."
                             } else cartError = null
                         },
-                        enabled = product.stock > 0
+                        enabled = product.stock > 0,
+                        modifier = Modifier.testTag("sell-add-${product.id}")
                     ) { Text("Add") }
                 }
                 if (product.stock <= product.lowStockAt) {

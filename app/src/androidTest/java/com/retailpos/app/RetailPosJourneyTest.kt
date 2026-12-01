@@ -2,8 +2,12 @@ package com.retailpos.app
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.Build
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -16,15 +20,92 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiSelector
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import org.junit.Before
+import org.junit.BeforeClass
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class RetailPosJourneyTest {
+    companion object {
+        @JvmStatic
+        @BeforeClass
+        fun configureEmulatorForStableUiTests() {
+            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+            listOf(
+                "settings put global anr_show_background 0",
+                "am force-stop com.google.android.apps.wellbeing",
+                "am force-stop com.google.android.as"
+            ).forEach { cmd ->
+                runCatching {
+                    automation.executeShellCommand(cmd).use { descriptor ->
+                        ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readBytes() }
+                    }
+                }
+            }
+        }
+    }
+
     @get:Rule
     val composeRule = createAndroidComposeRule<MainActivity>()
+
+    @Before
+    fun prepareWindowForTest() {
+        dismissSystemAnrDialogs()
+    }
+
+    private fun dismissSystemAnrDialogs(): Boolean {
+        var dismissedAny = false
+        try {
+            val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+            repeat(3) {
+                val anrDialog = device.findObject(UiSelector().textContains("isn't responding"))
+                if (!anrDialog.exists()) return dismissedAny
+                val isWellbeingAnr = device.findObject(UiSelector().textContains("Wellbeing")).exists()
+                val closeButton = device.findObject(UiSelector().textMatches("(?i)close app"))
+                val waitButton = device.findObject(UiSelector().textMatches("(?i)wait"))
+                val okButton = device.findObject(UiSelector().textMatches("(?i)ok"))
+                val clicked = when {
+                    isWellbeingAnr && closeButton.exists() -> closeButton.click()
+                    waitButton.exists() -> waitButton.click()
+                    closeButton.exists() -> closeButton.click()
+                    okButton.exists() -> okButton.click()
+                    else -> false
+                }
+                if (!clicked) return dismissedAny
+                dismissedAny = true
+                SystemClock.sleep(250)
+            }
+        } catch (_: Throwable) {
+            // Best-effort UI cleanup; ignore transient system dialog races.
+        }
+        return dismissedAny
+    }
+
+    private fun awaitNextRenderedFrame() {
+        composeRule.waitForIdle()
+        val decorView = composeRule.activity.window.decorView
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val frameLatch = CountDownLatch(1)
+            composeRule.runOnUiThread {
+                val observer = decorView.viewTreeObserver
+                if (observer.isAlive) {
+                    observer.registerFrameCommitCallback { frameLatch.countDown() }
+                    decorView.invalidate()
+                } else {
+                    frameLatch.countDown()
+                }
+            }
+            frameLatch.await(1_000, TimeUnit.MILLISECONDS)
+        }
+        SystemClock.sleep(150)
+    }
 
     private fun scrollHomeToText(text: String, substring: Boolean = false) {
         composeRule.onNodeWithTag("home-scroll").performScrollToNode(hasText(text, substring))
@@ -32,6 +113,17 @@ class RetailPosJourneyTest {
 
     private fun scrollSellToText(text: String, substring: Boolean = false) {
         composeRule.onNodeWithTag("sell-scroll").performScrollToNode(hasText(text, substring))
+    }
+
+    private fun scrollSellToTag(tag: String) {
+        composeRule.onNodeWithTag("sell-scroll").performScrollToNode(hasTestTag(tag))
+    }
+
+    private fun addProductToBill(productId: String = "p1") {
+        val tag = "sell-add-$productId"
+        scrollSellToTag(tag)
+        dismissSystemAnrDialogs()
+        composeRule.onNodeWithTag(tag).performClick()
     }
 
     private fun scrollReportsToText(text: String, substring: Boolean = false) {
@@ -43,7 +135,11 @@ class RetailPosJourneyTest {
     }
 
     private fun captureScreen(name: String) {
-        composeRule.waitForIdle()
+        dismissSystemAnrDialogs()
+        awaitNextRenderedFrame()
+        if (dismissSystemAnrDialogs()) {
+            awaitNextRenderedFrame()
+        }
         var bitmap: Bitmap? = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
         if (bitmap == null) {
             val decorView = composeRule.activity.window.decorView
@@ -190,8 +286,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("‹ Back").performClick()
 
         composeRule.onNodeWithText("Bill").performClick()
-        scrollSellToText("Maggi 2-Minute Noodles")
-        composeRule.onAllNodesWithText("Add")[0].performClick()
+        addProductToBill("p1")
         composeRule.onNodeWithText("Continue to payment ·", substring = true).performClick()
         composeRule.onNodeWithText("Udhaar").performClick()
         composeRule.onNodeWithText("Manoj Kumar").performScrollTo().performClick()
@@ -230,8 +325,7 @@ class RetailPosJourneyTest {
 
         composeRule.onNodeWithText("Bill").performClick()
         composeRule.onNodeWithText("Scan barcode items or select loose goods").assertIsDisplayed()
-        composeRule.onNodeWithText("Maggi 2-Minute Noodles").performScrollTo()
-        composeRule.onAllNodesWithText("Add")[0].performClick()
+        addProductToBill("p1")
         composeRule.onNodeWithText("Continue to payment ·", substring = true).performClick()
 
         composeRule.onNodeWithText("Collect payment").assertIsDisplayed()
@@ -258,8 +352,7 @@ class RetailPosJourneyTest {
         composeTestRuleShopSetup("Cart Controls Demo")
 
         composeRule.onNodeWithText("Bill").performClick()
-        scrollSellToText("Maggi 2-Minute Noodles")
-        composeRule.onAllNodesWithText("Add")[0].performClick()
+        addProductToBill("p1")
         scrollSellToText("Change quantity")
         composeRule.onNodeWithText("Change quantity").performClick()
         composeRule.onNodeWithText("Quantity (pc)").performTextReplacement("1.5")
@@ -439,8 +532,7 @@ class RetailPosJourneyTest {
         composeTestRuleShopSetup("Credit Demo")
 
         composeRule.onNodeWithText("Bill").performClick()
-        scrollSellToText("Maggi 2-Minute Noodles")
-        composeRule.onAllNodesWithText("Add")[0].performClick()
+        addProductToBill("p1")
         composeRule.onNodeWithText("Continue to payment ·", substring = true).performClick()
         composeRule.onNodeWithText("Udhaar").performClick()
         composeRule.onNodeWithText("Manoj Kumar").performScrollTo().performClick()
@@ -459,8 +551,7 @@ class RetailPosJourneyTest {
         composeTestRuleShopSetup("UPI Preview Demo")
 
         composeRule.onNodeWithText("Bill").performClick()
-        scrollSellToText("Maggi 2-Minute Noodles")
-        composeRule.onAllNodesWithText("Add")[0].performClick()
+        addProductToBill("p1")
         composeRule.onNodeWithText("Continue to payment ·", substring = true).performClick()
         composeRule.onNodeWithText("UPI").performClick()
         composeRule.onNodeWithText(
@@ -584,13 +675,15 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Intelligent capture").performScrollTo().performClick()
         composeRule.onNodeWithText("Low confidence").performScrollTo().performClick()
         captureScreen("capture-low-confidence-review")
-        composeRule.onNodeWithText("Run sample recognition").performScrollTo().performClick()
-        composeRule.waitUntil(timeoutMillis = 5_000) {
+        composeRule.onNodeWithText("Run sample recognition").performScrollTo()
+        dismissSystemAnrDialogs()
+        composeRule.onNodeWithText("Run sample recognition").performClick()
+        composeRule.waitUntil(timeoutMillis = 15_000) {
             composeRule.onAllNodesWithText(
                 "Sample recognition complete. Review and correct every suggested field before saving."
             ).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("Sample recognition complete. Review and correct every suggested field before saving.").assertIsDisplayed()
+        composeRule.onNodeWithText("Sample recognition complete. Review and correct every suggested field before saving.").performScrollTo().assertIsDisplayed()
         captureScreen("capture-low-confidence")
         composeRule.onNodeWithText("Product name").performScrollTo().performTextReplacement("Corrected biscuits")
         composeRule.onNodeWithText("Save product").performScrollTo().performClick()

@@ -532,3 +532,16 @@ A source-level compact-layout audit found selector rows whose combined button wi
   - Switched `captureScreen` to `UiAutomation.takeScreenshot()` (with fallback), fixed the failing `standard` and `compact` test scroll/IME/route assertions in `RetailPosJourneyTest.kt`, and added nested Back/Stock-detail and `RetailMockStoreTest` coverage.
   - Added `.gitignore` and enabled `android.injected.androidTest.leaveApksInstalledAfterRun=true` in `gradle.properties` so UI screenshots survive instrumentation teardown and are pulled cleanly by the existing CI workflow.
 - Pending full compact + standard CI verification and visual inspection of exported screenshots before signing off `UI-140`.
+
+
+### Eleventh update — suppress emulator ANRs, sync rendered frames, and stabilize Add button targeting (pending CI)
+- Audited CI run `46715105881` (`8d90c83` on `main`):
+  - `standard` passed static stages (`assembleDebug`, `testDebugUnitTest`, `lintDebug`, `compileDebugAndroidTestKotlin`), extracted all 43 screenshots (`retailpos-v3-ui-screenshots-standard`), and passed 23/25 instrumentation journeys cleanly (no `SnapshotStateObserver` crashes).
+  - The 2 remaining `standard` failures (`ownerCanCorrectLowConfidenceCaptureBeforeSaving:588` and `ownerCanCompleteTheWalkthroughDailyShopJourney:195`) plus ANR modals/stale `best-items.png` frame in exported screenshots traced to background/system ANR dialogs (`Digital Wellbeing isn't responding` / `System UI isn't responding`), `onAllNodesWithText("Add")[0]` ambiguity when new stock items sit above seeded `Maggi 2-Minute Noodles`, and SurfaceFlinger frame swap timing on SwiftShader.
+  - `compact` failed in CI runner emulator boot (`adb` exit `224` during `disable-animations`) before Gradle execution.
+- Fixes applied:
+  - Added `androidx.test.uiautomator:uiautomator:2.3.0` to `app/build.gradle.kts` (`androidTestImplementation`).
+  - Added explicit `sell-add-${product.id}` test tags in `SellTab` (`MainTabs.kt`) and switched the 5 Maggi billing journeys in `RetailPosJourneyTest.kt` to `addProductToBill("p1")`.
+  - Configured `@BeforeClass` (`settings put global anr_show_background 0`, force-stopping Wellbeing/Intelligence), `@Before` / pre-click / pre-capture ANR dismissal via `UiDevice`, and `ViewTreeObserver.registerFrameCommitCallback` synchronization before `uiAutomation.takeScreenshot()`.
+  - Scrolled `Sample recognition complete...` into view before asserting on smaller viewports and increased the recognition wait timeout to 15 seconds.
+- Pending full green CI across both `compact` and `standard` plus visual verification of exported screenshots before `UI-140` sign-off.
