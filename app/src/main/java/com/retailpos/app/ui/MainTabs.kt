@@ -312,67 +312,63 @@ fun SellTab(
                 }
             }
         }
-        item {
-            val editingProduct = quantityEditorProductId?.let { store.product(it) }
-            if (editingProduct != null) {
-                AlertDialog(
-                    onDismissRequest = { quantityEditorProductId = null },
-                    title = { Text("Change quantity") },
-                    text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(editingProduct.name, fontWeight = FontWeight.SemiBold)
-                            OutlinedTextField(
-                                value = quantityEditorValue,
-                                onValueChange = { quantityEditorValue = it },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true,
-                                label = { Text("Quantity (${editingProduct.unit})") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
-                            )
-                            MutedText(
-                                if (editingProduct.pendingSetup) "Stock setup is pending; inventory is not deducted for this item yet."
-                                else "Available: ${quantityLabel(editingProduct.stock)} ${editingProduct.unit}"
-                            )
-                            if (cartError != null) Text(cartError.orEmpty(), color = MaterialTheme.colorScheme.error)
-                        }
-                    },
-                    confirmButton = {
-                        TextButton(onClick = {
-                            val quantity = quantityEditorValue.toDoubleOrNull()
-                            when {
-                                quantity == null || quantity <= 0.0 ->
-                                    cartError = "Enter a quantity greater than zero."
-                                editingProduct.unit == "pc" && quantity % 1.0 != 0.0 ->
-                                    cartError = "Piece quantities must be whole numbers."
-                                !editingProduct.pendingSetup && quantity > editingProduct.stock ->
-                                    cartError = "Requested quantity exceeds available stock."
-                                !store.setCartQuantity(editingProduct.id, quantity) ->
-                                    cartError = "Quantity could not be updated."
-                                else -> {
-                                    cartError = null
-                                    quantityEditorProductId = null
-                                }
-                            }
-                        }) { Text("Save quantity") }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { quantityEditorProductId = null }) { Text("Cancel") }
-                    }
-                )
-            }
-        }
-        item {
-            if (showRecoveryPreview) {
-                AlertDialog(
-                    onDismissRequest = { showRecoveryPreview = false },
-                    title = { Text("Interrupted bill recovery") },
-                    text = { Text("In the production app, an unpaid bill interrupted by an app close will be restored after checking current stock and saved prices. This is a preview only; no cart is stored or recovered in this build.") },
-                    confirmButton = { TextButton(onClick = { showRecoveryPreview = false }) { Text("Got it") } }
-                )
-            }
-        }
         item { InfoBanner("Prototype mode: adding items and completing a demo sale only changes temporary in-memory sample data.") }
         item { Spacer(Modifier.height(14.dp)) }
+        }
+        val editingProduct = quantityEditorProductId?.let { store.product(it) }
+        if (editingProduct != null) {
+            AlertDialog(
+                onDismissRequest = { quantityEditorProductId = null },
+                title = { Text("Change quantity") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(editingProduct.name, fontWeight = FontWeight.SemiBold)
+                        OutlinedTextField(
+                            value = quantityEditorValue,
+                            onValueChange = { quantityEditorValue = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            label = { Text("Quantity (${editingProduct.unit})") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                        )
+                        MutedText(
+                            if (editingProduct.pendingSetup) "Stock setup is pending; inventory is not deducted for this item yet."
+                            else "Available: ${quantityLabel(editingProduct.stock)} ${editingProduct.unit}"
+                        )
+                        if (cartError != null) Text(cartError.orEmpty(), color = MaterialTheme.colorScheme.error)
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val quantity = quantityEditorValue.toDoubleOrNull()
+                        when {
+                            quantity == null || quantity <= 0.0 ->
+                                cartError = "Enter a quantity greater than zero."
+                            editingProduct.unit == "pc" && quantity % 1.0 != 0.0 ->
+                                cartError = "Piece quantities must be whole numbers."
+                            !editingProduct.pendingSetup && quantity > editingProduct.stock ->
+                                cartError = "Requested quantity exceeds available stock."
+                            !store.setCartQuantity(editingProduct.id, quantity) ->
+                                cartError = "Quantity could not be updated."
+                            else -> {
+                                cartError = null
+                                quantityEditorProductId = null
+                            }
+                        }
+                    }) { Text("Save quantity") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { quantityEditorProductId = null }) { Text("Cancel") }
+                }
+            )
+        }
+        if (showRecoveryPreview) {
+            AlertDialog(
+                onDismissRequest = { showRecoveryPreview = false },
+                title = { Text("Interrupted bill recovery") },
+                text = { Text("In the production app, an unpaid bill interrupted by an app close will be restored after checking current stock and saved prices. This is a preview only; no cart is stored or recovered in this build.") },
+                confirmButton = { TextButton(onClick = { showRecoveryPreview = false }) { Text("Got it") } }
+            )
         }
         if (store.cart.isNotEmpty()) {
             SurfaceCard(modifier = Modifier.padding(horizontal = RetailSpacing.screenHorizontal, vertical = 6.dp)) {

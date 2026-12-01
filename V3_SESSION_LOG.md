@@ -497,3 +497,9 @@ A source-level compact-layout audit found selector rows whose combined button wi
 - Corrected the BackHandler to be enabled only when an overlay is open or a non-Home tab is selected. Keeping it permanently enabled would have intercepted system Back at Home and prevented the normal app exit behaviour. The navigation journey now waits for Compose to settle both immediately before and after dispatching Back.
 - Changed debug APK artifact upload to `if: always()`, so the APK remains available for inspection even when a later UI test fails.
 - Full emulator results for `b0b9ab2` are still pending; the next run verifies these changes on both profiles.
+
+
+### Sixth 1 December 2026 update — dialogs independent of lazy-list composition
+- Moved the cart quantity editor and interrupted-bill recovery preview out of the Sell tab's `LazyColumn` and into the parent screen scope. A dialog should not depend on its list item being in the current viewport; nested lazy items could remain uncomposed when their trigger was pressed.
+- The cart list, discounts, totals and fixed checkout action remain unchanged. Existing quantity-edit and interrupted-bill preview journeys cover both dialogs.
+- This patch requires a fresh compact and standard emulator run before it is considered verified.
