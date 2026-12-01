@@ -123,7 +123,7 @@ fun HomeTab(
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SecondaryAction("My Sales", Modifier.weight(1f), onClick = onMySales)
+                SecondaryAction("My Sales", Modifier.weight(1f).testTag("home-my-sales"), onClick = onMySales)
                 SecondaryAction("Best Items", Modifier.weight(1f), onClick = onBestItems)
             }
         }

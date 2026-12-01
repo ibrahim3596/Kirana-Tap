@@ -14,7 +14,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.sp
 
 enum class MainTab(val label: String, val symbol: String) {
     Home("Home", "⌂"),
@@ -90,6 +92,8 @@ fun RetailPosApp() {
         containerColor = androidx.compose.material3.MaterialTheme.colorScheme.background,
         bottomBar = {
             if (currentOverlay == null) {
+                val config = LocalConfiguration.current
+                val navLabelFontSize = if (config.screenWidthDp < 360 || config.fontScale > 1.15f) 10.sp else 12.sp
                 NavigationBar {
                     MainTab.entries.forEach { tab ->
                         NavigationBarItem(
@@ -99,7 +103,7 @@ fun RetailPosApp() {
                                 store.searchQuery = ""
                             },
                             icon = { Text(tab.symbol, modifier = Modifier.clearAndSetSemantics {}) },
-                            label = { Text(tab.label, maxLines = 1) }
+                            label = { Text(tab.label, maxLines = 1, softWrap = false, fontSize = navLabelFontSize) }
                         )
                     }
                 }

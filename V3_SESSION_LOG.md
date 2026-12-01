@@ -545,3 +545,14 @@ A source-level compact-layout audit found selector rows whose combined button wi
   - Configured `@BeforeClass` (`settings put global anr_show_background 0`, force-stopping Wellbeing/Intelligence), `@Before` / pre-click / pre-capture ANR dismissal via `UiDevice`, and `ViewTreeObserver.registerFrameCommitCallback` synchronization before `uiAutomation.takeScreenshot()`.
   - Scrolled `Sample recognition complete...` into view before asserting on smaller viewports and increased the recognition wait timeout to 15 seconds.
 - Pending full green CI across both `compact` and `standard` plus visual verification of exported screenshots before `UI-140` sign-off.
+
+
+### Twelfth update — fix remaining LazyColumn Home/Receipt compact scrolls and compact bottom-nav label clipping (pending CI)
+- Audited CI run `46731169317` (`a2e61ac` on `main`):
+  - ANR suppression and `registerFrameCommitCallback` screenshot synchronization succeeded: exported `standard` and `compact` screenshots show zero ANR overlays and clean up-to-date frames (`best-items.png`, `capture-low-confidence-review.png`).
+  - `standard` improved to 24/25 passing; its only failure (`ownerCanCompleteTheWalkthroughDailyShopJourney:300`) was calling `performScrollTo()` instead of `LazyColumn` `performScrollToNode(...)` for `"My Sales"` on `HomeTab`.
+  - `compact` (`900x1600`, `440 dpi`, `font_scale=1.3`) completed and passed 22/25 journeys; its 3 failures were all deterministic `compact` scroll issues (`"Review pending items"` on `HomeTab` `LazyColumn` at lines 277 and 421, and bottom `InfoBanner` below the fold on `cash-receipt` at line 338). Visual inspection of `compact` screenshots also caught `"Udhaar"` truncating to `"Udhaa"` in the 6-tab bottom `NavigationBar` at `1.3x` font scale.
+- Fixes applied:
+  - Added `scrollHomeToTag`, `clickHomeAction`, and `clickHomeActionByTag` in `RetailPosJourneyTest.kt`, tagged Home's `"My Sales"` button (`home-my-sales`) in `MainTabs.kt` so it is unambiguous from Recent Bills' `"My Sales"`, switched Home `LazyColumn` journeys to use `performScrollToNode`, and added `.performScrollTo()` before asserting the bottom receipt disclaimer banner on `compact`.
+  - Adjusted `NavigationBarItem` label typography in `RetailPosApp.kt` to `10.sp` (`maxLines = 1, softWrap = false`) when `screenWidthDp < 360 || fontScale > 1.15f` so `"Udhaar"` displays without clipping on `compact`.
+- Pending full green CI across both `compact` and `standard` plus final `compact` screenshot check before signing off `UI-140`.

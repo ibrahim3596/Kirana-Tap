@@ -111,6 +111,22 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithTag("home-scroll").performScrollToNode(hasText(text, substring))
     }
 
+    private fun scrollHomeToTag(tag: String) {
+        composeRule.onNodeWithTag("home-scroll").performScrollToNode(hasTestTag(tag))
+    }
+
+    private fun clickHomeAction(text: String) {
+        scrollHomeToText(text)
+        dismissSystemAnrDialogs()
+        composeRule.onNodeWithText(text).performClick()
+    }
+
+    private fun clickHomeActionByTag(tag: String) {
+        scrollHomeToTag(tag)
+        dismissSystemAnrDialogs()
+        composeRule.onNodeWithTag(tag).performClick()
+    }
+
     private fun scrollSellToText(text: String, substring: Boolean = false) {
         composeRule.onNodeWithTag("sell-scroll").performScrollToNode(hasText(text, substring))
     }
@@ -224,7 +240,7 @@ class RetailPosJourneyTest {
         completeOwnerOnboarding()
         composeTestRuleShopSetup("Walkthrough Demo")
 
-        composeRule.onNodeWithText("Stock Barcode Items").performScrollTo().performClick()
+        clickHomeAction("Stock Barcode Items")
         composeRule.onNodeWithText("Simulate scan · Unknown item").performClick()
         composeRule.onNodeWithText("Product name").performScrollTo().performTextInput("Dairy Milk 20g")
         composeRule.onNodeWithText("Total amount paid to distributor (₹)").performScrollTo().performTextInput("60")
@@ -233,7 +249,8 @@ class RetailPosJourneyTest {
         captureScreen("walkthrough-barcode-stock")
         composeRule.onNodeWithText("Add to shop stock").performScrollTo().performClick()
 
-        composeRule.onNodeWithText("Stock Loose Items").performScrollTo().performClick()
+        scrollStockToText("Stock Loose Items")
+        composeRule.onNodeWithText("Stock Loose Items").performClick()
         composeRule.onNodeWithText("Item name").performScrollTo().performTextInput("Sugar")
         composeRule.onNodeWithText("Total amount paid to distributor (₹)").performScrollTo().performTextInput("50")
         composeRule.onNodeWithText("Quantity purchased (kg)").performScrollTo().performTextInput("5")
@@ -244,7 +261,7 @@ class RetailPosJourneyTest {
         // Stock-entry saves land on the Stock tab; return to Home before the primary Make Bill action.
         composeRule.onNodeWithText("Home").performClick()
         // Home's Make Bill action opens the scanner directly.
-        composeRule.onNodeWithText("Make Bill").performScrollTo().performClick()
+        clickHomeAction("Make Bill")
         composeRule.onNodeWithText("Test barcode value").performScrollTo().performTextReplacement("8900000000000")
         composeRule.onNodeWithText("Resolve barcode").performClick()
         composeRule.onNodeWithText("Continue to payment ·", substring = true).performClick()
@@ -274,7 +291,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("‹ Back").performClick()
 
         composeRule.onNodeWithText("Home").performClick()
-        composeRule.onNodeWithText("Review pending items").performScrollTo().performClick()
+        clickHomeAction("Review pending items")
         composeRule.onNodeWithText("Pending Items").assertIsDisplayed()
         composeRule.onNodeWithText("Purchase price per piece (₹)").performScrollTo().performTextInput("3")
         composeRule.onNodeWithText("Quantity currently left in your shop").performScrollTo().performTextReplacement("5")
@@ -297,16 +314,15 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("‹ Back").performClick()
 
         composeRule.onNodeWithText("Home").performClick()
-        composeRule.onNodeWithText("My Sales").performScrollTo().performClick()
+        clickHomeActionByTag("home-my-sales")
         // The newest Udhaar bill is first; settling it marks all of that customer's credit orders paid.
         scrollReportsToText("Paid")
         composeRule.onAllNodesWithText("Paid")[0].performScrollTo().performClick()
         scrollReportsToText("Paid")
-        composeRule.onAllNodesWithText("Paid")[0].assertIsDisplayed()
+        composeRule.onAllNodesWithText("Paid")[0].performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithText("Home").performClick()
-        scrollHomeToText("Best Items")
-        composeRule.onNodeWithText("Best Items").performClick()
+        clickHomeAction("Best Items")
         composeRule.onNodeWithText("Best Items").assertIsDisplayed()
         captureScreen("walkthrough-best-items")
 
@@ -335,7 +351,7 @@ class RetailPosJourneyTest {
 
         composeRule.onNodeWithText("Receipt").assertIsDisplayed()
         captureScreen("cash-receipt")
-        composeRule.onNodeWithText("This is a temporary demo receipt, not a saved financial record.").assertIsDisplayed()
+        composeRule.onNodeWithText("This is a temporary demo receipt, not a saved financial record.").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Share on WhatsApp (preview)").performScrollTo().performClick()
         composeRule.onNodeWithText("Preview only").assertIsDisplayed()
         composeRule.onNodeWithText("no message has been sent", substring = true).assertIsDisplayed()
@@ -402,7 +418,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Shop name").performScrollTo().performTextReplacement("Pending Demo")
         composeRule.onNodeWithText("Save shop profile").performClick()
 
-        composeRule.onNodeWithText("Make Bill").performScrollTo().performClick()
+        clickHomeAction("Make Bill")
         composeRule.onNodeWithText("Barcode camera preview").assertIsDisplayed()
         composeRule.onNodeWithText("Simulate an unknown barcode").performScrollTo().performClick()
         composeRule.onNodeWithText("Unknown barcode").assertIsDisplayed()
@@ -418,7 +434,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("‹ Back").performClick()
 
         composeRule.onNodeWithText("Home").performClick()
-        composeRule.onNodeWithText("Review pending items").performScrollTo().performClick()
+        clickHomeAction("Review pending items")
         composeRule.onNodeWithText("Pending Items").assertIsDisplayed()
         captureScreen("pending-items")
         composeRule.onAllNodesWithText("New scanned item")[0].performScrollTo().assertIsDisplayed()
@@ -430,7 +446,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("No pending items").assertIsDisplayed()
 
         composeRule.onNodeWithText("‹ Back").performClick()
-        composeRule.onNodeWithText("Make Bill").performScrollTo().performClick()
+        clickHomeAction("Make Bill")
         composeRule.onNodeWithText("Test barcode value").performScrollTo().performTextReplacement("8900000000000")
         composeRule.onNodeWithText("Resolve barcode").performClick()
         composeRule.onAllNodesWithText("New scanned item")[0].assertIsDisplayed()
@@ -441,7 +457,7 @@ class RetailPosJourneyTest {
         completeOwnerOnboarding()
         composeTestRuleShopSetup("Barcode Validation Demo")
 
-        composeRule.onNodeWithText("Make Bill").performScrollTo().performClick()
+        clickHomeAction("Make Bill")
         captureScreen("barcode-scanner")
         composeRule.onNodeWithText("Test barcode value")
             .performScrollTo().performTextReplacement("upi://pay?pa=merchant@upi")
@@ -457,7 +473,7 @@ class RetailPosJourneyTest {
         completeOwnerOnboarding()
         composeTestRuleShopSetup("Stock Demo")
 
-        composeRule.onNodeWithText("Stock Barcode Items").performScrollTo().performClick()
+        clickHomeAction("Stock Barcode Items")
         captureScreen("barcode-stock-entry")
         composeRule.onNodeWithText("Simulate scan · Unknown item").performClick()
         composeRule.onNodeWithText("Product name").performScrollTo().performTextInput("Coke 250ml")
@@ -470,7 +486,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("10 pc · cost ₹6 / pc").assertIsDisplayed()
 
         composeRule.onNodeWithText("Home").performClick()
-        composeRule.onNodeWithText("Stock Loose Items").performScrollTo().performClick()
+        clickHomeAction("Stock Loose Items")
         captureScreen("loose-stock-entry")
         composeRule.onNodeWithText("Item name").performScrollTo().performTextInput("Sugar")
         composeRule.onNodeWithText("Total amount paid to distributor (₹)").performScrollTo().performTextInput("50")
