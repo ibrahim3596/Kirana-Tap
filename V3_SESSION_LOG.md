@@ -556,3 +556,13 @@ A source-level compact-layout audit found selector rows whose combined button wi
   - Added `scrollHomeToTag`, `clickHomeAction`, and `clickHomeActionByTag` in `RetailPosJourneyTest.kt`, tagged Home's `"My Sales"` button (`home-my-sales`) in `MainTabs.kt` so it is unambiguous from Recent Bills' `"My Sales"`, switched Home `LazyColumn` journeys to use `performScrollToNode`, and added `.performScrollTo()` before asserting the bottom receipt disclaimer banner on `compact`.
   - Adjusted `NavigationBarItem` label typography in `RetailPosApp.kt` to `10.sp` (`maxLines = 1, softWrap = false`) when `screenWidthDp < 360 || fontScale > 1.15f` so `"Udhaar"` displays without clipping on `compact`.
 - Pending full green CI across both `compact` and `standard` plus final `compact` screenshot check before signing off `UI-140`.
+
+
+### Thirteenth update — eliminate 10s UiObject ANR polling overhead and scroll resolved barcode item into view on compact (pending CI)
+- Audited CI run `46746858790` (`6a6dc20` on `main`):
+  - `standard` hit a transient post-boot `INSTALL_FAILED_VERIFICATION_FAILURE` timeout before executing tests (`16m13s`).
+  - `compact` installed cleanly and passed tests #2–#23 (`22/23` completed, including `cashierCanAddStockedItemCompleteCashBillAndViewReceipt`), with only `dashboardUnknownBarcodeCanBeSoldAndCompletedLater:452` failing because `New scanned item` in `SellTab` after `Resolve barcode` sits below the compact fold, and test #24 (`ownerCanCompleteTheWalkthroughDailyShopJourney`) reaching the 90m runner timeout because `UiObject.exists()` in `dismissSystemAnrDialogs()` waited UIAutomator's default 10-second selector timeout on every clean screen check (~22 minutes total overhead across 25 tests).
+- Fixes applied:
+  - Replaced `UiObject`/`UiSelector.exists()` in `dismissSystemAnrDialogs()` with instant `UiDevice.findObject(By.textContains / By.text(Pattern))` snapshot queries (~10ms when no dialog is present).
+  - Scrolled `sell-scroll` to `"New scanned item"` and called `.performScrollTo()` before asserting display at the end of `dashboardUnknownBarcodeCanBeSoldAndCompletedLater`.
+- Pending green CI across both `compact` and `standard` plus final screenshot inspection before `UI-140` sign-off.

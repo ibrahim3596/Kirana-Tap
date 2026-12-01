@@ -20,11 +20,12 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.UiSelector
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.regex.Pattern
 import org.junit.Before
 import org.junit.BeforeClass
 import org.junit.Rule
@@ -65,20 +66,21 @@ class RetailPosJourneyTest {
         try {
             val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
             repeat(3) {
-                val anrDialog = device.findObject(UiSelector().textContains("isn't responding"))
-                if (!anrDialog.exists()) return dismissedAny
-                val isWellbeingAnr = device.findObject(UiSelector().textContains("Wellbeing")).exists()
-                val closeButton = device.findObject(UiSelector().textMatches("(?i)close app"))
-                val waitButton = device.findObject(UiSelector().textMatches("(?i)wait"))
-                val okButton = device.findObject(UiSelector().textMatches("(?i)ok"))
-                val clicked = when {
-                    isWellbeingAnr && closeButton.exists() -> closeButton.click()
-                    waitButton.exists() -> waitButton.click()
-                    closeButton.exists() -> closeButton.click()
-                    okButton.exists() -> okButton.click()
-                    else -> false
+                if (device.findObject(By.textContains("isn't responding")) == null) {
+                    return dismissedAny
                 }
-                if (!clicked) return dismissedAny
+                val isWellbeingAnr = device.findObject(By.textContains("Wellbeing")) != null
+                val closeButton = device.findObject(By.text(Pattern.compile("close app", Pattern.CASE_INSENSITIVE)))
+                val waitButton = device.findObject(By.text(Pattern.compile("wait", Pattern.CASE_INSENSITIVE)))
+                val okButton = device.findObject(By.text(Pattern.compile("ok", Pattern.CASE_INSENSITIVE)))
+                val target = when {
+                    isWellbeingAnr && closeButton != null -> closeButton
+                    waitButton != null -> waitButton
+                    closeButton != null -> closeButton
+                    okButton != null -> okButton
+                    else -> null
+                } ?: return dismissedAny
+                target.click()
                 dismissedAny = true
                 SystemClock.sleep(250)
             }
@@ -449,7 +451,8 @@ class RetailPosJourneyTest {
         clickHomeAction("Make Bill")
         composeRule.onNodeWithText("Test barcode value").performScrollTo().performTextReplacement("8900000000000")
         composeRule.onNodeWithText("Resolve barcode").performClick()
-        composeRule.onAllNodesWithText("New scanned item")[0].assertIsDisplayed()
+        scrollSellToText("New scanned item")
+        composeRule.onAllNodesWithText("New scanned item")[0].performScrollTo().assertIsDisplayed()
     }
 
     @Test
