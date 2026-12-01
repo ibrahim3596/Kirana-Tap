@@ -65,41 +65,8 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim
-          script: |
-            set -e
-            adb_retry() {
-              attempt=1
-              while [ "$attempt" -le 12 ]; do
-                adb "$@" && return 0
-                echo "ADB command failed (attempt $attempt/12): adb $*"
-                attempt=$((attempt + 1))
-                sleep 5
-              done
-              echo "ADB command failed after 12 attempts: adb $*"
-              return 1
-            }
-            adb_retry wait-for-device
-            sleep 5
-            if [ "$UI_PROFILE" = "compact" ]; then
-              adb_retry shell wm size 900x1600
-              adb_retry shell wm density 440
-              adb_retry shell settings put system font_scale 1.3
-            else
-              adb_retry shell wm size reset
-              adb_retry shell wm density reset
-              adb_retry shell settings put system font_scale 1.0
-            fi
-            set +e
-            gradle --no-daemon :app:connectedDebugAndroidTest
-            test_exit=$?
-            set -e
-            mkdir -p "ui-screenshots/$UI_PROFILE"
-            adb exec-out run-as com.retailpos.app sh -c 'cd files && tar -cf - ui-screenshots' > "ui-screenshots/$UI_PROFILE/screenshots.tar" 2>/dev/null || true
-            if [ -s "ui-screenshots/$UI_PROFILE/screenshots.tar" ]; then
-              tar -xf "ui-screenshots/$UI_PROFILE/screenshots.tar" -C "ui-screenshots/$UI_PROFILE" || true
-            fi
-            cp -R app/build/reports/androidTests/connected/debug "ui-screenshots/$UI_PROFILE/test-report" 2>/dev/null || true
-            exit "$test_exit"
+          script: >-
+            set -e; adb wait-for-device; sleep 5; if [ "$UI_PROFILE" = "compact" ]; then adb shell wm size 900x1600; adb shell wm density 440; adb shell settings put system font_scale 1.3; else adb shell wm size reset; adb shell wm density reset; adb shell settings put system font_scale 1.0; fi; set +e; gradle --no-daemon :app:connectedDebugAndroidTest; test_exit=$?; set -e; mkdir -p "ui-screenshots/$UI_PROFILE"; adb exec-out run-as com.retailpos.app sh -c 'cd files && tar -cf - ui-screenshots' > "ui-screenshots/$UI_PROFILE/screenshots.tar" 2>/dev/null || true; if [ -s "ui-screenshots/$UI_PROFILE/screenshots.tar" ]; then tar -xf "ui-screenshots/$UI_PROFILE/screenshots.tar" -C "ui-screenshots/$UI_PROFILE" || true; fi; cp -R app/build/reports/androidTests/connected/debug "ui-screenshots/$UI_PROFILE/test-report" 2>/dev/null || true; exit "$test_exit"
 
       - name: Upload UI review screenshots (${{ matrix.screen }})
         if: always()
