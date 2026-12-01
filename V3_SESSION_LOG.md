@@ -515,3 +515,9 @@ A source-level compact-layout audit found selector rows whose combined button wi
 - The two-profile emulator run `46653552608` remains in progress on the older `b0b9ab2` snapshot after entering the Compose suite. Under the previous branch-only concurrency group, newer commits could remain pending behind this stale run.
 - Changed the concurrency key to include `github.sha`. Each commit now gets an independent compact/standard validation matrix instead of blocking newer fixes behind an earlier revision. Same-commit duplicate runs remain grouped; this change does not cancel or alter an active run.
 - The newest snapshot is re-triggered under this policy and must still pass both emulator profiles.
+
+
+### Ninth 1 December 2026 update — make the Stock-tab journey scroll deterministic
+- Added a stable `stock-scroll` tag to the Stock tab's `LazyColumn` and a `scrollStockToText` instrumentation helper using `performScrollToNode`.
+- Updated the Home → Low stock → Stock route test to scroll the actual Stock container before asserting the `Stock on hand` section. This avoids relying on the section happening to be composed in the compact viewport after the Stock tab's title, metrics, actions, search and filter rows.
+- The app behaviour is unchanged; this is a testability correction and must be included in the next compact/standard verification run.

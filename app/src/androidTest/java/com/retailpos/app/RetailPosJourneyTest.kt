@@ -36,6 +36,10 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithTag("reports-scroll").performScrollToNode(hasText(text, substring))
     }
 
+    private fun scrollStockToText(text: String, substring: Boolean = false) {
+        composeRule.onNodeWithTag("stock-scroll").performScrollToNode(hasText(text, substring))
+    }
+
     private fun captureScreen(name: String) {
         composeRule.waitForIdle()
         val decorView = composeRule.activity.window.decorView
@@ -273,7 +277,8 @@ class RetailPosJourneyTest {
 
         scrollHomeToText("View all")
         composeRule.onNodeWithText("View all").performClick()
-        composeRule.onNodeWithText("Stock on hand").performScrollTo().assertIsDisplayed()
+        scrollStockToText("Stock on hand")
+        composeRule.onNodeWithText("Stock on hand").assertIsDisplayed()
         composeRule.onNodeWithText("Home").performClick()
 
         scrollHomeToText("INV-1048")

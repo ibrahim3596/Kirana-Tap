@@ -448,7 +448,7 @@ fun StockTab(
         }
         typeMatches && statusMatches
     }
-    LazyColumn(modifier = Modifier.padding(horizontal = RetailSpacing.screenHorizontal).imePadding(), verticalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap)) {
+    LazyColumn(modifier = Modifier.padding(horizontal = RetailSpacing.screenHorizontal).imePadding().testTag("stock-scroll"), verticalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap)) {
         item {
             ScreenTitle("Stock", "Barcode items and loose items")
             Row(horizontalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap)) {
