@@ -1,0 +1,258 @@
+package com.retailpos.app.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.retailpos.app.ui.theme.RetailElevation
+import com.retailpos.app.ui.theme.RetailRadii
+import com.retailpos.app.ui.theme.RetailSpacing
+
+@Composable
+fun ScreenTitle(
+    title: String,
+    subtitle: String? = null,
+    trailing: (@Composable () -> Unit)? = null
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(bottom = RetailSpacing.lg),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (trailing != null) trailing()
+    }
+}
+
+@Composable
+fun SectionTitle(title: String, action: String? = null, onAction: (() -> Unit)? = null) {
+    SectionTitle(title, action, actionTestTag = null, onAction = onAction)
+}
+
+@Composable
+fun SectionTitle(
+    title: String,
+    action: String?,
+    actionTestTag: String?,
+    onAction: (() -> Unit)?
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = RetailSpacing.sm, bottom = RetailSpacing.xs),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        if (action != null && onAction != null) {
+            TextButton(
+                onClick = onAction,
+                modifier = if (actionTestTag == null) Modifier else Modifier.testTag(actionTestTag)
+            ) { Text(action) }
+        }
+    }
+}
+
+@Composable
+fun MetricCard(
+    label: String,
+    value: String,
+    supporting: String? = null,
+    modifier: Modifier = Modifier,
+    accent: Color = MaterialTheme.colorScheme.primary
+) {
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(RetailRadii.card),
+        elevation = CardDefaults.cardElevation(defaultElevation = RetailElevation.card)
+    ) {
+        Column(modifier = Modifier.padding(RetailSpacing.md), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (supporting != null) Text(supporting, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+fun SurfaceCard(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(RetailRadii.card),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = RetailElevation.card)
+    ) { Column(modifier = Modifier.padding(RetailSpacing.md)) { content() } }
+}
+
+@Composable
+fun PrimaryAction(
+    text: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.heightIn(min = RetailSpacing.actionHeight),
+        shape = RoundedCornerShape(RetailRadii.field),
+        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+    ) {
+        Text(text, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+fun SecondaryAction(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = RetailSpacing.actionHeight),
+        shape = RoundedCornerShape(RetailRadii.field)
+    ) { Text(text, fontWeight = FontWeight.SemiBold) }
+}
+
+@Composable
+fun SearchField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier.fillMaxWidth(),
+        label = { Text(placeholder) },
+        singleLine = true,
+        shape = RoundedCornerShape(RetailRadii.field),
+        colors = OutlinedTextFieldDefaults.colors(
+            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+            focusedContainerColor = MaterialTheme.colorScheme.surface,
+            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+        )
+    )
+}
+
+@Composable
+fun ProductAvatar(emoji: String, modifier: Modifier = Modifier, size: Int = 48) {
+    Box(
+        modifier = modifier.size(size.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(RetailRadii.field)),
+        contentAlignment = Alignment.Center
+    ) { Text(emoji, modifier = Modifier.clearAndSetSemantics {}, fontSize = (size * 0.46f).sp) }
+}
+
+@Composable
+fun StatusTag(text: String, tone: TagTone = TagTone.Neutral) {
+    val isDarkSurface = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val color = when (tone) {
+        TagTone.Success -> MaterialTheme.colorScheme.tertiary
+        TagTone.Warning -> if (isDarkSurface) Color(0xFFFFB547) else Color(0xFF9A3412)
+        TagTone.Danger -> MaterialTheme.colorScheme.error
+        TagTone.Neutral -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Box(
+        modifier = Modifier.background(color.copy(alpha = 0.10f), CircleShape).padding(horizontal = RetailSpacing.sm, vertical = RetailSpacing.xs)
+    ) {
+        Text(text, style = MaterialTheme.typography.labelSmall, color = color, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+enum class TagTone { Success, Warning, Danger, Neutral }
+
+@Composable
+fun EmptyPanel(title: String, message: String, action: String? = null, onAction: (() -> Unit)? = null) {
+    SurfaceCard {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text("○", modifier = Modifier.clearAndSetSemantics {}, fontSize = 32.sp, color = MaterialTheme.colorScheme.primary)
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (action != null && onAction != null) TextButton(onClick = onAction) { Text(action) }
+        }
+    }
+}
+
+@Composable
+fun MutedText(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier = modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+fun InfoBanner(text: String, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(RetailRadii.field)).padding(RetailSpacing.sm),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+    }
+}
+
+@Composable
+fun ListDivider() {
+    Spacer(modifier = Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)))
+}
+
+@Composable
+fun ItemRow(
+    emoji: String,
+    title: String,
+    subtitle: String,
+    trailing: String,
+    onClick: (() -> Unit)? = null
+) {
+    val content: @Composable () -> Unit = {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = RetailSpacing.cardGap),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            ProductAvatar(emoji, size = 44)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(trailing, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+        }
+    }
+    if (onClick != null) androidx.compose.material3.Surface(onClick = onClick, color = Color.Transparent, content = content)
+    else content()
+}
