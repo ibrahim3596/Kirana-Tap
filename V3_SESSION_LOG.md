@@ -509,3 +509,9 @@ A source-level compact-layout audit found selector rows whose combined button wi
 - Moved the WhatsApp reminder preview out of the Reports `LazyColumn` into the parent screen scope, for the same reason the Sell dialogs were hoisted: modal visibility must not depend on an off-screen lazy item being composed.
 - Extended `mySalesSwitchesBetweenTodayWeekAndAllTime` to scroll to the seeded credit bill, open the reminder preview, assert the explicit no-send boundary, and close it.
 - This interaction is still a preview; no WhatsApp message is sent. The new assertion requires the next compact and standard emulator run.
+
+
+### Eighth 1 December 2026 update — let new revisions verify independently
+- The two-profile emulator run `46653552608` remains in progress on the older `b0b9ab2` snapshot after entering the Compose suite. Under the previous branch-only concurrency group, newer commits could remain pending behind this stale run.
+- Changed the concurrency key to include `github.sha`. Each commit now gets an independent compact/standard validation matrix instead of blocking newer fixes behind an earlier revision. Same-commit duplicate runs remain grouped; this change does not cancel or alter an active run.
+- The newest snapshot is re-triggered under this policy and must still pass both emulator profiles.

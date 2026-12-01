@@ -8,7 +8,7 @@ on:
       - main
 
 concurrency:
-  group: retailpos-v3-ui-matrix-${{ github.ref }}
+  group: retailpos-v3-ui-matrix-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 
 permissions:
