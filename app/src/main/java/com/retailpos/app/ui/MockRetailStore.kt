@@ -25,7 +25,8 @@ data class DemoProduct(
     val mrpPaise: Long? = null,
     val archived: Boolean = false,
     val pendingSetup: Boolean = false,
-    val isLoose: Boolean = false
+    val isLoose: Boolean = false,
+    val variant: String = ""
 )
 
 data class DemoCustomer(
@@ -77,7 +78,8 @@ data class DemoMovement(
     val productName: String,
     val description: String,
     val quantity: Double,
-    val timeLabel: String
+    val timeLabel: String,
+    val productId: String = ""
 )
 
 data class DemoBestSeller(
@@ -204,9 +206,9 @@ class RetailMockStore {
     )
 
     val movements = mutableStateListOf(
-        DemoMovement("m1", "Maggi 2-Minute Noodles", "Stock received", 24.0, "Today · 9:05 AM"),
-        DemoMovement("m2", "Peanut Butter", "Sale", -1.0, "Today · 12:56 PM"),
-        DemoMovement("m3", "Basmati Rice", "Sale", -1.5, "Today · 12:42 PM")
+        DemoMovement("m1", "Maggi 2-Minute Noodles", "Stock received", 24.0, "Today · 9:05 AM", "p1"),
+        DemoMovement("m2", "Peanut Butter", "Sale", -1.0, "Today · 12:56 PM", "p2"),
+        DemoMovement("m3", "Basmati Rice", "Sale", -1.5, "Today · 12:42 PM", "p3")
     )
 
     fun product(id: String): DemoProduct? = products.firstOrNull { it.id == id }
@@ -309,7 +311,7 @@ class RetailMockStore {
             val index = products.indexOfFirst { it.id == line.productId }
             if (index >= 0 && !products[index].pendingSetup) {
                 products[index] = products[index].copy(stock = (products[index].stock - line.quantity).coerceAtLeast(0.0))
-                movements.add(0, DemoMovement("m${System.nanoTime()}", line.name, "Sale", -line.quantity, "Just now"))
+                movements.add(0, DemoMovement("m${System.nanoTime()}", line.name, "Sale", -line.quantity, "Just now", line.productId))
             }
         }
         val subtotal = lines.sumOf { (it.unitPricePaise * it.quantity).roundToLong() }
@@ -418,7 +420,7 @@ class RetailMockStore {
                 )
             }
         }
-        movements.add(0, DemoMovement("m${System.nanoTime()}", item.name, "Pending item stock completed", remainingStock, "Just now"))
+        movements.add(0, DemoMovement("m${System.nanoTime()}", item.name, "Pending item stock completed", remainingStock, "Just now", item.id))
         return true
     }
 
@@ -432,12 +434,27 @@ class RetailMockStore {
         val averageCost = if (newStock <= 0.0) 0L else
             ((oldStockCost + totalPurchaseCostPaise).toDouble() / newStock).roundToLong()
         products[index] = item.copy(stock = newStock, unitCostPaise = averageCost)
-        movements.add(0, DemoMovement("m${System.nanoTime()}", item.name, "Stock received", quantity, "Just now"))
+        movements.add(0, DemoMovement("m${System.nanoTime()}", item.name, "Stock received", quantity, "Just now", item.id))
         return true
+    }
+
+    fun findLooseProduct(name: String, unit: String): DemoProduct? {
+        val cleanName = name.trim().lowercase(Locale.ROOT)
+        if (cleanName.isBlank()) return null
+        return products.firstOrNull {
+            !it.archived && !it.pendingSetup && it.isLoose &&
+                it.unit == unit && it.name.trim().lowercase(Locale.ROOT) == cleanName
+        }
     }
 
     fun addLooseProduct(name: String, unit: String, quantity: Double, totalPurchaseCostPaise: Long, sellingPricePaise: Long): DemoProduct? {
         if (name.isBlank() || unit !in listOf("kg", "g", "L", "ml") || !quantity.isFinite() || quantity <= 0.0 || totalPurchaseCostPaise < 0L || sellingPricePaise <= 0L) return null
+        val existing = findLooseProduct(name, unit)
+        if (existing != null) {
+            if (!receiveStockBatch(existing.id, quantity, totalPurchaseCostPaise)) return null
+            updateProductSellingPrice(existing.id, sellingPricePaise)
+            return product(existing.id)
+        }
         val unitCost = (totalPurchaseCostPaise.toDouble() / quantity).roundToLong()
         val item = DemoProduct(
             id = "p${System.nanoTime()}",
@@ -454,7 +471,7 @@ class RetailMockStore {
             isLoose = true
         )
         products.add(0, item)
-        movements.add(0, DemoMovement("m${System.nanoTime()}", item.name, "Opening stock received", quantity, "Just now"))
+        movements.add(0, DemoMovement("m${System.nanoTime()}", item.name, "Opening stock received", quantity, "Just now", item.id))
         return item
     }
 
@@ -470,7 +487,8 @@ class RetailMockStore {
         lowStockAt: Double,
         image: String,
         sku: String = "",
-        mrpPaise: Long? = null
+        mrpPaise: Long? = null,
+        variant: String = ""
     ): DemoProduct? {
         val resolvedUnit = unit.ifBlank { "pc" }
         if (
@@ -482,6 +500,7 @@ class RetailMockStore {
         if (barcode.isNotBlank() && !isValidRetailBarcode(barcode)) return null
         if (barcode.isNotBlank() && products.any { it.barcode == barcode.trim() && it.id != id && !it.archived }) return null
         val existingIndex = id?.let { value -> products.indexOfFirst { it.id == value } } ?: -1
+        val previous = existingIndex.takeIf { it >= 0 }?.let { products[it] }
         val saved = DemoProduct(
             id = id ?: "p${System.nanoTime()}",
             name = name.trim(),
@@ -496,9 +515,21 @@ class RetailMockStore {
             category = if (resolvedUnit == "pc") "Packaged" else "Loose",
             sku = sku.trim(),
             mrpPaise = mrpPaise,
-            isLoose = resolvedUnit != "pc"
+            isLoose = resolvedUnit != "pc",
+            variant = variant.trim()
         )
-        if (existingIndex >= 0) products[existingIndex] = saved else products.add(0, saved)
+        if (existingIndex >= 0) {
+            products[existingIndex] = saved
+            val delta = saved.stock - (previous?.stock ?: saved.stock)
+            if (kotlin.math.abs(delta) > 1e-9) {
+                movements.add(0, DemoMovement("m${System.nanoTime()}", saved.name, "Stock count updated", delta, "Just now", saved.id))
+            }
+        } else {
+            products.add(0, saved)
+            if (saved.stock > 0.0) {
+                movements.add(0, DemoMovement("m${System.nanoTime()}", saved.name, "Opening stock", saved.stock, "Just now", saved.id))
+            }
+        }
         return saved
     }
 
@@ -513,7 +544,7 @@ class RetailMockStore {
         val updated = p.stock + quantityDelta
         if (!updated.isFinite() || updated < 0.0) return false
         products[index] = p.copy(stock = updated)
-        movements.add(0, DemoMovement("m${System.nanoTime()}", p.name, reason, quantityDelta, "Just now"))
+        movements.add(0, DemoMovement("m${System.nanoTime()}", p.name, reason, quantityDelta, "Just now", p.id))
         return true
     }
 
@@ -658,7 +689,7 @@ class RetailMockStore {
         val productIndex = products.indexOfFirst { it.id == productId }
         if (productIndex >= 0 && !products[productIndex].pendingSetup) {
             products[productIndex] = products[productIndex].copy(stock = products[productIndex].stock + quantity)
-            movements.add(0, DemoMovement("m${System.nanoTime()}", line.name, "Customer return", quantity, "Just now"))
+            movements.add(0, DemoMovement("m${System.nanoTime()}", line.name, "Customer return", quantity, "Just now", productId))
         }
         if (sale.customerId != null && refundMethod == "Udhaar reduction") {
             val customerIndex = customers.indexOfFirst { it.id == sale.customerId }
@@ -769,8 +800,18 @@ class RetailMockStore {
 
 }
 
-fun moneyPaise(value: Long): String =
-    "₹" + String.format(Locale.forLanguageTag("en-IN"), "%,.2f", value / 100.0).removeSuffix(".00")
+fun moneyPaise(value: Long): String {
+    val prefix = if (value < 0L) "−₹" else "₹"
+    val absValue = kotlin.math.abs(value)
+    return prefix + String.format(Locale.forLanguageTag("en-IN"), "%,.2f", absValue / 100.0).removeSuffix(".00")
+}
 
-fun quantityLabel(value: Double): String =
-    if (value % 1.0 == 0.0) value.toInt().toString() else String.format(Locale.getDefault(), "%.2f", value)
+fun formatRupeesInput(paise: Long): String =
+    String.format(Locale.forLanguageTag("en-IN"), "%.2f", paise / 100.0)
+
+fun quantityLabel(value: Double): String {
+    if (!value.isFinite()) return "0"
+    val roundedInt = value.roundToLong()
+    if (kotlin.math.abs(value - roundedInt.toDouble()) < 1e-6) return roundedInt.toString()
+    return String.format(Locale.ROOT, "%.2f", value).trimEnd('0').trimEnd('.')
+}

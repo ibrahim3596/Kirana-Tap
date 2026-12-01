@@ -521,3 +521,14 @@ A source-level compact-layout audit found selector rows whose combined button wi
 - Added a stable `stock-scroll` tag to the Stock tab's `LazyColumn` and a `scrollStockToText` instrumentation helper using `performScrollToNode`.
 - Updated the Home → Low stock → Stock route test to scroll the actual Stock container before asserting the `Stock on hand` section. This avoids relying on the section happening to be composed in the compact viewport after the Stock tab's title, metrics, actions, search and filter rows.
 - The app behaviour is unchanged; this is a testability correction and must be included in the next compact/standard verification run.
+
+
+### Tenth 1 December 2026 update — Stage A stabilization and audit fixes (pending CI)
+- Audited CI run `46661284623` (`d703d0f` on `main`): static stages (`assembleDebug`, `testDebugUnitTest`, `lintDebug`, `compileDebugAndroidTestKotlin`) passed, while `:app:connectedDebugAndroidTest` had 3 failures on `standard`, 8 failures (including a Compose `1.7.0` `SnapshotStateObserver` / `AndroidPrefetchScheduler` crash) on `compact`, and failed screenshot extraction (`run-as: unknown package: com.retailpos.app` after AGP uninstalled the APK on teardown).
+- Synced `rebuild/v3-foundation` cleanly to `d703d0f` and applied Stage A fixes:
+  - Upgraded `compose-bom` to `2025.12.01` to resolve the Compose lazy-prefetch `SnapshotStateObserver` threading crash.
+  - Refactored `SellTab` cart lines into a responsive two-row layout for compact/1.3x font scaling, isolated `quantityDialogError` and `discountError` from `cartError`, synced `discountInput` on cart clamping/clearing, and scoped `ReportsTab` bill/expense lists to the selected period.
+  - Added an overlay back stack (`overlayStack`) and Back semantics in `RetailPosApp` / `PrototypePages`, routed `StockTab` row taps to `ProductDetail`, tracked `DemoMovement.productId` and `DemoProduct.variant`, protected manually entered names in `BarcodeStockEntryPage`, added existing loose-item reuse feedback, fixed `moneyPaise` negative prefix and `quantityLabel` locale formatting, and guarded zero-remaining returns.
+  - Switched `captureScreen` to `UiAutomation.takeScreenshot()` (with fallback), fixed the failing `standard` and `compact` test scroll/IME/route assertions in `RetailPosJourneyTest.kt`, and added nested Back/Stock-detail and `RetailMockStoreTest` coverage.
+  - Added `.gitignore` and enabled `android.injected.androidTest.leaveApksInstalledAfterRun=true` in `gradle.properties` so UI screenshots survive instrumentation teardown and are pulled cleanly by the existing CI workflow.
+- Pending full compact + standard CI verification and visual inspection of exported screenshots before signing off `UI-140`.

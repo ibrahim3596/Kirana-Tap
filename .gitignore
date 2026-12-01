@@ -1,0 +1,10 @@
+.gradle/
+build/
+**/build/
+local.properties
+.idea/
+*.iml
+ui-screenshots/
+.DS_Store
+captures/
+*.hprof

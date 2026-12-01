@@ -39,6 +39,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -47,7 +49,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import com.retailpos.app.ui.theme.RetailRadii
 import com.retailpos.app.ui.theme.RetailSpacing
-import java.util.Locale
 import kotlin.math.roundToLong
 import kotlinx.coroutines.delay
 
@@ -163,7 +164,7 @@ private fun OverlayFrame(
             modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = RetailSpacing.sm, vertical = RetailSpacing.sm),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (showBack) TextButton(onClick = onBack) { Text("‹ Back") }
+            if (showBack) TextButton(onClick = onBack, modifier = Modifier.semantics { contentDescription = "Back" }) { Text("‹ Back") }
             else Spacer(Modifier.width(56.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -352,7 +353,7 @@ fun ProductDetailPage(
     val product = store.product(productId)
     var showPriceEditor by remember(productId) { mutableStateOf(false) }
     var sellingPriceInput by remember(productId) {
-        mutableStateOf(product?.sellingPricePaise?.let { String.format(Locale.forLanguageTag("en-IN"), "%.2f", it / 100.0) }.orEmpty())
+        mutableStateOf(product?.sellingPricePaise?.let(::formatRupeesInput).orEmpty())
     }
     var priceError by remember { mutableStateOf<String?>(null) }
     OverlayFrame(product?.name ?: "Product details", "Product information and stock history", onBack) {
@@ -386,7 +387,7 @@ fun ProductDetailPage(
                 MetricCard("Purchase cost", if (product.unitCostPaise > 0L) moneyPaise(product.unitCostPaise) else "Unknown", "Per ${product.unit}", Modifier.weight(1f), MaterialTheme.colorScheme.tertiary)
             }
             SecondaryAction("Change selling price", Modifier.fillMaxWidth()) {
-                sellingPriceInput = String.format(Locale.forLanguageTag("en-IN"), "%.2f", product.sellingPricePaise / 100.0)
+                sellingPriceInput = formatRupeesInput(product.sellingPricePaise)
                 priceError = null
                 showPriceEditor = true
             }
@@ -430,6 +431,7 @@ fun ProductDetailPage(
             }
             SurfaceCard {
                 SectionTitle("Product identifiers")
+                if (product.variant.isNotBlank()) ItemRow("🏷️", "Pack / variant", product.variant, "")
                 if (product.barcode.isNotBlank()) ItemRow("▥", "Barcode", product.barcode, "")
                 if (product.sku.isNotBlank()) ItemRow("⌗", "Shop SKU", product.sku, "")
                 product.mrpPaise?.let { mrp -> ItemRow("₹", "MRP", "Printed maximum retail price", moneyPaise(mrp)) }
@@ -437,7 +439,7 @@ fun ProductDetailPage(
             }
             SurfaceCard {
                 SectionTitle("Movement history")
-                val movements = store.movements.filter { it.productName == product.name }
+                val movements = store.movements.filter { it.productId == product.id || (it.productId.isBlank() && it.productName == product.name) }
                 if (movements.isEmpty()) {
                     EmptyPanel("No stock activity yet", "Stock receipts, sales, adjustments and returns will appear here.")
                 } else {
@@ -467,17 +469,19 @@ fun ProductEditorPage(
     store: RetailMockStore,
     productId: String?,
     onBack: () -> Unit,
-    onSaved: (DemoProduct) -> Unit
+    onSaved: (DemoProduct) -> Unit,
+    onArchived: () -> Unit = onBack
 ) {
     val original = remember(productId) { productId?.let { store.product(it) } }
     var name by remember { mutableStateOf(original?.name.orEmpty()) }
     var brand by remember { mutableStateOf(original?.brand.orEmpty()) }
+    var variant by remember { mutableStateOf(original?.variant.orEmpty()) }
     var barcode by remember { mutableStateOf(original?.barcode.orEmpty()) }
     var sku by remember { mutableStateOf(original?.sku.orEmpty()) }
-    var mrp by remember { mutableStateOf(original?.mrpPaise?.let { String.format(Locale.forLanguageTag("en-IN"), "%.2f", it / 100.0) }.orEmpty()) }
+    var mrp by remember { mutableStateOf(original?.mrpPaise?.let(::formatRupeesInput).orEmpty()) }
     var unit by remember { mutableStateOf(original?.unit ?: "pc") }
-    var selling by remember { mutableStateOf(original?.sellingPricePaise?.let { String.format(Locale.forLanguageTag("en-IN"), "%.2f", it / 100.0) }.orEmpty()) }
-    var cost by remember { mutableStateOf(original?.unitCostPaise?.let { String.format(Locale.forLanguageTag("en-IN"), "%.2f", it / 100.0) }.orEmpty()) }
+    var selling by remember { mutableStateOf(original?.sellingPricePaise?.let(::formatRupeesInput).orEmpty()) }
+    var cost by remember { mutableStateOf(original?.unitCostPaise?.let(::formatRupeesInput).orEmpty()) }
     var stock by remember { mutableStateOf(original?.stock?.let { quantityLabel(it) } ?: "0") }
     var low by remember { mutableStateOf(original?.lowStockAt?.let { quantityLabel(it) } ?: "5") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -488,6 +492,7 @@ fun ProductEditorPage(
             Text("Product information", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             FormField("Product name", name, { name = it }, "e.g. Toor Dal")
             FormField("Brand (optional)", brand, { brand = it }, "Brand or local")
+            FormField("Pack / variant (optional)", variant, { variant = it }, "e.g. 200 g")
             FormField("SKU (optional)", sku, { sku = it }, "Your shop product code")
             FormField("Barcode (optional)", barcode, { barcode = it }, "Scan or type barcode")
             Text("Selling unit", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -522,7 +527,7 @@ fun ProductEditorPage(
             } else if (sellingPaise == null || sellingPaise <= 0L || costPaise == null || (mrp.isNotBlank() && mrpPaise == null) || stockValue == null || lowValue == null || stockValue < 0 || lowValue < 0 || !stockValue.isFinite() || !lowValue.isFinite()) {
                 error = "Selling price must be greater than zero; enter valid purchase cost and quantities."
             } else {
-                val result = store.saveProduct(productId, name, brand, barcode, unit, sellingPaise, costPaise, stockValue, lowValue, original?.image ?: "📦", sku, mrpPaise)
+                val result = store.saveProduct(productId, name, brand, barcode, unit, sellingPaise, costPaise, stockValue, lowValue, original?.image ?: "📦", sku, mrpPaise, variant)
                 if (result == null) error = "Product could not be saved. The barcode may already belong to another product."
                 else onSaved(result)
             }
@@ -537,7 +542,7 @@ fun ProductEditorPage(
                     TextButton(onClick = {
                         store.archiveProduct(original.id)
                         showArchiveDialog = false
-                        onBack()
+                        onArchived()
                     }) { Text("Archive") }
                 },
                 dismissButton = { TextButton(onClick = { showArchiveDialog = false }) { Text("Cancel") } }
@@ -560,6 +565,7 @@ fun BarcodeStockEntryPage(
     var totalCost by remember { mutableStateOf("") }
     var quantity by remember { mutableStateOf("") }
     var sellingPrice by remember { mutableStateOf("") }
+    var autoFilledFromMatch by remember(initialBarcode) { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     val existing = store.productByBarcode(barcode)
@@ -571,15 +577,18 @@ fun BarcodeStockEntryPage(
         when {
             match != null -> {
                 name = match.name
-                sellingPrice = String.format(Locale.forLanguageTag("en-IN"), "%.2f", match.sellingPricePaise / 100.0)
+                sellingPrice = formatRupeesInput(match.sellingPricePaise)
+                autoFilledFromMatch = true
             }
             pendingMatch != null -> {
                 name = pendingMatch.name
-                sellingPrice = String.format(Locale.forLanguageTag("en-IN"), "%.2f", pendingMatch.sellingPricePaise / 100.0)
+                sellingPrice = formatRupeesInput(pendingMatch.sellingPricePaise)
+                autoFilledFromMatch = true
             }
-            else -> {
+            autoFilledFromMatch -> {
                 name = ""
                 sellingPrice = ""
+                autoFilledFromMatch = false
             }
         }
     }
@@ -656,6 +665,7 @@ fun LooseStockEntryPage(store: RetailMockStore, onBack: () -> Unit, onSaved: () 
     var quantity by remember { mutableStateOf("") }
     var sellingPrice by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    val existingLoose = store.findLooseProduct(name, unit)
     OverlayFrame("Stock Loose Items", "Add goods sold by weight or volume", onBack) {
         SurfaceCard {
             FormField("Item name", name, { name = it }, "e.g. Sugar, Toor Dal, Rice")
@@ -666,6 +676,7 @@ fun LooseStockEntryPage(store: RetailMockStore, onBack: () -> Unit, onSaved: () 
                     else OutlinedButton(onClick = { unit = option }) { Text(option) }
                 }
             }
+            if (existingLoose != null) StatusTag("Existing loose item · stock will be added", TagTone.Success)
         }
         SurfaceCard {
             Text("Purchase details", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -969,7 +980,7 @@ fun CaptureReviewPage(
                     (barcode.isBlank() || isValidRetailBarcode(barcode)) &&
                     sellingValue != null && sellingValue > 0L && costValue != null
                 ) {
-                    store.saveProduct(null, name, brand, barcode, unit, sellingValue, costValue, stockValue, 5.0, "📦")
+                    store.saveProduct(null, name, brand, barcode, unit, sellingValue, costValue, stockValue, 5.0, "📦", variant = pack)
                 } else null
                 if (barcode.isNotBlank() && !isValidRetailBarcode(barcode)) notice = "Use an 8, 12, 13 or 14 digit retail barcode, or leave the field blank."
                 else if (unit == "pc" && stockValue != null && !hasValidUnitPrecision(unit, stockValue)) notice = "Piece stock must be entered as a whole number."
@@ -985,7 +996,7 @@ fun CaptureReviewPage(
                     (barcode.isBlank() || isValidRetailBarcode(barcode)) &&
                     sellingValue != null && sellingValue > 0L && costValue != null
                 ) {
-                    store.saveProduct(null, name, brand, barcode, unit, sellingValue, costValue, stockValue, 5.0, "📦")
+                    store.saveProduct(null, name, brand, barcode, unit, sellingValue, costValue, stockValue, 5.0, "📦", variant = pack)
                 } else null
                 if (barcode.isNotBlank() && !isValidRetailBarcode(barcode)) notice = "Use an 8, 12, 13 or 14 digit retail barcode."
                 else if (unit == "pc" && stockValue != null && !hasValidUnitPrecision(unit, stockValue)) notice = "Piece stock must be entered as a whole number."
@@ -1014,7 +1025,7 @@ fun PaymentPage(
     var customerName by remember { mutableStateOf("") }
     val total = store.cartTotalPaise()
     var cashReceived by remember(total) {
-        mutableStateOf(String.format(Locale.forLanguageTag("en-IN"), "%.2f", total / 100.0))
+        mutableStateOf(formatRupeesInput(total))
     }
     var notice by remember { mutableStateOf<String?>(null) }
     val cashAmountPaise = rupeesToPaise(cashReceived)
@@ -1264,7 +1275,7 @@ fun StockReceivePage(store: RetailMockStore, productId: String?, onBack: () -> U
     var selectedId by remember(productId) { mutableStateOf(initial?.id.orEmpty()) }
     var quantity by remember { mutableStateOf("") }
     var totalCost by remember { mutableStateOf("") }
-    var sellingPrice by remember { mutableStateOf(initial?.sellingPricePaise?.let { String.format(Locale.forLanguageTag("en-IN"), "%.2f", it / 100.0) } ?: "") }
+    var sellingPrice by remember { mutableStateOf(initial?.sellingPricePaise?.let(::formatRupeesInput) ?: "") }
     var error by remember { mutableStateOf<String?>(null) }
     val product = store.product(selectedId)
     OverlayFrame("Receive stock", "Enter the total purchase cost for this batch", onBack) {
@@ -1273,7 +1284,7 @@ fun StockReceivePage(store: RetailMockStore, productId: String?, onBack: () -> U
             store.filteredProducts().forEach { item ->
                 Row(modifier = Modifier.fillMaxWidth().selectable(selected = selectedId == item.id, role = Role.RadioButton, onClick = {
                     selectedId = item.id
-                    sellingPrice = String.format(Locale.forLanguageTag("en-IN"), "%.2f", item.sellingPricePaise / 100.0)
+                    sellingPrice = formatRupeesInput(item.sellingPricePaise)
                 }).heightIn(min = 48.dp).padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(selected = selectedId == item.id, onClick = null)
                     Text(item.name)
@@ -1491,8 +1502,13 @@ fun ReturnPage(store: RetailMockStore, initialBillId: String?, onBack: () -> Uni
             val refund = if (line == null) 0L else store.previewReturnRefund(bill.id, line.productId, requested.coerceAtLeast(0.0))
             Text("Remaining returnable: ${quantityLabel(remaining)} ${line?.unit.orEmpty()}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("Refund preview: ${moneyPaise(refund)}", fontWeight = FontWeight.Bold)
+            if (remaining <= 0.0) {
+                InfoBanner("All units for this line have already been returned.")
+            }
         }
-        PrimaryAction("Record demo return", Modifier.fillMaxWidth()) {
+        val selectedLine = bill?.lines?.firstOrNull { it.productId == selectedProductId }
+        val selectedRemaining = selectedLine?.let { (it.quantity - store.returnedQuantity(bill.id, it.productId)).coerceAtLeast(0.0) } ?: 0.0
+        PrimaryAction("Record demo return", Modifier.fillMaxWidth(), enabled = bill != null && selectedRemaining > 0.0) {
             val qty = quantity.toDoubleOrNull()
             if (bill == null || qty == null || qty <= 0.0 || reason.isBlank()) {
                 notice = "Select a valid bill, return quantity and reason."

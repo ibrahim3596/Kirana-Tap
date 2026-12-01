@@ -170,9 +170,22 @@ fun SellTab(
     var discountInput by remember { mutableStateOf("") }
     var productMode by remember { mutableStateOf("All") }
     var cartError by remember { mutableStateOf<String?>(null) }
+    var discountError by remember { mutableStateOf<String?>(null) }
+    var quantityDialogError by remember { mutableStateOf<String?>(null) }
     var showRecoveryPreview by remember { mutableStateOf(false) }
     var quantityEditorProductId by remember { mutableStateOf<String?>(null) }
     var quantityEditorValue by remember { mutableStateOf("") }
+    val syncDiscountInputAfterCartChange = {
+        if (discountInput.isNotBlank()) {
+            val enteredPaise = discountInput.trim().toDoubleOrNull()?.let { (it * 100.0).roundToLong() }
+            if (store.billDiscountPaise == 0L) {
+                discountInput = ""
+            } else if (enteredPaise == null || enteredPaise != store.billDiscountPaise) {
+                discountInput = formatRupeesInput(store.billDiscountPaise)
+            }
+        }
+        discountError = null
+    }
     val billProducts = store.filteredProducts().filter { product ->
         when (productMode) {
             "Barcode" -> !product.isLoose
@@ -203,7 +216,12 @@ fun SellTab(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SecondaryAction("Scan barcode", Modifier.weight(1f), onScanBarcode)
-                SecondaryAction("Clear bill", Modifier.weight(1f)) { store.clearCart(); discountInput = ""; cartError = null }
+                SecondaryAction("Clear bill", Modifier.weight(1f)) {
+                    store.clearCart()
+                    discountInput = ""
+                    cartError = null
+                    discountError = null
+                }
             }
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
                 listOf("All", "Barcode Items", "Loose Items").forEach { option ->
@@ -223,7 +241,7 @@ fun SellTab(
                     ProductAvatar(product.image, size = 48)
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(product.name, fontWeight = FontWeight.SemiBold)
-                        Text("${product.stock.toString().removeSuffix(".0")} ${product.unit} available", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${quantityLabel(product.stock)} ${product.unit} available", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(moneyPaise(product.sellingPricePaise), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
                     Button(
@@ -252,24 +270,43 @@ fun SellTab(
         items(store.cart.toList(), key = { it.productId }) { line ->
             val product = store.product(line.productId)
             if (product != null) SurfaceCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap)
+                ) {
                     ProductAvatar(product.image, size = 42)
-                    Column(modifier = Modifier.weight(1f).padding(start = RetailSpacing.cardGap)) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(product.name, fontWeight = FontWeight.SemiBold)
-                        Text("${moneyPaise(product.sellingPricePaise)} / ${product.unit}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "${moneyPaise(product.sellingPricePaise)} / ${product.unit}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         if (product.pendingSetup) StatusTag("Pending stock setup", TagTone.Warning)
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(quantityLabel(line.quantity) + " " + product.unit, fontWeight = FontWeight.Bold)
-                        TextButton(onClick = {
-                            quantityEditorProductId = product.id
-                            quantityEditorValue = quantityLabel(line.quantity)
-                        }) { Text("Change quantity") }
+                        Text(
+                            moneyPaise((product.sellingPricePaise * line.quantity).roundToLong()),
+                            fontWeight = FontWeight.Bold
+                        )
                     }
-                    TextButton(onClick = { store.removeFromCart(product.id) }) { Text("Remove") }
                 }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    Text(moneyPaise((product.sellingPricePaise * line.quantity).roundToLong()), fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = {
+                        quantityEditorProductId = product.id
+                        quantityEditorValue = quantityLabel(line.quantity)
+                        quantityDialogError = null
+                    }) { Text("Change quantity") }
+                    TextButton(onClick = {
+                        store.removeFromCart(product.id)
+                        syncDiscountInputAfterCartChange()
+                    }) { Text("Remove") }
                 }
             }
         }
@@ -284,10 +321,16 @@ fun SellTab(
                         value = discountInput,
                         onValueChange = { value ->
                             discountInput = value
-                            val amount = if (value.isBlank()) 0L else value.toDoubleOrNull()?.takeIf { it >= 0.0 }?.let { (it * 100.0).roundToLong() }
-                            if (amount != null) {
-                                if (!store.setBillDiscountPaise(amount)) cartError = "Bill discount cannot exceed the current subtotal."
-                                else cartError = null
+                            if (value.isBlank()) {
+                                store.setBillDiscountPaise(0L)
+                                discountError = null
+                            } else {
+                                val amount = value.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }?.let { (it * 100.0).roundToLong() }
+                                when {
+                                    amount == null -> discountError = "Enter a valid non-negative discount amount."
+                                    !store.setBillDiscountPaise(amount) -> discountError = "Bill discount cannot exceed the current subtotal."
+                                    else -> discountError = null
+                                }
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
@@ -304,10 +347,15 @@ fun SellTab(
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Total", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text(moneyPaise(store.cartTotalPaise()), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Text(
+                            moneyPaise(store.cartTotalPaise()),
+                            modifier = Modifier.testTag("sell-summary-total"),
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                     Spacer(Modifier.height(RetailSpacing.cardGap))
-                    if (cartError != null) Text(cartError.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    if (discountError != null) Text(discountError.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     MutedText("Product selling prices come from Product details. A bill discount applies to this bill only.")
                 }
             }
@@ -318,7 +366,10 @@ fun SellTab(
         val editingProduct = quantityEditorProductId?.let { store.product(it) }
         if (editingProduct != null) {
             AlertDialog(
-                onDismissRequest = { quantityEditorProductId = null },
+                onDismissRequest = {
+                    quantityEditorProductId = null
+                    quantityDialogError = null
+                },
                 title = { Text("Change quantity") },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -335,7 +386,7 @@ fun SellTab(
                             if (editingProduct.pendingSetup) "Stock setup is pending; inventory is not deducted for this item yet."
                             else "Available: ${quantityLabel(editingProduct.stock)} ${editingProduct.unit}"
                         )
-                        if (cartError != null) Text(cartError.orEmpty(), color = MaterialTheme.colorScheme.error)
+                        if (quantityDialogError != null) Text(quantityDialogError.orEmpty(), color = MaterialTheme.colorScheme.error)
                     }
                 },
                 confirmButton = {
@@ -343,22 +394,26 @@ fun SellTab(
                         val quantity = quantityEditorValue.toDoubleOrNull()
                         when {
                             quantity == null || quantity <= 0.0 ->
-                                cartError = "Enter a quantity greater than zero."
+                                quantityDialogError = "Enter a quantity greater than zero."
                             editingProduct.unit == "pc" && quantity % 1.0 != 0.0 ->
-                                cartError = "Piece quantities must be whole numbers."
+                                quantityDialogError = "Piece quantities must be whole numbers."
                             !editingProduct.pendingSetup && quantity > editingProduct.stock ->
-                                cartError = "Requested quantity exceeds available stock."
+                                quantityDialogError = "Requested quantity exceeds available stock."
                             !store.setCartQuantity(editingProduct.id, quantity) ->
-                                cartError = "Quantity could not be updated."
+                                quantityDialogError = "Quantity could not be updated."
                             else -> {
-                                cartError = null
+                                quantityDialogError = null
                                 quantityEditorProductId = null
+                                syncDiscountInputAfterCartChange()
                             }
                         }
                     }) { Text("Save quantity") }
                 },
                 dismissButton = {
-                    TextButton(onClick = { quantityEditorProductId = null }) { Text("Cancel") }
+                    TextButton(onClick = {
+                        quantityEditorProductId = null
+                        quantityDialogError = null
+                    }) { Text("Cancel") }
                 }
             )
         }
@@ -379,7 +434,7 @@ fun SellTab(
                 PrimaryAction(
                     "Continue to payment · " + moneyPaise(store.cartTotalPaise()),
                     Modifier.fillMaxWidth().testTag("sell-checkout"),
-                    enabled = store.cartTotalPaise() > 0L,
+                    enabled = store.cartTotalPaise() > 0L && discountError == null,
                     onClick = onPayment
                 )
             }
@@ -669,7 +724,10 @@ fun ReportsTab(
             }
         }
         item { SectionTitle("Recent bills") }
-        items(store.bills.take(12), key = { it.id }) { bill ->
+        if (periodBills.isEmpty()) {
+            item { EmptyPanel("No bills in this period", "Sales completed in this date range will appear here.") }
+        }
+        items(periodBills.take(12), key = { it.id }) { bill ->
             val customer = bill.customerId?.let { store.customer(it) }
             SurfaceCard {
                 Row(horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -700,9 +758,9 @@ fun ReportsTab(
         }
         item {
             SectionTitle("Expenses")
-            if (store.expenses.isEmpty()) EmptyPanel("No expenses", "Record shop expenses to view operating performance.", "Add expense", onExpense)
+            if (periodExpenses.isEmpty()) EmptyPanel("No expenses", "Record shop expenses to view operating performance.", "Add expense", onExpense)
         }
-        items(store.expenses.take(5), key = { it.id }) { expense ->
+        items(periodExpenses.take(5), key = { it.id }) { expense ->
             SurfaceCard {
                 ItemRow("₹", expense.title, "${expense.category} · ${expense.paymentMethod} · ${expense.timeLabel}", moneyPaise(expense.amountPaise))
             }

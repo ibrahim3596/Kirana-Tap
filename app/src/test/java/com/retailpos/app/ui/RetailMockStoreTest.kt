@@ -523,4 +523,81 @@ class RetailMockStoreTest {
         assertNull(store.productByBarcode("9990000000003"))
     }
 
+    @Test
+    fun negativeMoneyPaiseAndQuantityLabelsFormatCleanly() {
+        assertEquals("−₹49.25", moneyPaise(-4_925L))
+        assertEquals("₹49.25", moneyPaise(4_925L))
+        assertEquals("2", quantityLabel(2.0))
+        assertEquals("1.5", quantityLabel(1.5000000000000002))
+        assertEquals("0.25", quantityLabel(0.25))
+    }
+
+    @Test
+    fun productVariantAndMovementProductIdSurviveRename() {
+        val store = RetailMockStore()
+        val created = requireNotNull(
+            store.saveProduct(
+                id = null,
+                name = "Cream Biscuits",
+                brand = "Sunfeast",
+                barcode = "9990000000010",
+                unit = "pc",
+                sellingPricePaise = 3_000L,
+                unitCostPaise = 2_200L,
+                stock = 6.0,
+                lowStockAt = 2.0,
+                image = "📦",
+                variant = "120 g"
+            )
+        )
+        assertEquals("120 g", created.variant)
+        assertTrue(store.movements.any { it.productId == created.id && it.description == "Opening stock" })
+
+        val renamed = requireNotNull(
+            store.saveProduct(
+                id = created.id,
+                name = "Dark Cream Biscuits",
+                brand = "Sunfeast",
+                barcode = created.barcode,
+                unit = created.unit,
+                sellingPricePaise = 3_000L,
+                unitCostPaise = 2_200L,
+                stock = 6.0,
+                lowStockAt = 2.0,
+                image = "📦",
+                variant = "150 g"
+            )
+        )
+        assertEquals("150 g", renamed.variant)
+        assertTrue(store.movements.any { it.productId == created.id })
+    }
+
+    @Test
+    fun looseStockReceiptReusesExistingMatchingLooseItem() {
+        val store = RetailMockStore()
+        val initialCount = store.products.size
+        val first = requireNotNull(store.addLooseProduct("Toor Dal", "kg", 10.0, 100_000L, 12_000L))
+        val second = requireNotNull(store.addLooseProduct("toor dal", "kg", 10.0, 140_000L, 15_000L))
+
+        assertEquals(first.id, second.id)
+        assertEquals(initialCount + 1, store.products.size)
+        assertEquals(20.0, second.stock, 0.0001)
+        assertEquals(12_000L, second.unitCostPaise)
+        assertEquals(15_000L, second.sellingPricePaise)
+    }
+
+    @Test
+    fun reducingOrRemovingCartClampsBillDiscountSafely() {
+        val store = RetailMockStore()
+        assertTrue(store.addToCart("p1"))
+        assertTrue(store.setCartQuantity("p1", 3.0))
+        assertTrue(store.setBillDiscountPaise(3_500L))
+        assertTrue(store.setCartQuantity("p1", 1.0))
+        assertEquals(1_400L, store.billDiscountPaise)
+        assertEquals(0L, store.cartTotalPaise())
+
+        store.removeFromCart("p1")
+        assertEquals(0L, store.billDiscountPaise)
+    }
+
 }

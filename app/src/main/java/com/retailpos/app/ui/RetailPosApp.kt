@@ -54,43 +54,42 @@ sealed interface RetailOverlay {
 fun RetailPosApp() {
     val store = remember { RetailMockStore() }
     var selectedTab by remember { mutableStateOf(MainTab.Home) }
-    var overlay by remember {
-        mutableStateOf<RetailOverlay?>(
+    var overlayStack by remember {
+        mutableStateOf<List<RetailOverlay>>(
             when {
-                !store.pinConfigured -> RetailOverlay.OwnerAuth
-                !store.tutorialSeen -> RetailOverlay.Tutorial
-                !store.setupComplete -> RetailOverlay.ShopChoice
-                else -> null
+                !store.pinConfigured -> listOf(RetailOverlay.OwnerAuth)
+                !store.tutorialSeen -> listOf(RetailOverlay.Tutorial)
+                !store.setupComplete -> listOf(RetailOverlay.ShopChoice)
+                else -> emptyList()
             }
         )
     }
-    var shopSetupFromSettings by remember { mutableStateOf(false) }
-    var tutorialFromSettings by remember { mutableStateOf(false) }
+    val currentOverlay = overlayStack.lastOrNull()
+    val pushOverlay: (RetailOverlay) -> Unit = { next -> overlayStack = overlayStack + next }
+    val popOverlay: () -> Unit = { if (overlayStack.isNotEmpty()) overlayStack = overlayStack.dropLast(1) }
+    val replaceOverlay: (RetailOverlay) -> Unit = { next ->
+        overlayStack = if (overlayStack.isEmpty()) listOf(next) else overlayStack.dropLast(1) + next
+    }
+    val clearOverlays: () -> Unit = { overlayStack = emptyList() }
+    val blockSystemBack = overlayStack.size == 1 && (
+        currentOverlay == RetailOverlay.OwnerAuth ||
+        currentOverlay == RetailOverlay.ShopChoice ||
+        (currentOverlay == RetailOverlay.Tutorial && !store.tutorialSeen)
+    )
 
-    BackHandler(enabled = overlay != null || selectedTab != MainTab.Home) {
-        when {
-            overlay == null && selectedTab != MainTab.Home -> {
-                selectedTab = MainTab.Home
-                store.searchQuery = ""
-            }
-            overlay == null -> Unit
-            overlay == RetailOverlay.OwnerAuth || overlay == RetailOverlay.Tutorial || overlay == RetailOverlay.ShopChoice -> Unit
-            overlay == RetailOverlay.JoinShop -> overlay = RetailOverlay.ShopChoice
-            overlay == RetailOverlay.ShopSetup && shopSetupFromSettings -> {
-                overlay = RetailOverlay.Settings
-                shopSetupFromSettings = false
-            }
-            overlay == RetailOverlay.ShopSetup && !store.setupComplete -> {
-                overlay = RetailOverlay.ShopChoice
-            }
-            else -> overlay = null
+    BackHandler(enabled = !blockSystemBack && (overlayStack.isNotEmpty() || selectedTab != MainTab.Home)) {
+        if (overlayStack.isNotEmpty()) {
+            popOverlay()
+        } else if (selectedTab != MainTab.Home) {
+            selectedTab = MainTab.Home
+            store.searchQuery = ""
         }
     }
 
     Scaffold(
         containerColor = androidx.compose.material3.MaterialTheme.colorScheme.background,
         bottomBar = {
-            if (overlay == null) {
+            if (currentOverlay == null) {
                 NavigationBar {
                     MainTab.entries.forEach { tab ->
                         NavigationBarItem(
@@ -112,219 +111,222 @@ fun RetailPosApp() {
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            val closeOverlay: () -> Unit = { overlay = null }
-            when (val page = overlay) {
+            when (val page = currentOverlay) {
                 RetailOverlay.OwnerAuth -> OwnerAuthPage(store) {
-                    overlay = RetailOverlay.Tutorial
+                    replaceOverlay(RetailOverlay.Tutorial)
                 }
                 RetailOverlay.Tutorial -> TutorialPage(
                     store = store,
                     onSkip = {
                         store.tutorialSeen = true
-                        overlay = if (tutorialFromSettings) RetailOverlay.Settings else RetailOverlay.ShopChoice
-                        tutorialFromSettings = false
+                        if (overlayStack.size > 1) popOverlay() else replaceOverlay(RetailOverlay.ShopChoice)
                     },
                     onDone = {
                         store.tutorialSeen = true
-                        overlay = if (tutorialFromSettings) RetailOverlay.Settings else RetailOverlay.ShopChoice
-                        tutorialFromSettings = false
+                        if (overlayStack.size > 1) popOverlay() else replaceOverlay(RetailOverlay.ShopChoice)
                     }
                 )
                 RetailOverlay.ShopChoice -> ShopChoicePage(
-                    onSetupShop = { overlay = RetailOverlay.ShopSetup },
-                    onJoinShop = { overlay = RetailOverlay.JoinShop }
+                    onSetupShop = { pushOverlay(RetailOverlay.ShopSetup) },
+                    onJoinShop = { pushOverlay(RetailOverlay.JoinShop) }
                 )
                 RetailOverlay.JoinShop -> JoinShopPage(
                     store = store,
-                    onBack = { overlay = RetailOverlay.ShopChoice },
-                    onJoined = { overlay = null; selectedTab = MainTab.Home }
+                    onBack = popOverlay,
+                    onJoined = { clearOverlays(); selectedTab = MainTab.Home }
                 )
                 null -> when (selectedTab) {
                     MainTab.Home -> HomeTab(
                         store = store,
-                        onSell = { overlay = RetailOverlay.BarcodeScanner },
-                        onSettings = { overlay = RetailOverlay.Settings },
+                        onSell = { pushOverlay(RetailOverlay.BarcodeScanner) },
+                        onSettings = { pushOverlay(RetailOverlay.Settings) },
                         onNavigate = { selectedTab = it },
-                        onCustomer = { overlay = RetailOverlay.CustomerDetail(it) },
-                        onReceipt = { overlay = RetailOverlay.Receipt(it) },
-                        onStockBarcode = { overlay = RetailOverlay.BarcodeStockEntry },
-                        onStockLoose = { overlay = RetailOverlay.LooseStockEntry },
-                        onPending = { overlay = RetailOverlay.PendingItems },
+                        onCustomer = { pushOverlay(RetailOverlay.CustomerDetail(it)) },
+                        onReceipt = { pushOverlay(RetailOverlay.Receipt(it)) },
+                        onStockBarcode = { pushOverlay(RetailOverlay.BarcodeStockEntry) },
+                        onStockLoose = { pushOverlay(RetailOverlay.LooseStockEntry) },
+                        onPending = { pushOverlay(RetailOverlay.PendingItems) },
                         onMySales = { selectedTab = MainTab.Reports },
-                        onBestItems = { overlay = RetailOverlay.BestItems }
+                        onBestItems = { pushOverlay(RetailOverlay.BestItems) }
                     )
                     MainTab.Sell -> SellTab(
                         store = store,
-                        onScanBarcode = { overlay = RetailOverlay.BarcodeScanner },
-                        onPayment = { overlay = RetailOverlay.Payment }
+                        onScanBarcode = { pushOverlay(RetailOverlay.BarcodeScanner) },
+                        onPayment = { pushOverlay(RetailOverlay.Payment) }
                     )
                     MainTab.Products -> ProductsTab(
                         store = store,
-                        onNewProduct = { overlay = RetailOverlay.ProductEditor(null) },
-                        onCapture = { overlay = RetailOverlay.Capture() },
-                        onProduct = { overlay = RetailOverlay.ProductDetail(it) },
-                        onEditProduct = { overlay = RetailOverlay.ProductDetail(it) }
+                        onNewProduct = { pushOverlay(RetailOverlay.ProductEditor(null)) },
+                        onCapture = { pushOverlay(RetailOverlay.Capture()) },
+                        onProduct = { pushOverlay(RetailOverlay.ProductDetail(it)) },
+                        onEditProduct = { pushOverlay(RetailOverlay.ProductDetail(it)) }
                     )
                     MainTab.Stock -> StockTab(
                         store = store,
-                        onReceive = { overlay = RetailOverlay.StockReceive(it) },
-                        onAdjust = { overlay = RetailOverlay.StockAdjust(it) },
-                        onStockBarcode = { overlay = RetailOverlay.BarcodeStockEntry },
-                        onStockLoose = { overlay = RetailOverlay.LooseStockEntry },
-                        onEditProduct = { overlay = RetailOverlay.ProductEditor(it) }
+                        onReceive = { pushOverlay(RetailOverlay.StockReceive(it)) },
+                        onAdjust = { pushOverlay(RetailOverlay.StockAdjust(it)) },
+                        onStockBarcode = { pushOverlay(RetailOverlay.BarcodeStockEntry) },
+                        onStockLoose = { pushOverlay(RetailOverlay.LooseStockEntry) },
+                        onEditProduct = { pushOverlay(RetailOverlay.ProductDetail(it)) }
                     )
                     MainTab.Customers -> CustomersTab(
                         store = store,
-                        onCustomer = { overlay = RetailOverlay.CustomerDetail(it) },
-                        onAddCustomer = { overlay = RetailOverlay.CustomerDetail("new") }
+                        onCustomer = { pushOverlay(RetailOverlay.CustomerDetail(it)) },
+                        onAddCustomer = { pushOverlay(RetailOverlay.CustomerDetail("new")) }
                     )
                     MainTab.Reports -> ReportsTab(
                         store = store,
-                        onReceipt = { overlay = RetailOverlay.Receipt(it) },
-                        onExpense = { overlay = RetailOverlay.Expense },
-                        onCustomer = { overlay = RetailOverlay.CustomerDetail(it) },
+                        onReceipt = { pushOverlay(RetailOverlay.Receipt(it)) },
+                        onExpense = { pushOverlay(RetailOverlay.Expense) },
+                        onCustomer = { pushOverlay(RetailOverlay.CustomerDetail(it)) },
                         onPaid = { store.markCreditBillPaid(it) },
-                        onBestItems = { overlay = RetailOverlay.BestItems }
+                        onBestItems = { pushOverlay(RetailOverlay.BestItems) }
                     )
                 }
                 RetailOverlay.Settings -> SettingsPage(
                     store = store,
-                    onBack = closeOverlay,
-                    onShopProfile = { shopSetupFromSettings = true; overlay = RetailOverlay.ShopSetup },
-                    onTutorial = { tutorialFromSettings = true; overlay = RetailOverlay.Tutorial }
+                    onBack = popOverlay,
+                    onShopProfile = { pushOverlay(RetailOverlay.ShopSetup) },
+                    onTutorial = { pushOverlay(RetailOverlay.Tutorial) }
                 )
                 RetailOverlay.ShopSetup -> ShopSetupPage(
                     store = store,
-                    onBack = {
-                        overlay = if (shopSetupFromSettings) RetailOverlay.Settings else RetailOverlay.ShopChoice
-                        shopSetupFromSettings = false
-                    },
+                    onBack = popOverlay,
                     onSaved = {
                         store.setupComplete = true
-                        overlay = if (shopSetupFromSettings) RetailOverlay.Settings else null
-                        shopSetupFromSettings = false
+                        val cameFromSettings = overlayStack.size > 1 && overlayStack[overlayStack.lastIndex - 1] == RetailOverlay.Settings
+                        if (cameFromSettings) popOverlay() else clearOverlays()
                     }
                 )
                 RetailOverlay.BarcodeStockEntry -> BarcodeStockEntryPage(
                     store = store,
                     initialBarcode = null,
-                    onBack = closeOverlay,
-                    onSaved = { overlay = null; selectedTab = MainTab.Stock },
-                    onOpenPending = { overlay = RetailOverlay.PendingItems }
+                    onBack = popOverlay,
+                    onSaved = { clearOverlays(); selectedTab = MainTab.Stock },
+                    onOpenPending = { pushOverlay(RetailOverlay.PendingItems) }
                 )
                 RetailOverlay.LooseStockEntry -> LooseStockEntryPage(
                     store = store,
-                    onBack = closeOverlay,
-                    onSaved = { overlay = null; selectedTab = MainTab.Stock }
+                    onBack = popOverlay,
+                    onSaved = { clearOverlays(); selectedTab = MainTab.Stock }
                 )
-                RetailOverlay.PendingItems -> PendingItemsPage(store = store, onBack = closeOverlay)
-                RetailOverlay.BestItems -> BestItemsPage(store = store, onBack = closeOverlay)
+                RetailOverlay.PendingItems -> PendingItemsPage(store = store, onBack = popOverlay)
+                RetailOverlay.BestItems -> BestItemsPage(store = store, onBack = popOverlay)
                 is RetailOverlay.UnknownBarcodeSale -> UnknownBarcodeSalePage(
                     store = store,
                     barcode = page.barcode,
-                    onBack = closeOverlay,
-                    onAdded = { selectedTab = MainTab.Sell; overlay = null }
+                    onBack = popOverlay,
+                    onAdded = { selectedTab = MainTab.Sell; clearOverlays() }
                 )
                 is RetailOverlay.Capture -> CaptureReviewPage(
                     store = store,
                     initialBarcode = page.initialBarcode,
-                    onBack = closeOverlay,
+                    onBack = popOverlay,
                     onSaved = { productId ->
                         val savedProduct = store.product(productId)
                         store.searchQuery = ""
                         when {
                             savedProduct == null -> {
                                 selectedTab = MainTab.Products
-                                overlay = null
+                                clearOverlays()
                             }
                             savedProduct.pendingSetup -> {
-                                overlay = RetailOverlay.PendingItems
+                                replaceOverlay(RetailOverlay.PendingItems)
                             }
                             page.initialBarcode != null && savedProduct.stock >= 1.0 -> {
                                 store.addScannedProductToCart(productId)
                                 selectedTab = MainTab.Sell
-                                overlay = null
+                                clearOverlays()
                             }
                             else -> {
                                 selectedTab = MainTab.Products
-                                overlay = RetailOverlay.ProductDetail(productId)
+                                replaceOverlay(RetailOverlay.ProductDetail(productId))
                             }
                         }
                     },
                     onAddToBill = { productId ->
                         store.addScannedProductToCart(productId)
                         selectedTab = MainTab.Sell
-                        overlay = null
+                        clearOverlays()
                     }
                 )
                 RetailOverlay.BarcodeScanner -> BarcodeScannerPage(
                     store = store,
-                    onBack = closeOverlay,
+                    onBack = popOverlay,
                     onKnownProduct = { productId ->
                         store.addScannedProductToCart(productId)
                         store.searchQuery = ""
                         selectedTab = MainTab.Sell
-                        overlay = null
+                        clearOverlays()
                     },
-                    onUnknownBarcode = { barcode -> overlay = RetailOverlay.UnknownBarcodeSale(barcode) }
+                    onUnknownBarcode = { barcode -> pushOverlay(RetailOverlay.UnknownBarcodeSale(barcode)) }
                 )
                 RetailOverlay.Payment -> PaymentPage(
                     store = store,
-                    onBack = closeOverlay,
+                    onBack = popOverlay,
                     onComplete = { method, customerId ->
                         val sale = store.completeDemoSale(method, customerId)
-                        if (sale != null) overlay = RetailOverlay.Receipt(sale.id)
+                        if (sale != null) replaceOverlay(RetailOverlay.Receipt(sale.id))
                     }
                 )
                 RetailOverlay.Expense -> ExpensePage(
                     store = store,
-                    onBack = closeOverlay,
-                    onSaved = closeOverlay
+                    onBack = popOverlay,
+                    onSaved = popOverlay
                 )
                 is RetailOverlay.Return -> ReturnPage(
                     store = store,
                     initialBillId = page.billId,
-                    onBack = closeOverlay,
-                    onSaved = closeOverlay
+                    onBack = popOverlay,
+                    onSaved = clearOverlays
                 )
                 is RetailOverlay.ProductDetail -> ProductDetailPage(
                     store = store,
                     productId = page.productId,
-                    onBack = closeOverlay,
-                    onEdit = { overlay = RetailOverlay.ProductEditor(page.productId) }
+                    onBack = popOverlay,
+                    onEdit = { pushOverlay(RetailOverlay.ProductEditor(page.productId)) }
                 )
                 is RetailOverlay.ProductEditor -> ProductEditorPage(
                     store = store,
                     productId = page.productId,
-                    onBack = closeOverlay,
+                    onBack = popOverlay,
+                    onArchived = {
+                        clearOverlays()
+                        selectedTab = MainTab.Products
+                    },
                     onSaved = { saved ->
-                        overlay = if (page.productId == null) null else RetailOverlay.ProductDetail(saved.id)
+                        val cameFromDetail = overlayStack.size > 1 && overlayStack[overlayStack.lastIndex - 1] is RetailOverlay.ProductDetail
+                        when {
+                            page.productId == null -> clearOverlays()
+                            cameFromDetail -> popOverlay()
+                            else -> replaceOverlay(RetailOverlay.ProductDetail(saved.id))
+                        }
                         selectedTab = MainTab.Products
                     }
                 )
                 is RetailOverlay.CustomerDetail -> CustomerDetailPage(
                     store = store,
                     customerId = page.customerId,
-                    onBack = closeOverlay,
+                    onBack = popOverlay,
                     onPaid = { billId -> store.markCreditBillPaid(billId) }
                 )
                 is RetailOverlay.StockReceive -> StockReceivePage(
                     store = store,
                     productId = page.productId,
-                    onBack = closeOverlay,
-                    onSaved = closeOverlay
+                    onBack = popOverlay,
+                    onSaved = popOverlay
                 )
                 is RetailOverlay.StockAdjust -> StockAdjustPage(
                     store = store,
                     productId = page.productId,
-                    onBack = closeOverlay,
-                    onSaved = closeOverlay
+                    onBack = popOverlay,
+                    onSaved = popOverlay
                 )
                 is RetailOverlay.Receipt -> ReceiptPage(
                     store = store,
                     billId = page.billId,
-                    onBack = closeOverlay,
-                    onReturn = { overlay = RetailOverlay.Return(page.billId) }
+                    onBack = popOverlay,
+                    onReturn = { pushOverlay(RetailOverlay.Return(page.billId)) }
                 )
             }
         }
