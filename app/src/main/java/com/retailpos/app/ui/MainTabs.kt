@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -34,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -58,7 +60,7 @@ fun HomeTab(
     val todayCostCoverage = store.knownCostCoveragePercent(todayBills)
 
     LazyColumn(
-        modifier = Modifier.padding(horizontal = RetailSpacing.screenHorizontal).imePadding(),
+        modifier = Modifier.padding(horizontal = RetailSpacing.screenHorizontal).imePadding().testTag("home-scroll"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -66,6 +68,12 @@ fun HomeTab(
                 store.shopName,
                 "Your shop dashboard",
                 trailing = { TextButton(onClick = onSettings) { Text("Profile") } }
+            )
+        }
+        item {
+            InfoBanner(
+                "Local-only preview · Demo activity is held in memory and cleared when the app closes. No live sync connection is active.",
+                modifier = Modifier.testTag("home-local-only-status")
             )
         }
         item {
@@ -149,7 +157,6 @@ fun HomeTab(
                 }
             }
         }
-        item { InfoBanner("Local-only preview · Demo activity is held in memory and cleared when the app closes. No live sync connection is active; sign-in, shop joining and payment integrations are not connected.") }
         item { Spacer(Modifier.height(14.dp)) }
     }
 }
@@ -173,10 +180,11 @@ fun SellTab(
             else -> true
         }
     }
-    LazyColumn(
-        modifier = Modifier.padding(horizontal = RetailSpacing.screenHorizontal).imePadding(),
-        verticalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap)
-    ) {
+    Column(modifier = Modifier.fillMaxSize().imePadding()) {
+        LazyColumn(
+            modifier = Modifier.weight(1f).padding(horizontal = RetailSpacing.screenHorizontal).testTag("sell-scroll"),
+            verticalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap)
+        ) {
         item {
             ScreenTitle("Make Bill", "Scan barcode items or select loose goods")
             SearchField(store.searchQuery, { store.searchQuery = it }, "Search product, SKU or barcode")
@@ -299,7 +307,6 @@ fun SellTab(
                         Text(moneyPaise(store.cartTotalPaise()), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     }
                     Spacer(Modifier.height(RetailSpacing.cardGap))
-                    PrimaryAction("Continue to payment · " + moneyPaise(store.cartTotalPaise()), Modifier.fillMaxWidth(), enabled = store.cartTotalPaise() > 0L, onClick = onPayment)
                     if (cartError != null) Text(cartError.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     MutedText("Product selling prices come from Product details. A bill discount applies to this bill only.")
                 }
@@ -366,6 +373,21 @@ fun SellTab(
         }
         item { InfoBanner("Prototype mode: adding items and completing a demo sale only changes temporary in-memory sample data.") }
         item { Spacer(Modifier.height(14.dp)) }
+        }
+        if (store.cart.isNotEmpty()) {
+            SurfaceCard(modifier = Modifier.padding(horizontal = RetailSpacing.screenHorizontal, vertical = 6.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Amount due", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(moneyPaise(store.cartTotalPaise()), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
+                PrimaryAction(
+                    "Continue to payment · " + moneyPaise(store.cartTotalPaise()),
+                    Modifier.fillMaxWidth().testTag("sell-checkout"),
+                    enabled = store.cartTotalPaise() > 0L,
+                    onClick = onPayment
+                )
+            }
+        }
     }
 }
 
@@ -551,7 +573,7 @@ fun ReportsTab(
     val upiTotal = store.paymentTotalPaise(periodBills, "UPI")
     val udhaarTotal = store.paymentTotalPaise(periodBills, "Udhaar")
     val netItemsSold = (periodBills.sumOf { it.itemCount } - returnedUnits).coerceAtLeast(0.0)
-    LazyColumn(modifier = Modifier.padding(horizontal = RetailSpacing.screenHorizontal).imePadding(), verticalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap)) {
+    LazyColumn(modifier = Modifier.padding(horizontal = RetailSpacing.screenHorizontal).imePadding().testTag("reports-scroll"), verticalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap)) {
         item {
             ScreenTitle("My Sales", "Track sales, credit and profit", trailing = { TextButton(onClick = onExpense) { Text("＋ Expense") } })
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {

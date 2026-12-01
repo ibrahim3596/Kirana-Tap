@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import java.io.File
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
 import org.junit.Test
@@ -21,6 +23,18 @@ import org.junit.runner.RunWith
 class RetailPosJourneyTest {
     @get:Rule
     val composeRule = createAndroidComposeRule<MainActivity>()
+
+    private fun scrollHomeToText(text: String, substring: Boolean = false) {
+        composeRule.onNodeWithTag("home-scroll").performScrollToNode(hasText(text, substring))
+    }
+
+    private fun scrollSellToText(text: String, substring: Boolean = false) {
+        composeRule.onNodeWithTag("sell-scroll").performScrollToNode(hasText(text, substring))
+    }
+
+    private fun scrollReportsToText(text: String, substring: Boolean = false) {
+        composeRule.onNodeWithTag("reports-scroll").performScrollToNode(hasText(text, substring))
+    }
 
     private fun captureScreen(name: String) {
         composeRule.waitForIdle()
@@ -37,7 +51,7 @@ class RetailPosJourneyTest {
             }
         }
         val bitmap = checkNotNull(screenshot) { "Screenshot capture did not run on the UI thread." }
-        val base = composeRule.activity.getExternalFilesDir(null) ?: composeRule.activity.filesDir
+        val base = composeRule.activity.filesDir
         val folder = File(base, "ui-screenshots").apply { mkdirs() }
         File(folder, "$name.png").outputStream().use { output ->
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
@@ -76,7 +90,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Test Kirana").assertIsDisplayed()
         composeRule.onNodeWithText("Make Bill").assertIsDisplayed()
         captureScreen("home-dashboard")
-        composeRule.onNodeWithText("Local-only preview", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("home-local-only-status").assertIsDisplayed()
         captureScreen("local-only-sync-state")
 
         composeRule.onNodeWithText("Bill").performClick()
@@ -128,7 +142,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Make Bill").performScrollTo().performClick()
         composeRule.onNodeWithText("Test barcode value").performScrollTo().performTextReplacement("8900000000000")
         composeRule.onNodeWithText("Resolve barcode").performClick()
-        composeRule.onNodeWithText("Continue to payment ·", substring = true).performScrollTo().performClick()
+        composeRule.onNodeWithText("Continue to payment ·", substring = true).performClick()
         composeRule.onNodeWithText("Complete demo sale").performScrollTo().performClick()
         composeRule.onNodeWithText("Receipt").assertIsDisplayed()
         captureScreen("walkthrough-known-barcode-receipt")
@@ -148,7 +162,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Product name").performScrollTo().performTextReplacement("Chips 10g")
         composeRule.onNodeWithText("Selling price per piece (₹)").performScrollTo().performTextInput("5")
         composeRule.onNodeWithText("Add to current bill").performScrollTo().performClick()
-        composeRule.onNodeWithText("Continue to payment ·", substring = true).performScrollTo().performClick()
+        composeRule.onNodeWithText("Continue to payment ·", substring = true).performClick()
         composeRule.onNodeWithText("Complete demo sale").performScrollTo().performClick()
         composeRule.onNodeWithText("Receipt").assertIsDisplayed()
         captureScreen("walkthrough-unknown-barcode-receipt")
@@ -169,7 +183,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Bill").performClick()
         composeRule.onNodeWithText("Maggi 2-Minute Noodles").performScrollTo()
         composeRule.onAllNodesWithText("Add")[0].performClick()
-        composeRule.onNodeWithText("Continue to payment ·", substring = true).performScrollTo().performClick()
+        composeRule.onNodeWithText("Continue to payment ·", substring = true).performClick()
         composeRule.onNodeWithText("Udhaar").performClick()
         composeRule.onNodeWithText("Manoj Kumar").performClick()
         captureScreen("walkthrough-udhaar-payment")
@@ -185,8 +199,7 @@ class RetailPosJourneyTest {
         composeRule.onAllNodesWithText("Paid")[0].assertIsDisplayed()
 
         composeRule.onNodeWithText("Home").performClick()
-        composeRule.onNodeWithText("My Sales").performScrollTo()
-        // Both dashboard shortcuts are in the same lazy-list row; scroll the row once, then tap.
+        scrollHomeToText("Best Items")
         composeRule.onNodeWithText("Best Items").performClick()
         composeRule.onNodeWithText("Best Items").assertIsDisplayed()
         captureScreen("walkthrough-best-items")
@@ -208,7 +221,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Scan barcode items or select loose goods").assertIsDisplayed()
         composeRule.onNodeWithText("Maggi 2-Minute Noodles").performScrollTo()
         composeRule.onAllNodesWithText("Add")[0].performClick()
-        composeRule.onNodeWithText("Continue to payment ·", substring = true).performScrollTo().performClick()
+        composeRule.onNodeWithText("Continue to payment ·", substring = true).performClick()
 
         composeRule.onNodeWithText("Collect payment").assertIsDisplayed()
         composeRule.onNodeWithText("Cash received (₹)").performScrollTo().performTextReplacement("20")
@@ -236,13 +249,15 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Bill").performClick()
         composeRule.onNodeWithText("Maggi 2-Minute Noodles").performScrollTo()
         composeRule.onAllNodesWithText("Add")[0].performClick()
-        composeRule.onNodeWithText("Change quantity").performScrollTo().performClick()
+        scrollSellToText("Change quantity")
+        composeRule.onNodeWithText("Change quantity").performClick()
         composeRule.onNodeWithText("Quantity (pc)").performTextReplacement("1.5")
         composeRule.onNodeWithText("Save quantity").performClick()
         composeRule.onNodeWithText("Piece quantities must be whole numbers.").assertIsDisplayed()
         composeRule.onNodeWithText("Quantity (pc)").performTextReplacement("2")
         composeRule.onNodeWithText("Save quantity").performClick()
-        composeRule.onNodeWithText("Bill discount (₹)").performScrollTo().performTextInput("2")
+        scrollSellToText("Bill discount (₹)")
+        composeRule.onNodeWithText("Bill discount (₹)").performTextInput("2")
         composeRule.onNodeWithText("₹26").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Clear bill").performScrollTo().performClick()
         composeRule.onNodeWithText("Your bill is empty").assertIsDisplayed()
@@ -256,18 +271,20 @@ class RetailPosJourneyTest {
         completeOwnerOnboarding()
         composeTestRuleShopSetup("Dashboard Links Demo")
 
-        composeRule.onNodeWithText("View all").performScrollTo().performClick()
+        scrollHomeToText("View all")
+        composeRule.onNodeWithText("View all").performClick()
         composeRule.onNodeWithText("Stock on hand").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Home").performClick()
 
-        composeRule.onNodeWithText("INV-1048").performScrollTo()
+        scrollHomeToText("INV-1048")
         composeRule.onAllNodesWithText("Details")[0].performClick()
         composeRule.onNodeWithText("Receipt").assertIsDisplayed()
         composeRule.onNodeWithText("RECEIPT · INV-1048").assertIsDisplayed()
         captureScreen("dashboard-recent-bill-details")
         composeRule.onNodeWithText("‹ Back").performClick()
 
-        composeRule.onNodeWithTag("home-recent-bills-my-sales").performScrollTo().performClick()
+        scrollHomeToText("Recent bills")
+        composeRule.onNodeWithTag("home-recent-bills-my-sales").performClick()
         composeRule.onNodeWithText("Payment mix", substring = true).performScrollTo().assertIsDisplayed()
     }
 
@@ -286,8 +303,9 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Selling price per piece (₹)").performScrollTo().performTextInput("25")
         composeRule.onNodeWithText("Add to current bill").performScrollTo().performClick()
 
+        scrollSellToText("Pending stock setup")
         composeRule.onNodeWithText("Pending stock setup").assertIsDisplayed()
-        composeRule.onNodeWithText("Continue to payment ·", substring = true).performScrollTo().performClick()
+        composeRule.onNodeWithText("Continue to payment ·", substring = true).performClick()
         composeRule.onNodeWithText("Complete demo sale").performScrollTo().performClick()
         composeRule.onNodeWithText("Receipt").assertIsDisplayed()
         composeRule.onNodeWithText("‹ Back").performClick()
@@ -373,8 +391,9 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Adjust").performScrollTo().performClick()
         composeRule.onNodeWithText("Adjust stock").assertIsDisplayed()
         captureScreen("stock-adjust")
+        composeRule.onNodeWithText("Physical count correction").assertIsDisplayed()
         composeRule.onNodeWithText("Save adjustment (demo)").performScrollTo().performClick()
-        composeRule.onNodeWithText("Physical count correction", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Stock").assertIsDisplayed()
     }
 
     @Test
@@ -390,8 +409,10 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("UPI").performClick()
         composeRule.onNodeWithText("Save expense (demo)").performScrollTo().performClick()
 
-        composeRule.onNodeWithText("Internet bill").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Utilities · UPI", substring = true).performScrollTo().assertIsDisplayed()
+        scrollReportsToText("Internet bill")
+        composeRule.onNodeWithText("Internet bill").assertIsDisplayed()
+        scrollReportsToText("Utilities · UPI", true)
+        composeRule.onNodeWithText("Utilities · UPI", substring = true).assertIsDisplayed()
     }
 
     @Test
@@ -402,7 +423,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Bill").performClick()
         composeRule.onNodeWithText("Maggi 2-Minute Noodles").performScrollTo()
         composeRule.onAllNodesWithText("Add")[0].performClick()
-        composeRule.onNodeWithText("Continue to payment ·", substring = true).performScrollTo().performClick()
+        composeRule.onNodeWithText("Continue to payment ·", substring = true).performClick()
         composeRule.onNodeWithText("Udhaar").performClick()
         composeRule.onNodeWithText("Manoj Kumar").performClick()
         captureScreen("udhaar-payment")
@@ -421,7 +442,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Bill").performClick()
         composeRule.onNodeWithText("Maggi 2-Minute Noodles").performScrollTo()
         composeRule.onAllNodesWithText("Add")[0].performClick()
-        composeRule.onNodeWithText("Continue to payment ·", substring = true).performScrollTo().performClick()
+        composeRule.onNodeWithText("Continue to payment ·", substring = true).performClick()
         composeRule.onNodeWithText("UPI").performClick()
         composeRule.onNodeWithText(
             "Prototype only: this preview does not open a UPI app, send a payment request or confirm money received."
@@ -486,7 +507,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Ayesha Rao").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Open account").performScrollTo().performClick()
         captureScreen("customer-new-account")
-        composeRule.onNodeWithText("Ayesha Rao").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Ayesha Rao")[0].assertIsDisplayed()
         composeRule.onNodeWithText("Preview reminder").performScrollTo().performClick()
         composeRule.onNodeWithText("Customer update").assertIsDisplayed()
         composeRule.onNodeWithText("Preview only — no WhatsApp message was sent.", substring = true).assertIsDisplayed()
@@ -500,7 +521,7 @@ class RetailPosJourneyTest {
 
         composeRule.onNodeWithText("Udhaar").performClick()
         composeRule.onNodeWithText("Manoj Kumar").performScrollTo().performClick()
-        composeRule.onNodeWithText("Manoj Kumar").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Manoj Kumar")[0].assertIsDisplayed()
         captureScreen("customer-account")
         composeRule.onNodeWithText("Amount received (₹)").performScrollTo().performTextInput("100")
         composeRule.onNodeWithText("Record demo payment").performScrollTo().performClick()
@@ -516,7 +537,7 @@ class RetailPosJourneyTest {
         composeTestRuleShopSetup("Returns Demo")
 
         composeRule.onNodeWithText("Sales").performClick()
-        composeRule.onNodeWithText("INV-1048").performScrollTo()
+        scrollReportsToText("INV-1048")
         composeRule.onAllNodesWithText("View bill")[0].assertIsDisplayed()
         composeRule.onAllNodesWithText("View bill")[0].performClick()
         composeRule.onNodeWithText("Receipt").assertIsDisplayed()
@@ -555,8 +576,8 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Product name").performScrollTo().performTextReplacement("Corrected biscuits")
         composeRule.onNodeWithText("Save product").performScrollTo().performClick()
 
-        composeRule.onNodeWithText("Products").assertIsDisplayed()
-        composeRule.onNodeWithText("Corrected biscuits").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Corrected biscuits")[0].assertIsDisplayed()
+        composeRule.onNodeWithText("Product information and stock history").assertIsDisplayed()
     }
 
     @Test
@@ -564,8 +585,7 @@ class RetailPosJourneyTest {
         completeOwnerOnboarding()
         composeTestRuleShopSetup("Best Items Demo")
 
-        composeRule.onNodeWithText("My Sales").performScrollTo()
-        // Both dashboard shortcuts are in the same lazy-list row; scroll the row once, then tap.
+        scrollHomeToText("Best Items")
         composeRule.onNodeWithText("Best Items").performClick()
         composeRule.onNodeWithText("Best Items").assertIsDisplayed()
         composeRule.onNodeWithText("Maggi 2-Minute Noodles").assertIsDisplayed()
@@ -680,11 +700,13 @@ class RetailPosJourneyTest {
         listOf("Bill", "Items", "Stock", "Udhaar", "Sales").forEach { tab ->
             composeRule.onNodeWithText(tab).performClick()
             composeRule.runOnUiThread { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
+            composeRule.waitForIdle()
             composeRule.onNodeWithText("Make Bill").assertIsDisplayed()
         }
 
         composeRule.onNodeWithText("Profile").performClick()
         composeRule.runOnUiThread { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
+        composeRule.waitForIdle()
         composeRule.onNodeWithText("Make Bill").assertIsDisplayed()
     }
 

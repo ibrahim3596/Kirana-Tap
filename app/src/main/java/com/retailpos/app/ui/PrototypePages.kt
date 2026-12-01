@@ -37,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -170,7 +171,7 @@ private fun OverlayFrame(
             }
         }
         Column(
-            modifier = Modifier.weight(1f).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = RetailSpacing.lg, vertical = RetailSpacing.md),
+            modifier = Modifier.weight(1f).imePadding().verticalScroll(rememberScrollState()).testTag("overlay-scroll").padding(horizontal = RetailSpacing.lg, vertical = RetailSpacing.md),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             content = content
         )

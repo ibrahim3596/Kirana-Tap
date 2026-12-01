@@ -481,3 +481,12 @@ A source-level compact-layout audit found selector rows whose combined button wi
 - Updated the Android CI workflow to run on both `rebuild/v3-foundation` and `main`, so the promoted tree is validated on the delivery branch too.
 - At the time of promotion, Android workflow run `46554826230` (base test-tag fix, SHA `6eb3f8a`) was still in compact/standard emulator journey execution; run `46555646860` (latest V3 UI/test update, SHA `301be81`) was queued. APK assembly, JVM unit tests, lint and Compose test-source compilation had passed in both profiles on run 184. Emulator tests and UI sign-off are not claimed as passed by this note.
 - The app remains a UI prototype backed by in-memory sample data. Production persistence, real camera scanning, payment/WhatsApp, secure joining/sync and backup remain out of scope for this promotion.
+
+
+### Fourth 1 December 2026 update — stabilize UI journeys and emulator evidence
+- CI runs `46556393784` (main) and `46556307740` (feature) showed APK assembly, JVM tests, lint and Compose instrumentation compilation pass on both compact and standard profiles, but UI journeys fail. The failure logs exposed off-screen LazyColumn items being queried before composition, an unavailable end-of-list checkout action, duplicate customer-name semantics, a product-capture route mismatch, a stock-reason assertion after the form had already closed, and an unstable BackHandler registration.
+- Added stable scroll tags and `performScrollToNode` helpers for Home, Sell and Reports. Moved the local-only boundary close to the dashboard header so it is immediately visible.
+- Moved the Sell checkout button from the bottom of the scrollable bill list into a fixed bottom card. The cart list and discount editor remain scrollable; the amount due and checkout action stay reachable after a product is added.
+- Corrected instrumentation assertions for the stock-adjustment dialog, duplicate customer-name nodes, and the capture flow's Product Detail destination. The back-dispatch test now waits for Compose to settle.
+- Screenshot files now use the app-private files directory. The emulator workflow exports them through `run-as` instead of assuming external app storage. Emulator startup is switched to headless SwiftShader with animations and snapshots disabled to reduce the observed ColorBuffer/ADB instability.
+- These changes require a new CI run on this exact commit. No emulator test or UI sign-off is claimed yet.
