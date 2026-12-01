@@ -607,6 +607,12 @@ class RetailPosJourneyTest {
         composeRule.onAllNodesWithText("All time")[0].performClick()
         composeRule.onNodeWithText("All time sales").assertIsDisplayed()
         captureScreen("my-sales-all-time")
+
+        scrollReportsToText("WhatsApp")
+        composeRule.onNodeWithText("WhatsApp").performClick()
+        composeRule.onNodeWithText("WhatsApp reminder preview").assertIsDisplayed()
+        composeRule.onNodeWithText("No WhatsApp message has been sent", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Close").performClick()
     }
 
     @Test

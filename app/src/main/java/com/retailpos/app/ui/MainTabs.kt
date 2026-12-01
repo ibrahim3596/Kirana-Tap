@@ -707,18 +707,16 @@ fun ReportsTab(
                 ItemRow("₹", expense.title, "${expense.category} · ${expense.paymentMethod} · ${expense.timeLabel}", moneyPaise(expense.amountPaise))
             }
         }
-        item {
-            reminderCustomer?.let { customer ->
-                AlertDialog(
-                    onDismissRequest = { reminderCustomer = null },
-                    title = { Text("WhatsApp reminder preview") },
-                    text = { Text("Hi ${customer.name}, your current outstanding shop balance is ${moneyPaise(customer.balancePaise)}. Please let us know when you can settle it.\n\nNo WhatsApp message has been sent from this prototype.") },
-                    confirmButton = { TextButton(onClick = { reminderCustomer = null }) { Text("Close") } }
-                )
-            }
-        }
         item { InfoBanner("Demo figures only. Real profit will use sale-time cost snapshots. Missing historical cost will be shown as unknown, never zero.") }
         item { Spacer(Modifier.height(14.dp)) }
+    }
+    reminderCustomer?.let { customer ->
+        AlertDialog(
+            onDismissRequest = { reminderCustomer = null },
+            title = { Text("WhatsApp reminder preview") },
+            text = { Text("Hi ${customer.name}, your current outstanding shop balance is ${moneyPaise(customer.balancePaise)}. Please let us know when you can settle it.\n\nNo WhatsApp message has been sent from this prototype.") },
+            confirmButton = { TextButton(onClick = { reminderCustomer = null }) { Text("Close") } }
+        )
     }
 }
 

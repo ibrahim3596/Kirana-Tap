@@ -503,3 +503,9 @@ A source-level compact-layout audit found selector rows whose combined button wi
 - Moved the cart quantity editor and interrupted-bill recovery preview out of the Sell tab's `LazyColumn` and into the parent screen scope. A dialog should not depend on its list item being in the current viewport; nested lazy items could remain uncomposed when their trigger was pressed.
 - The cart list, discounts, totals and fixed checkout action remain unchanged. Existing quantity-edit and interrupted-bill preview journeys cover both dialogs.
 - This patch requires a fresh compact and standard emulator run before it is considered verified.
+
+
+### Seventh 1 December 2026 update — make the My Sales reminder preview reliable and tested
+- Moved the WhatsApp reminder preview out of the Reports `LazyColumn` into the parent screen scope, for the same reason the Sell dialogs were hoisted: modal visibility must not depend on an off-screen lazy item being composed.
+- Extended `mySalesSwitchesBetweenTodayWeekAndAllTime` to scroll to the seeded credit bill, open the reminder preview, assert the explicit no-send boundary, and close it.
+- This interaction is still a preview; no WhatsApp message is sent. The new assertion requires the next compact and standard emulator run.
