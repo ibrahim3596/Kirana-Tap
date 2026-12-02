@@ -4,6 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.retailpos.app.domain.RetailMoney
+import com.retailpos.app.domain.RetailUnits
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -113,37 +115,39 @@ data class DemoCustomerEntry(
     val billNumber: String? = null
 )
 
-fun isValidRetailBarcode(value: String): Boolean {
-    val barcode = value.trim()
-    return barcode.length in setOf(8, 12, 13, 14) && barcode.all { it in '0'..'9' }
-}
+fun isValidRetailBarcode(value: String): Boolean = RetailUnits.isValidRetailBarcode(value)
 
 fun hasValidUnitPrecision(unit: String, quantity: Double): Boolean =
-    quantity.isFinite() && (unit != "pc" || quantity % 1.0 == 0.0)
+    RetailUnits.hasValidPrecision(unit, quantity)
 
 /**
  * In-memory UI prototype only. Nothing in this class is durable or a production financial record.
  * The later data stage will replace this provider with tested Room-backed repositories.
  */
-class RetailMockStore {
-    var shopName by mutableStateOf("Your Shop")
-    var shopPhone by mutableStateOf("")
-    var receiptHeader by mutableStateOf("")
-    var receiptFooter by mutableStateOf("Thank you for shopping with us!")
-    var setupComplete by mutableStateOf(false)
-    var ownerPhone by mutableStateOf("")
-    var pinConfigured by mutableStateOf(false)
-    var tutorialSeen by mutableStateOf(false)
-    var selectedLanguage by mutableStateOf("English")
-    var joiningCode by mutableStateOf<String?>(null)
-    var joinedShopCode by mutableStateOf<String?>(null)
-    var trialDaysRemaining by mutableStateOf(30)
-    var searchQuery by mutableStateOf("")
-    var lastReceiptId by mutableStateOf<String?>(null)
-    var billDiscountPaise by mutableStateOf(0L)
-    var sellNotice by mutableStateOf<String?>(null)
+class RetailMockStore : RetailStoreContract {
+    override val isPrototypePreview: Boolean = true
+    override val appLockEnabled: Boolean = false
+    override val isAppLocked: Boolean = false
+    override val pinLockCooldownRemainingMs: Long = 0L
 
-    val products = mutableStateListOf(
+    override var shopName by mutableStateOf("Your Shop")
+    override var shopPhone by mutableStateOf("")
+    override var receiptHeader by mutableStateOf("")
+    override var receiptFooter by mutableStateOf("Thank you for shopping with us!")
+    override var setupComplete by mutableStateOf(false)
+    override var ownerPhone by mutableStateOf("")
+    override var pinConfigured by mutableStateOf(false)
+    override var tutorialSeen by mutableStateOf(false)
+    override var selectedLanguage by mutableStateOf("English")
+    override var joiningCode by mutableStateOf<String?>(null)
+    override var joinedShopCode by mutableStateOf<String?>(null)
+    override var trialDaysRemaining by mutableStateOf(30)
+    override var searchQuery by mutableStateOf("")
+    override var lastReceiptId by mutableStateOf<String?>(null)
+    override var billDiscountPaise by mutableStateOf(0L)
+    override var sellNotice by mutableStateOf<String?>(null)
+
+    override val products = mutableStateListOf(
         DemoProduct("p1", "Maggi 2-Minute Noodles", "Maggi", "8901058001234", "pc", 1400, 1050, 113.0, 12.0, "🍜", "Packaged"),
         DemoProduct("p2", "Peanut Butter", "Pintola", "8906090001234", "pc", 29900, 24200, 3.0, 8.0, "🥜", "Packaged"),
         DemoProduct("p3", "Basmati Rice", "India Gate", "8901057001234", "kg", 12000, 9800, 24.5, 5.0, "🍚", "Loose", isLoose = true),
@@ -155,24 +159,24 @@ class RetailMockStore {
         DemoProduct("p9", "Moong Dal", "Local", "", "kg", 65000, 56000, 9.0, 3.0, "🫘", "Loose", isLoose = true)
     )
 
-    val customers = mutableStateListOf(
+    override val customers = mutableStateListOf(
         DemoCustomer("c1", "Manoj Kumar", "9423401122", 25300, "Today"),
         DemoCustomer("c2", "Manisha Shah", "9403512233", 11800, "Yesterday"),
         DemoCustomer("c3", "Prakash Rao", "9822771122", 0, "2 days ago"),
         DemoCustomer("c4", "Sheety Uncle", "9766503311", 6500, "18 Nov")
     )
 
-    val cart = mutableStateListOf<DemoCartLine>()
+    override val cart = mutableStateListOf<DemoCartLine>()
 
-    val returns = mutableStateListOf<DemoReturn>()
-    val paidCreditBillIds = mutableStateListOf<String>()
-    val customerEntries = mutableStateListOf(
+    override val returns = mutableStateListOf<DemoReturn>()
+    override val paidCreditBillIds = mutableStateListOf<String>()
+    override val customerEntries = mutableStateListOf(
         DemoCustomerEntry("ce1", "c1", "Credit", "Credit sale · INV-1046", 30000, "Today · 10:28 AM", "INV-1046"),
         DemoCustomerEntry("ce2", "c1", "Collection", "Payment received", -4700, "Yesterday"),
         DemoCustomerEntry("ce3", "c2", "Credit", "Previous balance", 11800, "Yesterday")
     )
 
-    val bills = mutableStateListOf(
+    override val bills = mutableStateListOf(
         DemoBill(
             "b1", "INV-1048", "Today", "12:42 PM", "Cash", null,
             listOf(
@@ -200,29 +204,29 @@ class RetailMockStore {
         )
     )
 
-    val expenses = mutableStateListOf(
+    override val expenses = mutableStateListOf(
         DemoExpense("e1", "Shop electricity", "Utilities", 125000, "Today · 9:10 AM"),
         DemoExpense("e2", "Tea and snacks", "Daily", 8500, "Yesterday")
     )
 
-    val movements = mutableStateListOf(
+    override val movements = mutableStateListOf(
         DemoMovement("m1", "Maggi 2-Minute Noodles", "Stock received", 24.0, "Today · 9:05 AM", "p1"),
         DemoMovement("m2", "Peanut Butter", "Sale", -1.0, "Today · 12:56 PM", "p2"),
         DemoMovement("m3", "Basmati Rice", "Sale", -1.5, "Today · 12:42 PM", "p3")
     )
 
-    fun product(id: String): DemoProduct? = products.firstOrNull { it.id == id }
+    override fun product(id: String): DemoProduct? = products.firstOrNull { it.id == id }
 
-    fun archiveProduct(id: String): Boolean {
+    override fun archiveProduct(id: String): Boolean {
         val index = products.indexOfFirst { it.id == id }
         if (index < 0) return false
         products[index] = products[index].copy(archived = true)
         return true
     }
-    fun customer(id: String): DemoCustomer? = customers.firstOrNull { it.id == id }
-    fun bill(id: String): DemoBill? = bills.firstOrNull { it.id == id }
+    override fun customer(id: String): DemoCustomer? = customers.firstOrNull { it.id == id }
+    override fun bill(id: String): DemoBill? = bills.firstOrNull { it.id == id }
 
-    fun filteredProducts(query: String = searchQuery): List<DemoProduct> {
+    override fun filteredProducts(query: String): List<DemoProduct> {
         val q = query.trim().lowercase(Locale.ROOT)
         if (q.isBlank()) return products.filterNot { it.archived || it.pendingSetup }
         return products.filter { product ->
@@ -235,7 +239,7 @@ class RetailMockStore {
         }
     }
 
-    fun addToCart(productId: String): Boolean {
+    override fun addToCart(productId: String): Boolean {
         val p = product(productId) ?: return false
         val current = cart.firstOrNull { it.productId == productId }?.quantity ?: 0.0
         if (!p.pendingSetup && current + 1.0 > p.stock) return false
@@ -245,7 +249,7 @@ class RetailMockStore {
         return true
     }
 
-    fun addScannedProductToCart(productId: String): Boolean {
+    override fun addScannedProductToCart(productId: String): Boolean {
         val scannedProduct = product(productId)
         val added = addToCart(productId)
         sellNotice = when {
@@ -256,7 +260,7 @@ class RetailMockStore {
         return added
     }
 
-    fun setCartQuantity(productId: String, quantity: Double): Boolean {
+    override fun setCartQuantity(productId: String, quantity: Double): Boolean {
         val p = product(productId) ?: return false
         if (!hasValidUnitPrecision(p.unit, quantity) || quantity < 0.0) return false
         if (quantity == 0.0) {
@@ -272,30 +276,30 @@ class RetailMockStore {
         return true
     }
 
-    fun removeFromCart(productId: String) {
+    override fun removeFromCart(productId: String) {
         cart.removeAll { it.productId == productId }
         billDiscountPaise = billDiscountPaise.coerceAtMost(cartSubtotalPaise())
     }
 
-    fun clearCart() {
+    override fun clearCart() {
         cart.clear()
         billDiscountPaise = 0L
     }
 
-    fun cartSubtotalPaise(): Long = cart.sumOf { line ->
+    override fun cartSubtotalPaise(): Long = cart.sumOf { line ->
         val p = product(line.productId)
         if (p == null) 0L else (p.sellingPricePaise * line.quantity).roundToLong()
     }
 
-    fun setBillDiscountPaise(value: Long): Boolean {
+    override fun setBillDiscountPaise(value: Long): Boolean {
         if (value < 0L || value > cartSubtotalPaise()) return false
         billDiscountPaise = value
         return true
     }
 
-    fun cartTotalPaise(): Long = (cartSubtotalPaise() - billDiscountPaise).coerceAtLeast(0L)
+    override fun cartTotalPaise(): Long = (cartSubtotalPaise() - billDiscountPaise).coerceAtLeast(0L)
 
-    fun completeDemoSale(method: String, customerId: String? = null): DemoBill? {
+    override fun completeDemoSale(method: String, customerId: String?): DemoBill? {
         if (cart.isEmpty()) return null
         if (method == "Udhaar" && customerId == null) return null
         val lines = cart.mapNotNull { line ->
@@ -347,20 +351,25 @@ class RetailMockStore {
         return bill
     }
 
-    fun updateProductSellingPrice(productId: String, sellingPricePaise: Long): Boolean {
+    override fun updateProductSellingPrice(productId: String, sellingPricePaise: Long): Boolean {
         val index = products.indexOfFirst { it.id == productId && !it.archived }
         if (index < 0 || sellingPricePaise <= 0L) return false
         products[index] = products[index].copy(sellingPricePaise = sellingPricePaise)
         return true
     }
 
-    fun productByBarcode(barcode: String): DemoProduct? {
+    override fun productByBarcode(barcode: String): DemoProduct? {
         val normalized = barcode.trim()
         if (normalized.isBlank()) return null
         return products.firstOrNull { !it.archived && !it.pendingSetup && it.barcode == normalized }
     }
 
-    fun createPendingBarcodeProduct(name: String, barcode: String, sellingPricePaise: Long): DemoProduct? {
+    override fun productBarcodes(productId: String): List<String> =
+        product(productId)?.barcode?.takeIf { it.isNotBlank() }?.let(::listOf) ?: emptyList()
+
+    override fun addProductBarcodeAlias(productId: String, barcode: String): Boolean = false
+
+    override fun createPendingBarcodeProduct(name: String, barcode: String, sellingPricePaise: Long): DemoProduct? {
         if (name.isBlank() || !isValidRetailBarcode(barcode) || sellingPricePaise <= 0) return null
         if (products.any { !it.archived && it.barcode == barcode.trim() }) return null
         val item = DemoProduct(
@@ -382,15 +391,15 @@ class RetailMockStore {
         return item
     }
 
-    fun pendingProducts(): List<DemoProduct> = products.filter { !it.archived && it.pendingSetup }
+    override fun pendingProducts(): List<DemoProduct> = products.filter { !it.archived && it.pendingSetup }
 
-    fun pendingProductByBarcode(barcode: String): DemoProduct? {
+    override fun pendingProductByBarcode(barcode: String): DemoProduct? {
         val normalized = barcode.trim()
         if (normalized.isBlank()) return null
         return products.firstOrNull { !it.archived && it.pendingSetup && it.barcode == normalized }
     }
 
-    fun completePendingProduct(productId: String, purchasePricePerPiecePaise: Long, remainingStock: Double): Boolean {
+    override fun completePendingProduct(productId: String, purchasePricePerPiecePaise: Long, remainingStock: Double): Boolean {
         val index = products.indexOfFirst { it.id == productId && it.pendingSetup }
         if (index < 0 || purchasePricePerPiecePaise < 0L || !hasValidUnitPrecision("pc", remainingStock) || remainingStock < 0.0) return false
         val item = products[index]
@@ -424,7 +433,7 @@ class RetailMockStore {
         return true
     }
 
-    fun receiveStockBatch(productId: String, quantity: Double, totalPurchaseCostPaise: Long): Boolean {
+    override fun receiveStockBatch(productId: String, quantity: Double, totalPurchaseCostPaise: Long): Boolean {
         val index = products.indexOfFirst { it.id == productId && !it.pendingSetup }
         if (index < 0 || !hasValidUnitPrecision(products[index].unit, quantity) || quantity <= 0.0 || totalPurchaseCostPaise < 0L) return false
         val item = products[index]
@@ -438,7 +447,7 @@ class RetailMockStore {
         return true
     }
 
-    fun findLooseProduct(name: String, unit: String): DemoProduct? {
+    override fun findLooseProduct(name: String, unit: String): DemoProduct? {
         val cleanName = name.trim().lowercase(Locale.ROOT)
         if (cleanName.isBlank()) return null
         return products.firstOrNull {
@@ -447,7 +456,7 @@ class RetailMockStore {
         }
     }
 
-    fun addLooseProduct(name: String, unit: String, quantity: Double, totalPurchaseCostPaise: Long, sellingPricePaise: Long): DemoProduct? {
+    override fun addLooseProduct(name: String, unit: String, quantity: Double, totalPurchaseCostPaise: Long, sellingPricePaise: Long): DemoProduct? {
         if (name.isBlank() || unit !in listOf("kg", "g", "L", "ml") || !quantity.isFinite() || quantity <= 0.0 || totalPurchaseCostPaise < 0L || sellingPricePaise <= 0L) return null
         val existing = findLooseProduct(name, unit)
         if (existing != null) {
@@ -475,7 +484,7 @@ class RetailMockStore {
         return item
     }
 
-    fun saveProduct(
+    override fun saveProduct(
         id: String?,
         name: String,
         brand: String,
@@ -486,9 +495,9 @@ class RetailMockStore {
         stock: Double,
         lowStockAt: Double,
         image: String,
-        sku: String = "",
-        mrpPaise: Long? = null,
-        variant: String = ""
+        sku: String,
+        mrpPaise: Long?,
+        variant: String
     ): DemoProduct? {
         val resolvedUnit = unit.ifBlank { "pc" }
         if (
@@ -533,10 +542,10 @@ class RetailMockStore {
         return saved
     }
 
-    fun receiveStock(productId: String, quantity: Double, unitCostPaise: Long): Boolean =
+    override fun receiveStock(productId: String, quantity: Double, unitCostPaise: Long): Boolean =
         receiveStockBatch(productId, quantity, (unitCostPaise * quantity).roundToLong())
 
-    fun adjustStock(productId: String, quantityDelta: Double, reason: String): Boolean {
+    override fun adjustStock(productId: String, quantityDelta: Double, reason: String): Boolean {
         val index = products.indexOfFirst { it.id == productId }
         if (index < 0) return false
         val p = products[index]
@@ -548,18 +557,18 @@ class RetailMockStore {
         return true
     }
 
-    fun customerByPhone(phone: String): DemoCustomer? {
+    override fun customerByPhone(phone: String): DemoCustomer? {
         val normalized = phone.filter(Char::isDigit).takeLast(10)
         return customers.firstOrNull { it.phone.filter(Char::isDigit).takeLast(10) == normalized }
     }
 
-    fun getOrCreateCustomerByPhone(phone: String, name: String = "Customer"): DemoCustomer? {
+    override fun getOrCreateCustomerByPhone(phone: String, name: String): DemoCustomer? {
         val normalized = phone.filter(Char::isDigit).takeLast(10)
         if (normalized.length != 10) return null
         return customerByPhone(normalized) ?: saveCustomer(name, normalized)
     }
 
-    fun saveCustomer(name: String, phone: String): DemoCustomer? {
+    override fun saveCustomer(name: String, phone: String): DemoCustomer? {
         val normalized = phone.filter(Char::isDigit).takeLast(10)
         if (name.isBlank() || normalized.length != 10 || customerByPhone(normalized) != null) return null
         val customer = DemoCustomer("c${System.nanoTime()}", name.trim(), normalized, 0L, "Just now")
@@ -574,7 +583,7 @@ class RetailMockStore {
         }
     }
 
-    fun collectPayment(customerId: String, amountPaise: Long): Boolean {
+    override fun collectPayment(customerId: String, amountPaise: Long): Boolean {
         val index = customers.indexOfFirst { it.id == customerId }
         if (index < 0 || amountPaise <= 0 || amountPaise > customers[index].balancePaise) return false
         val newBalance = customers[index].balancePaise - amountPaise
@@ -588,26 +597,26 @@ class RetailMockStore {
     }
 
     
-    fun addExpense(title: String, category: String, amountPaise: Long, paymentMethod: String = "Cash"): Boolean {
+    override fun addExpense(title: String, category: String, amountPaise: Long, paymentMethod: String): Boolean {
         if (title.isBlank() || amountPaise <= 0 || paymentMethod !in listOf("Cash", "UPI", "Bank")) return false
         expenses.add(0, DemoExpense("e${System.nanoTime()}", title.trim(), category, amountPaise, "Today · just now", paymentMethod))
         return true
     }
 
-    fun makeJoiningCode(): String {
+    override fun makeJoiningCode(): String {
         val code = (100000..999999).random().toString()
         joiningCode = code
         return code
     }
 
-    fun joinShop(code: String): Boolean {
+    override fun joinShop(code: String): Boolean {
         // UI-only prototype: never pretend that a format-valid code grants shop access.
         // A future repository implementation must verify the invitation with the sync service.
         if (code.length != 6 || code.any { !it.isDigit() }) return false
         return false
     }
 
-    fun markCreditBillPaid(billId: String): Boolean {
+    override fun markCreditBillPaid(billId: String): Boolean {
         if (billId in paidCreditBillIds) return false
         val sale = bill(billId) ?: return false
         if (sale.method != "Udhaar" || sale.customerId == null) return false
@@ -625,7 +634,7 @@ class RetailMockStore {
         return true
     }
 
-    fun collectionsReceivedPaise(period: String): Long {
+    override fun collectionsReceivedPaise(period: String): Long {
         val entries = customerEntries.filter { it.kind == "Collection" }
         val selected = when (period) {
             "Today" -> entries.filter { it.timeLabel.startsWith("Today") || it.timeLabel == "Just now" }
@@ -637,10 +646,10 @@ class RetailMockStore {
         return selected.sumOf { (-it.amountPaise).coerceAtLeast(0L) }
     }
 
-    fun returnedQuantity(billId: String, productId: String): Double =
+    override fun returnedQuantity(billId: String, productId: String): Double =
         returns.filter { it.billId == billId && it.productId == productId }.sumOf { it.quantity }
 
-    fun previewReturnRefund(billId: String, productId: String, quantity: Double): Long {
+    override fun previewReturnRefund(billId: String, productId: String, quantity: Double): Long {
         val sale = bill(billId) ?: return 0L
         val line = sale.lines.firstOrNull { it.productId == productId } ?: return 0L
         if (quantity <= 0.0) return 0L
@@ -651,7 +660,7 @@ class RetailMockStore {
         return (gross - discountShare).coerceAtLeast(0L)
     }
 
-    fun recordDemoReturn(
+    override fun recordDemoReturn(
         billId: String,
         productId: String,
         quantity: Double,
@@ -707,21 +716,36 @@ class RetailMockStore {
         return true
     }
 
-    fun returnedRefundPaise(periodBills: List<DemoBill>): Long {
+    override fun isBillInPeriod(bill: DemoBill, period: String): Boolean = when (period) {
+        "Today" -> bill.dateLabel == "Today"
+        "Week" -> bill.dateLabel == "Today" || bill.dateLabel == "Yesterday"
+        else -> true
+    }
+
+    override fun isExpenseInPeriod(expense: DemoExpense, period: String): Boolean = when (period) {
+        "Today" -> expense.timeLabel.startsWith("Today")
+        "Week" -> expense.timeLabel.startsWith("Today") || expense.timeLabel.startsWith("Yesterday")
+        else -> true
+    }
+
+    override fun billsForPeriod(period: String): List<DemoBill> = bills.filter { isBillInPeriod(it, period) }
+    override fun expensesForPeriod(period: String): List<DemoExpense> = expenses.filter { isExpenseInPeriod(it, period) }
+
+    override fun returnedRefundPaise(periodBills: List<DemoBill>): Long {
         val ids = periodBills.map { it.id }.toSet()
         return returns.filter { it.billId in ids }.sumOf { it.refundPaise }
     }
 
-    fun netSalesPaise(periodBills: List<DemoBill>): Long =
+    override fun netSalesPaise(periodBills: List<DemoBill>): Long =
         (periodBills.sumOf { it.totalPaise } - returnedRefundPaise(periodBills)).coerceAtLeast(0L)
 
-    fun knownCostCoveragePercent(periodBills: List<DemoBill>): Int {
+    override fun knownCostCoveragePercent(periodBills: List<DemoBill>): Int {
         val lines = periodBills.flatMap { it.lines }
         if (lines.isEmpty()) return 100
         return ((lines.count { it.costKnown }.toDouble() / lines.size.toDouble()) * 100.0).toInt()
     }
 
-    fun grossProfitPaise(periodBills: List<DemoBill>): Long {
+    override fun grossProfitPaise(periodBills: List<DemoBill>): Long {
         val billIds = periodBills.map { it.id }.toSet()
         val knownProfit = periodBills.sumOf { sale ->
             val knownLines = sale.lines.filter { it.costKnown }
@@ -740,7 +764,7 @@ class RetailMockStore {
         return knownProfit - returnedMargin
     }
 
-    fun paymentTotalPaise(periodBills: List<DemoBill>, method: String): Long {
+    override fun paymentTotalPaise(periodBills: List<DemoBill>, method: String): Long {
         val ids = periodBills.map { it.id }.toSet()
         val gross = periodBills.filter { it.method == method }.sumOf { it.totalPaise }
         val refunds = returns.filter { item ->
@@ -750,12 +774,12 @@ class RetailMockStore {
         return (gross - refunds).coerceAtLeast(0L)
     }
 
-    fun todaySalesPaise(): Long = netSalesPaise(bills.filter { it.dateLabel == "Today" })
-    fun todayProfitPaise(): Long = grossProfitPaise(bills.filter { it.dateLabel == "Today" })
-    fun totalReceivablePaise(): Long = customers.sumOf { it.balancePaise }
-    fun lowStockProducts(): List<DemoProduct> = products.filter { !it.archived && !it.pendingSetup && it.stock <= it.lowStockAt }
+    override fun todaySalesPaise(): Long = netSalesPaise(billsForPeriod("Today"))
+    override fun todayProfitPaise(): Long = grossProfitPaise(billsForPeriod("Today"))
+    override fun totalReceivablePaise(): Long = customers.sumOf { it.balancePaise }
+    override fun lowStockProducts(): List<DemoProduct> = products.filter { !it.archived && !it.pendingSetup && it.stock <= it.lowStockAt }
 
-    fun bestSellerDetails(periodBills: List<DemoBill> = bills): List<DemoBestSeller> {
+    override fun bestSellerDetails(periodBills: List<DemoBill>): List<DemoBestSeller> {
         val periodBillIds = periodBills.map { it.id }.toSet()
         val allLines = periodBills.flatMap { sale -> sale.lines.map { sale to it } }
         return allLines.groupBy { it.second.productId }.mapNotNull { (productId, entries) ->
@@ -795,23 +819,40 @@ class RetailMockStore {
             )
         }.sortedByDescending { it.quantity }
     }
-    fun bestSellers(): List<Pair<DemoProduct, Double>> =
+    override fun bestSellers(): List<Pair<DemoProduct, Double>> =
         bestSellerDetails().map { it.product to it.quantity }
 
+    override fun configureOwnerPin(phone: String, pin: String): Boolean {
+        val cleanPhone = phone.filter(Char::isDigit).takeLast(10)
+        if (cleanPhone.length != 10 || pin.length != 4) return false
+        ownerPhone = cleanPhone
+        pinConfigured = true
+        return true
+    }
+
+    override fun updateShopIdentity(name: String, phone: String) {
+        shopName = name.trim()
+        shopPhone = phone.trim()
+        setupComplete = true
+    }
+
+    override fun updateReceiptPreferences(header: String, footer: String) {
+        receiptHeader = header.trim()
+        receiptFooter = footer.trim()
+    }
+
+    override fun setAppLockEnabled(enabled: Boolean, verificationPin: String): Boolean = false
+    override fun changeOwnerPin(currentPin: String, newPin: String): Boolean = false
+    override fun verifyAppLockPin(pin: String): Boolean = true
+    override fun unlockWithDeviceCredential() {}
+    override fun resetPinWithDeviceCredential(newPin: String): Boolean = false
+    override fun createEncryptedBackupBytes(passphrase: String): ByteArray = ByteArray(0)
+    override fun restoreFromEncryptedBackupBytes(encryptedBytes: ByteArray, passphrase: String) {}
+    override fun restoreVerifiedSnapshot(snapshot: com.retailpos.app.security.BackupSnapshot) {}
 }
 
-fun moneyPaise(value: Long): String {
-    val prefix = if (value < 0L) "−₹" else "₹"
-    val absValue = kotlin.math.abs(value)
-    return prefix + String.format(Locale.forLanguageTag("en-IN"), "%,.2f", absValue / 100.0).removeSuffix(".00")
-}
+fun moneyPaise(value: Long): String = RetailMoney.formatPaise(value)
 
-fun formatRupeesInput(paise: Long): String =
-    String.format(Locale.forLanguageTag("en-IN"), "%.2f", paise / 100.0)
+fun formatRupeesInput(paise: Long): String = RetailMoney.formatRupeesInput(paise)
 
-fun quantityLabel(value: Double): String {
-    if (!value.isFinite()) return "0"
-    val roundedInt = value.roundToLong()
-    if (kotlin.math.abs(value - roundedInt.toDouble()) < 1e-6) return roundedInt.toString()
-    return String.format(Locale.ROOT, "%.2f", value).trimEnd('0').trimEnd('.')
-}
+fun quantityLabel(value: Double): String = RetailUnits.formatQuantity(value)

@@ -1,0 +1,275 @@
+package com.retailpos.app.ui
+
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.fragment.app.FragmentActivity
+import com.retailpos.app.security.BiometricUnlockHelper
+import com.retailpos.app.security.PinHasher
+
+fun findFragmentActivity(context: Context): FragmentActivity? {
+    var current: Context? = context
+    while (current is ContextWrapper) {
+        if (current is FragmentActivity) return current
+        current = current.baseContext
+    }
+    return current as? FragmentActivity
+}
+
+@Composable
+fun AppLockGate(store: RetailStoreContract) {
+    var pin by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    val activity = findFragmentActivity(LocalContext.current)
+
+    OverlayFrame("Unlock ${store.shopName}", "Owner app lock is active", onBack = {}, showBack = false) {
+        SurfaceCard {
+            Text("Enter your 4-digit owner PIN", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            FormField("4-digit PIN", pin, { pin = it.filter(Char::isDigit).take(4) }, "••••", numeric = true, secure = true)
+            if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
+            PrimaryAction("Unlock", Modifier.fillMaxWidth()) {
+                val cooldownMs = store.pinLockCooldownRemainingMs
+                when {
+                    cooldownMs > 0L -> error = "Too many wrong attempts. Wait ${(cooldownMs / 1000L) + 1} seconds."
+                    !PinHasher.isValidFourDigitPin(pin) -> error = "Enter your 4-digit PIN."
+                    store.verifyAppLockPin(pin) -> error = null
+                    else -> {
+                        pin = ""
+                        val postCooldown = store.pinLockCooldownRemainingMs
+                        error = if (postCooldown > 0L) {
+                            "Too many wrong attempts. Locked for 30 seconds."
+                        } else {
+                            "Incorrect PIN. Try again."
+                        }
+                    }
+                }
+            }
+            if (activity != null && BiometricUnlockHelper.canUseDeviceUnlock(activity)) {
+                SecondaryAction("Use phone lock / biometric", Modifier.fillMaxWidth()) {
+                    BiometricUnlockHelper.promptDeviceUnlock(
+                        activity = activity,
+                        onAuthenticated = { store.unlockWithDeviceCredential() },
+                        onError = { error = it }
+                    )
+                }
+            }
+        }
+        InfoBanner("Offline shop security: if you forget your PIN, unlock with your Android device lock or restore an encrypted backup.")
+    }
+}
+
+@Composable
+fun AppLockSettingsDialog(
+    store: RetailStoreContract,
+    onDismiss: () -> Unit,
+    onMessage: (String) -> Unit
+) {
+    val activity = findFragmentActivity(LocalContext.current)
+    var mode by remember { mutableStateOf("Toggle") } // Toggle, ChangePin, DeviceReset
+    var currentPin by remember { mutableStateOf("") }
+    var newPin by remember { mutableStateOf("") }
+    var deviceVerified by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Owner App Lock") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    if (store.appLockEnabled) "App lock is currently ON at startup." else "App lock is currently OFF for faster billing.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Toggle", "Change PIN").forEach { option ->
+                        if (mode == option) Button(onClick = { mode = option; error = null }) { Text(option) }
+                        else OutlinedButton(onClick = { mode = option; error = null }) { Text(option) }
+                    }
+                }
+                when (mode) {
+                    "Toggle" -> {
+                        FormField(
+                            "Confirm 4-digit PIN",
+                            currentPin,
+                            { currentPin = it.filter(Char::isDigit).take(4) },
+                            "••••",
+                            numeric = true,
+                            secure = true
+                        )
+                    }
+                    "Change PIN" -> {
+                        FormField(
+                            "Current 4-digit PIN",
+                            currentPin,
+                            { currentPin = it.filter(Char::isDigit).take(4) },
+                            "••••",
+                            numeric = true,
+                            secure = true
+                        )
+                        FormField(
+                            "New 4-digit PIN",
+                            newPin,
+                            { newPin = it.filter(Char::isDigit).take(4) },
+                            "••••",
+                            numeric = true,
+                            secure = true
+                        )
+                    }
+                    else -> {
+                        FormField(
+                            "New 4-digit PIN",
+                            newPin,
+                            { newPin = it.filter(Char::isDigit).take(4) },
+                            "••••",
+                            numeric = true,
+                            secure = true
+                        )
+                    }
+                }
+                if (activity != null && BiometricUnlockHelper.canUseDeviceUnlock(activity) && mode != "DeviceReset") {
+                    TextButton(
+                        onClick = {
+                            BiometricUnlockHelper.promptDeviceUnlock(
+                                activity = activity,
+                                title = "Reset Owner PIN",
+                                subtitle = "Verify your phone lock before setting a new 4-digit PIN",
+                                onAuthenticated = {
+                                    deviceVerified = true
+                                    mode = "DeviceReset"
+                                    error = null
+                                },
+                                onError = { error = it }
+                            )
+                        }
+                    ) { Text("Forgot PIN? Verify with phone lock") }
+                }
+                if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    when (mode) {
+                        "Toggle" -> {
+                            val target = !store.appLockEnabled
+                            if (store.setAppLockEnabled(target, currentPin)) {
+                                onDismiss()
+                                onMessage(if (target) "App lock enabled. RetailPOS will ask for your PIN on launch." else "App lock turned off.")
+                            } else {
+                                error = "Enter your valid 4-digit owner PIN."
+                            }
+                        }
+                        "Change PIN" -> {
+                            if (!PinHasher.isValidFourDigitPin(newPin)) {
+                                error = "New PIN must be 4 digits."
+                            } else if (store.changeOwnerPin(currentPin, newPin)) {
+                                onDismiss()
+                                onMessage("Owner PIN updated on this phone.")
+                            } else {
+                                error = "Current PIN did not match."
+                            }
+                        }
+                        "DeviceReset" -> {
+                            if (deviceVerified && store.resetPinWithDeviceCredential(newPin)) {
+                                onDismiss()
+                                onMessage("Owner PIN reset successfully.")
+                            } else {
+                                error = "Verify your phone lock and enter a 4-digit PIN."
+                            }
+                        }
+                    }
+                }
+            ) {
+                Text(
+                    when (mode) {
+                        "Toggle" -> if (store.appLockEnabled) "Turn off lock" else "Turn on lock"
+                        else -> "Save PIN"
+                    }
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+fun BackupPassphraseDialog(
+    isRestore: Boolean,
+    busy: Boolean,
+    errorText: String?,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    var passphrase by remember { mutableStateOf("") }
+    var confirmPassphrase by remember { mutableStateOf("") }
+    var localError by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text(if (isRestore) "Restore encrypted backup" else "Create encrypted backup") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    if (isRestore) {
+                        "Enter the backup passphrase. The file will be verified before replacing your current shop data."
+                    } else {
+                        "Choose a passphrase (4+ characters). You will need this passphrase to restore on any phone."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FormField("Backup passphrase", passphrase, { passphrase = it; localError = null }, "Passphrase", secure = true)
+                if (!isRestore) {
+                    FormField("Confirm passphrase", confirmPassphrase, { confirmPassphrase = it; localError = null }, "Re-enter passphrase", secure = true)
+                }
+                if (busy) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    Text(
+                        if (isRestore) "Verifying and restoring backup…" else "Encrypting backup archive…",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                val displayedError = localError ?: errorText
+                if (displayedError != null) Text(displayedError, color = MaterialTheme.colorScheme.error)
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !busy,
+                onClick = {
+                    when {
+                        passphrase.length < 4 -> localError = "Passphrase must be at least 4 characters."
+                        !isRestore && passphrase != confirmPassphrase -> localError = "Passphrases do not match."
+                        else -> onConfirm(passphrase)
+                    }
+                }
+            ) {
+                Text(if (isRestore) "Verify & Restore" else "Choose save location")
+            }
+        },
+        dismissButton = {
+            TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}

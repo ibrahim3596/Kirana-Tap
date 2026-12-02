@@ -1,0 +1,21 @@
+package com.retailpos.app.data
+
+import android.content.Context
+import com.retailpos.app.database.RetailPosDatabase
+import com.retailpos.app.ui.RetailMockStore
+import com.retailpos.app.ui.RetailStoreContract
+
+enum class RetailStoreMode {
+    PersistentRoom,
+    PrototypeFixture
+}
+
+object RetailStoreProvider {
+    @Volatile
+    var testOverrideMode: RetailStoreMode? = null
+
+    fun provide(context: Context): RetailStoreContract = when (testOverrideMode) {
+        RetailStoreMode.PrototypeFixture -> RetailMockStore()
+        RetailStoreMode.PersistentRoom, null -> RoomRetailStore(RetailPosDatabase.getInstance(context.applicationContext))
+    }
+}

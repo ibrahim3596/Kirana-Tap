@@ -22,10 +22,13 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
+import com.retailpos.app.data.RetailStoreMode
+import com.retailpos.app.data.RetailStoreProvider
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
+import org.junit.AfterClass
 import org.junit.Before
 import org.junit.BeforeClass
 import org.junit.Rule
@@ -38,6 +41,7 @@ class RetailPosJourneyTest {
         @JvmStatic
         @BeforeClass
         fun configureEmulatorForStableUiTests() {
+            RetailStoreProvider.testOverrideMode = RetailStoreMode.PrototypeFixture
             val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
             listOf(
                 "settings put global anr_show_background 0",
@@ -50,6 +54,12 @@ class RetailPosJourneyTest {
                     }
                 }
             }
+        }
+
+        @JvmStatic
+        @AfterClass
+        fun resetStoreModeOverride() {
+            RetailStoreProvider.testOverrideMode = null
         }
     }
 

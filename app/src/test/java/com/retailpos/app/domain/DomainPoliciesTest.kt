@@ -1,0 +1,121 @@
+package com.retailpos.app.domain
+
+import java.io.File
+import java.time.ZoneId
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DomainPoliciesTest {
+    @Test
+    fun moneyParsingRoundsHalfUpToIntegerPaiseAndRejectsMalformedInputs() {
+        assertEquals(1400L, RetailMoney.parseRupeesToPaise("14"))
+        assertEquals(125050L, RetailMoney.parseRupeesToPaise("1,250.5"))
+        assertEquals(1013L, RetailMoney.parseRupeesToPaise("10.125"))
+        assertEquals(1012L, RetailMoney.parseRupeesToPaise("10.124"))
+        assertEquals(0L, RetailMoney.parseRupeesToPaise("0"))
+
+        assertNull(RetailMoney.parseRupeesToPaise(""))
+        assertNull(RetailMoney.parseRupeesToPaise("-5"))
+        assertNull(RetailMoney.parseRupeesToPaise("12.3.4"))
+        assertNull(RetailMoney.parseRupeesToPaise("1e5"))
+        assertNull(RetailMoney.parseRupeesToPaise("abc"))
+
+        assertEquals("−₹49.25", RetailMoney.formatPaise(-4925L))
+        assertEquals("₹1,250.50", RetailMoney.formatPaise(125050L))
+        assertEquals("1250.50", RetailMoney.formatRupeesInput(125050L))
+    }
+
+    @Test
+    fun unitPrecisionAndBarcodeValidationEnforceDomainRules() {
+        assertTrue(RetailUnits.hasValidPrecision("pc", 3.0))
+        assertFalse(RetailUnits.hasValidPrecision("pc", 1.5))
+        assertTrue(RetailUnits.hasValidPrecision("kg", 1.25))
+        assertFalse(RetailUnits.hasValidPrecision("kg", Double.NaN))
+
+        assertTrue(RetailUnits.isValidRetailBarcode("8901058001234"))
+        assertTrue(RetailUnits.isValidRetailBarcode("12345678"))
+        assertFalse(RetailUnits.isValidRetailBarcode("upi://pay?pa=shop@upi"))
+        assertFalse(RetailUnits.isValidRetailBarcode("12345"))
+        assertEquals("9876543210", RetailUnits.normalizePhone10Digits("+91 98765-43210"))
+        assertNull(RetailUnits.normalizePhone10Digits("98765"))
+    }
+
+    @Test
+    fun movingAverageCostUpdatesCorrectlyAndHandlesZeroPriorStock() {
+        // 10 units @ ₹10.00 (1000 paise) + 10 units @ total ₹150.00 (15000 paise) = 25000 / 20 = 1250 paise
+        assertEquals(
+            1250L,
+            RetailCosting.movingAverageUnitCostPaise(
+                currentStock = 10.0,
+                currentUnitCostPaise = 1000L,
+                addedQuantity = 10.0,
+                totalBatchCostPaise = 15000L
+            )
+        )
+        // Fractional half-up rounding: 1 pc @ 1000 + 2 pc @ 2001 = 3001 / 3 = 1000.33 -> 1000 paise
+        assertEquals(
+            1000L,
+            RetailCosting.movingAverageUnitCostPaise(1.0, 1000L, 2.0, 2001L)
+        )
+        // Zero/empty stock ignores stale valuation
+        assertEquals(
+            600L,
+            RetailCosting.movingAverageUnitCostPaise(0.0, 9999L, 5.0, 3000L)
+        )
+    }
+
+    @Test
+    fun billTotalsAndReturnsAllocateDiscountsAndPreserveUnknownCostCoverage() {
+        val lines = listOf(
+            SaleLineSnapshot("p1", "Maggi", 2.0, "pc", 1400L, 1050L, costKnown = true),
+            SaleLineSnapshot("pX", "Unknown", 1.0, "pc", 2200L, 0L, costKnown = false)
+        )
+        // Subtotal = 2800 + 2200 = 5000. Discount = 500 (10%).
+        // Known margin = 700, known sales = 2800 -> known discount share = 280 -> known profit = 420.
+        val totals = RetailCosting.computeBillTotals(lines, requestedDiscountPaise = 500L)
+        assertEquals(5000L, totals.subtotalPaise)
+        assertEquals(500L, totals.discountPaise)
+        assertEquals(4500L, totals.totalPaise)
+        assertEquals(420L, totals.profitPaise)
+        assertEquals(50, totals.costCoveragePercent)
+
+        // Returning 1 Maggi (1400 gross - 10% share 140 = 1260 refund) reverses 1260 - 1050 = 210 margin
+        val refund = RetailCosting.previewReturnRefundPaise(lines, 500L, "p1", 1.0)
+        assertEquals(1260L, refund)
+        assertEquals(210L, RetailCosting.returnedKnownMarginPaise(lines[0], 1.0, refund))
+    }
+
+    @Test
+    fun domainPackageContainsNoAndroidOrComposeImports() {
+        val candidates = listOf(
+            File("src/main/java/com/retailpos/app/domain"),
+            File("app/src/main/java/com/retailpos/app/domain")
+        )
+        val domainDir = candidates.firstOrNull { it.isDirectory }
+            ?: error("Could not locate domain directory from ${File(".").absolutePath}")
+        val files = domainDir.listFiles { file -> file.extension == "kt" }.orEmpty()
+        assertTrue(files.isNotEmpty())
+        files.forEach { file ->
+            val forbidden = file.readLines().filter { line ->
+                val trimmed = line.trim()
+                trimmed.startsWith("import android.") || trimmed.startsWith("import androidx.")
+            }
+            assertTrue("${file.name} must not depend on Android/AndroidX: $forbidden", forbidden.isEmpty())
+        }
+    }
+
+    @Test
+    fun retailTimeCategorizesTodayAndWeekCorrectly() {
+        val zone = ZoneId.of("Asia/Kolkata")
+        val now = 1_764_650_000_000L // fixed timestamp
+        val startToday = RetailTime.startOfTodayEpochMs(zone, now)
+        assertEquals("Today", RetailTime.dateBucketLabel(startToday + 60_000L, zone, now))
+        assertEquals("Yesterday", RetailTime.dateBucketLabel(startToday - 60_000L, zone, now))
+        assertTrue(RetailTime.isInPeriod(startToday - 3 * 86_400_000L, ReportPeriod.Week, zone, now))
+        assertFalse(RetailTime.isInPeriod(startToday - 10 * 86_400_000L, ReportPeriod.Week, zone, now))
+        assertTrue(RetailTime.isInPeriod(startToday - 10 * 86_400_000L, ReportPeriod.AllTime, zone, now))
+    }
+}

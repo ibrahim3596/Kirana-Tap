@@ -1,0 +1,95 @@
+package com.retailpos.app.domain
+
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToLong
+
+object RetailMoney {
+    private val unsignedDecimalPattern = Regex("""^(?:\d+(?:\.\d+)?|\.\d+)$""")
+    private val inLocale: Locale = Locale.forLanguageTag("en-IN")
+    private val hundred = BigDecimal(100)
+
+    /**
+     * Parses a user-entered rupee string into integer paise using HALF_UP rounding.
+     * Returns null for blank, negative, malformed, or non-finite values.
+     */
+    fun parseRupeesToPaise(raw: String): Long? {
+        val clean = raw.trim().replace(",", "")
+        if (clean.isEmpty() || !unsignedDecimalPattern.matches(clean)) return null
+        return try {
+            val decimal = BigDecimal(clean)
+            decimal.multiply(hundred).setScale(0, RoundingMode.HALF_UP).longValueExact()
+        } catch (_: ArithmeticException) {
+            null
+        } catch (_: NumberFormatException) {
+            null
+        }
+    }
+
+    /** Computes `unitPricePaise * quantity` rounded HALF_UP to integer paise. */
+    fun lineTotalPaise(unitPricePaise: Long, quantity: Double): Long {
+        if (!quantity.isFinite()) return 0L
+        return try {
+            BigDecimal.valueOf(unitPricePaise)
+                .multiply(BigDecimal.valueOf(quantity))
+                .setScale(0, RoundingMode.HALF_UP)
+                .longValueExact()
+        } catch (_: ArithmeticException) {
+            (unitPricePaise * quantity).roundToLong()
+        }
+    }
+
+    /** Computes `(unitPricePaise - unitCostPaise) * quantity` rounded HALF_UP to integer paise. */
+    fun lineMarginPaise(unitPricePaise: Long, unitCostPaise: Long, quantity: Double): Long {
+        if (!quantity.isFinite()) return 0L
+        return try {
+            BigDecimal.valueOf(unitPricePaise - unitCostPaise)
+                .multiply(BigDecimal.valueOf(quantity))
+                .setScale(0, RoundingMode.HALF_UP)
+                .longValueExact()
+        } catch (_: ArithmeticException) {
+            ((unitPricePaise - unitCostPaise) * quantity).roundToLong()
+        }
+    }
+
+    /** Formats signed integer paise with explicit minus prefix ("−₹") and Indian grouping. */
+    fun formatPaise(value: Long): String {
+        val prefix = if (value < 0L) "−₹" else "₹"
+        val absValue = if (value == Long.MIN_VALUE) Long.MAX_VALUE else abs(value)
+        return prefix + String.format(inLocale, "%,.2f", absValue / 100.0).removeSuffix(".00")
+    }
+
+    /** Formats paise for editable numeric input fields without thousands separators. */
+    fun formatRupeesInput(paise: Long): String =
+        BigDecimal.valueOf(paise, 2).toPlainString()
+}
+
+object RetailUnits {
+    val looseUnits: List<String> = listOf("kg", "g", "L", "ml")
+    val allUnits: List<String> = listOf("pc", "kg", "g", "L", "ml")
+    private val validBarcodeLengths = setOf(8, 12, 13, 14)
+
+    fun isValidUnit(unit: String): Boolean = unit in allUnits
+
+    fun hasValidPrecision(unit: String, quantity: Double): Boolean =
+        quantity.isFinite() && (unit != "pc" || quantity % 1.0 == 0.0)
+
+    fun formatQuantity(value: Double): String {
+        if (!value.isFinite()) return "0"
+        val roundedInt = value.roundToLong()
+        if (abs(value - roundedInt.toDouble()) < 1e-6) return roundedInt.toString()
+        return String.format(Locale.ROOT, "%.2f", value).trimEnd('0').trimEnd('.')
+    }
+
+    fun isValidRetailBarcode(value: String): Boolean {
+        val barcode = value.trim()
+        return barcode.length in validBarcodeLengths && barcode.all { it in '0'..'9' }
+    }
+
+    fun normalizePhone10Digits(raw: String): String? {
+        val digits = raw.filter(Char::isDigit).takeLast(10)
+        return digits.takeIf { it.length == 10 }
+    }
+}

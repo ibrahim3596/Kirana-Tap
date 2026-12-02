@@ -44,7 +44,7 @@ import kotlin.math.roundToLong
 
 @Composable
 fun HomeTab(
-    store: RetailMockStore,
+    store: RetailStoreContract,
     onSell: () -> Unit,
     onSettings: () -> Unit,
     onNavigate: (MainTab) -> Unit,
@@ -56,7 +56,7 @@ fun HomeTab(
     onMySales: () -> Unit,
     onBestItems: () -> Unit
 ) {
-    val todayBills = store.bills.filter { it.dateLabel == "Today" }
+    val todayBills = store.billsForPeriod("Today")
     val todayCostCoverage = store.knownCostCoveragePercent(todayBills)
 
     LazyColumn(
@@ -72,7 +72,11 @@ fun HomeTab(
         }
         item {
             InfoBanner(
-                "Local-only preview · Demo activity is held in memory and cleared when the app closes. No live sync connection is active.",
+                if (store.isPrototypePreview) {
+                    "Local-only preview · Demo activity is held in memory and cleared when the app closes. No live sync connection is active."
+                } else {
+                    "Saved locally on this phone · Billing, stock and Udhaar persist offline across restarts. Multi-device sync is not connected yet."
+                },
                 modifier = Modifier.testTag("home-local-only-status")
             )
         }
@@ -163,7 +167,7 @@ fun HomeTab(
 
 @Composable
 fun SellTab(
-    store: RetailMockStore,
+    store: RetailStoreContract,
     onScanBarcode: () -> Unit,
     onPayment: () -> Unit
 ) {
@@ -445,7 +449,7 @@ fun SellTab(
 
 @Composable
 fun ProductsTab(
-    store: RetailMockStore,
+    store: RetailStoreContract,
     onNewProduct: () -> Unit,
     onCapture: () -> Unit,
     onProduct: (String) -> Unit,
@@ -482,7 +486,7 @@ fun ProductsTab(
 
 @Composable
 fun StockTab(
-    store: RetailMockStore,
+    store: RetailStoreContract,
     onReceive: (String) -> Unit,
     onAdjust: (String) -> Unit,
     onStockBarcode: () -> Unit,
@@ -561,7 +565,7 @@ fun StockTab(
 
 @Composable
 fun CustomersTab(
-    store: RetailMockStore,
+    store: RetailStoreContract,
     onCustomer: (String) -> Unit,
     onAddCustomer: () -> Unit
 ) {
@@ -591,7 +595,7 @@ fun CustomersTab(
 
 @Composable
 fun ReportsTab(
-    store: RetailMockStore,
+    store: RetailStoreContract,
     onReceipt: (String) -> Unit,
     onExpense: () -> Unit,
     onCustomer: (String) -> Unit,
@@ -600,18 +604,8 @@ fun ReportsTab(
 ) {
     var reportRange by remember { mutableStateOf("Today") }
     var reminderCustomer by remember { mutableStateOf<DemoCustomer?>(null) }
-    val periodBills = when (reportRange) {
-        "Today" -> store.bills.filter { it.dateLabel == "Today" }
-        "Week" -> store.bills.filter { it.dateLabel == "Today" || it.dateLabel == "Yesterday" }
-        else -> store.bills.toList()
-    }
-    val periodExpenses = when (reportRange) {
-        "Today" -> store.expenses.filter { it.timeLabel.startsWith("Today") }
-        "Week" -> store.expenses.filter {
-            it.timeLabel.startsWith("Today") || it.timeLabel.startsWith("Yesterday")
-        }
-        else -> store.expenses.toList()
-    }
+    val periodBills = store.billsForPeriod(reportRange)
+    val periodExpenses = store.expensesForPeriod(reportRange)
     val periodSales = store.netSalesPaise(periodBills)
     val periodProfit = store.grossProfitPaise(periodBills)
     val costCoverage = store.knownCostCoveragePercent(periodBills)

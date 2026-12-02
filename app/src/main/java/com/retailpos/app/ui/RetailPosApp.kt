@@ -15,8 +15,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.sp
+import com.retailpos.app.data.RetailStoreProvider
 
 enum class MainTab(val label: String, val symbol: String) {
     Home("Home", "⌂"),
@@ -53,8 +55,13 @@ sealed interface RetailOverlay {
 }
 
 @Composable
-fun RetailPosApp() {
-    val store = remember { RetailMockStore() }
+fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
+    val context = LocalContext.current
+    val store = remember(storeOverride) { storeOverride ?: RetailStoreProvider.provide(context) }
+    if (!store.isPrototypePreview && store.isAppLocked) {
+        AppLockGate(store = store)
+        return
+    }
     var selectedTab by remember { mutableStateOf(MainTab.Home) }
     var overlayStack by remember {
         mutableStateOf<List<RetailOverlay>>(

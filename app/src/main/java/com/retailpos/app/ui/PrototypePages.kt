@@ -1,5 +1,8 @@
 package com.retailpos.app.ui
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.heightIn
@@ -34,9 +37,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -47,13 +52,22 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
+import com.retailpos.app.security.BackupCryptoCodec
+import com.retailpos.app.security.BackupFormatException
 import com.retailpos.app.ui.theme.RetailRadii
 import com.retailpos.app.ui.theme.RetailSpacing
+import java.io.ByteArrayOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.roundToLong
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
-fun OwnerAuthPage(store: RetailMockStore, onContinue: () -> Unit) {
+fun OwnerAuthPage(store: RetailStoreContract, onContinue: () -> Unit) {
     var phone by remember { mutableStateOf(store.ownerPhone) }
     var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -67,19 +81,25 @@ fun OwnerAuthPage(store: RetailMockStore, onContinue: () -> Unit) {
                 val cleanPhone = phone.filter(Char::isDigit).takeLast(10)
                 if (cleanPhone.length != 10) error = "Enter a valid 10-digit mobile number."
                 else if (pin.length != 4) error = "Create a 4-digit PIN."
-                else {
-                    store.ownerPhone = cleanPhone
-                    store.pinConfigured = true
+                else if (store.configureOwnerPin(cleanPhone, pin)) {
                     onContinue()
+                } else {
+                    error = "Enter a valid 10-digit mobile number and 4-digit PIN."
                 }
             }
         }
-        InfoBanner("Prototype only: this screen does not send an OTP or securely save your PIN yet. Authentication will be implemented in the account/security stage.")
+        InfoBanner(
+            if (store.isPrototypePreview) {
+                "Prototype only: this screen does not send an OTP or securely save your PIN yet. Authentication will be implemented in the account/security stage."
+            } else {
+                "Offline shop setup: your owner PIN is hashed and saved on this phone. OTP and cloud account verification will connect in the shared-shop stage."
+            }
+        )
     }
 }
 
 @Composable
-fun TutorialPage(store: RetailMockStore, onSkip: () -> Unit, onDone: () -> Unit) {
+fun TutorialPage(store: RetailStoreContract, onSkip: () -> Unit, onDone: () -> Unit) {
     var step by remember { mutableStateOf(0) }
     val steps = listOf(
         "Add your stock" to "Scan barcoded products or add loose goods by quantity, purchase cost and selling price.",
@@ -126,7 +146,7 @@ fun ShopChoicePage(onSetupShop: () -> Unit, onJoinShop: () -> Unit) {
 }
 
 @Composable
-fun JoinShopPage(store: RetailMockStore, onBack: () -> Unit, onJoined: () -> Unit) {
+fun JoinShopPage(store: RetailStoreContract, onBack: () -> Unit, onJoined: () -> Unit) {
     var code by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
@@ -152,7 +172,7 @@ fun JoinShopPage(store: RetailMockStore, onBack: () -> Unit, onJoined: () -> Uni
 }
 
 @Composable
-private fun OverlayFrame(
+internal fun OverlayFrame(
     title: String,
     subtitle: String? = null,
     onBack: () -> Unit,
@@ -180,7 +200,7 @@ private fun OverlayFrame(
 }
 
 @Composable
-private fun FormField(
+internal fun FormField(
     label: String,
     value: String,
     onValueChange: (String) -> Unit,
@@ -214,15 +234,69 @@ private fun FormField(
 }
 
 private fun rupeesToPaise(value: String): Long? =
-    value.trim().replace(",", "").toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }?.let { (it * 100.0).roundToLong() }
+    com.retailpos.app.domain.RetailMoney.parseRupeesToPaise(value)
 
 @Composable
-fun SettingsPage(store: RetailMockStore, onBack: () -> Unit, onShopProfile: () -> Unit, onTutorial: () -> Unit) {
+fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: () -> Unit, onTutorial: () -> Unit) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     var notice by remember { mutableStateOf<String?>(null) }
+    var noticeTitle by remember { mutableStateOf("Preview only") }
     var showJoiningCode by remember { mutableStateOf(false) }
     var generatedCode by remember { mutableStateOf<String?>(null) }
     var receiptHeader by remember { mutableStateOf(store.receiptHeader) }
     var receiptFooter by remember { mutableStateOf(store.receiptFooter) }
+
+    var showAppLockDialog by remember { mutableStateOf(false) }
+    var showCreatePassphraseDialog by remember { mutableStateOf(false) }
+    var pendingCreatePassphrase by remember { mutableStateOf<String?>(null) }
+    var restoreUri by remember { mutableStateOf<Uri?>(null) }
+    var backupBusy by remember { mutableStateOf(false) }
+    var backupError by remember { mutableStateOf<String?>(null) }
+
+    val createBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        val passphrase = pendingCreatePassphrase
+        pendingCreatePassphrase = null
+        if (uri == null || passphrase == null) {
+            showCreatePassphraseDialog = false
+            return@rememberLauncherForActivityResult
+        }
+        backupBusy = true
+        backupError = null
+        coroutineScope.launch {
+            try {
+                val encrypted = withContext(Dispatchers.Default) {
+                    store.createEncryptedBackupBytes(passphrase)
+                }
+                withContext(Dispatchers.IO) {
+                    val out = context.contentResolver.openOutputStream(uri)
+                        ?: error("Could not open the chosen backup location.")
+                    out.use { it.write(encrypted) }
+                }
+                backupBusy = false
+                showCreatePassphraseDialog = false
+                noticeTitle = "Encrypted backup"
+                notice = "Encrypted backup saved (${encrypted.size / 1024} KB). Keep your passphrase safe to restore on another phone."
+            } catch (ex: Exception) {
+                backupBusy = false
+                showCreatePassphraseDialog = false
+                noticeTitle = "Backup failed"
+                notice = ex.message ?: "Unable to write encrypted backup file."
+            }
+        }
+    }
+
+    val openRestoreLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            restoreUri = uri
+            backupError = null
+        }
+    }
+
     OverlayFrame("Profile", "Shop account and preferences", onBack) {
         SurfaceCard {
             Text(store.shopName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -240,9 +314,14 @@ fun SettingsPage(store: RetailMockStore, onBack: () -> Unit, onShopProfile: () -
             FormField("Receipt header (optional)", receiptHeader, { receiptHeader = it }, "Store contact or short note")
             FormField("Receipt footer", receiptFooter, { receiptFooter = it }, "Thank you for shopping with us!")
             PrimaryAction("Save receipt preferences", Modifier.fillMaxWidth()) {
-                store.receiptHeader = receiptHeader.trim()
-                store.receiptFooter = receiptFooter.trim()
-                notice = "Receipt preferences updated in temporary preview data."
+                store.updateReceiptPreferences(receiptHeader, receiptFooter)
+                if (store.isPrototypePreview) {
+                    noticeTitle = "Preview only"
+                    notice = "Receipt preferences updated in temporary preview data."
+                } else {
+                    noticeTitle = "Receipt preferences saved"
+                    notice = "Receipt header and footer saved locally."
+                }
             }
         }
         SurfaceCard {
@@ -262,37 +341,168 @@ fun SettingsPage(store: RetailMockStore, onBack: () -> Unit, onShopProfile: () -
             Text("${store.trialDaysRemaining}-day trial", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text("Try the shop workflow before choosing a plan. Plan activation and billing are not connected in this prototype.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SecondaryAction("Monthly plan", Modifier.weight(1f)) { notice = "Plan selection preview only. No payment has been taken." }
-                SecondaryAction("Annual plan", Modifier.weight(1f)) { notice = "Plan selection preview only. No payment has been taken." }
+                SecondaryAction("Monthly plan", Modifier.weight(1f)) { noticeTitle = "Preview only"; notice = "Plan selection preview only. No payment has been taken." }
+                SecondaryAction("Annual plan", Modifier.weight(1f)) { noticeTitle = "Preview only"; notice = "Plan selection preview only. No payment has been taken." }
             }
         }
         SurfaceCard {
             SectionTitle("App lock")
             Text("Owner-only access", fontWeight = FontWeight.SemiBold)
-            Text("A secure local owner lock will be connected during the data/security stage.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            SecondaryAction("Configure app lock (preview)", Modifier.fillMaxWidth()) { notice = "Owner app lock is a planned production feature. No PIN has been saved in this UI prototype." }
+            Text(
+                if (store.isPrototypePreview) {
+                    "A secure local owner lock will be connected during the data/security stage."
+                } else if (store.appLockEnabled) {
+                    "App lock is enabled. RetailPOS asks for your 4-digit PIN (or phone lock) when opened."
+                } else {
+                    "Optional owner app lock is currently off so billing stays fast. Enable it anytime with your 4-digit PIN."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            SecondaryAction(
+                if (store.isPrototypePreview) "Configure app lock (preview)" else "Configure app lock",
+                Modifier.fillMaxWidth()
+            ) {
+                if (store.isPrototypePreview) {
+                    noticeTitle = "Preview only"
+                    notice = "Owner app lock is a planned production feature. No PIN has been saved in this UI prototype."
+                } else {
+                    showAppLockDialog = true
+                }
+            }
         }
         SurfaceCard {
             SectionTitle("Backup and restore")
             Text("Encrypted local backup", fontWeight = FontWeight.SemiBold)
-            Text("Backup and restore will be implemented after the UI is frozen. No data is uploaded in this preview.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                if (store.isPrototypePreview) {
+                    "Backup and restore will be implemented after the UI is frozen. No data is uploaded in this preview."
+                } else {
+                    "Create a passphrase-protected AES-256-GCM (.rpos) backup file or restore an existing backup cleanly."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SecondaryAction("Create backup", Modifier.weight(1f)) { notice = "Demo only: no backup file has been created." }
-                SecondaryAction("Restore", Modifier.weight(1f)) { notice = "Demo only: no file was selected and no data was changed." }
+                SecondaryAction("Create backup", Modifier.weight(1f)) {
+                    if (store.isPrototypePreview) {
+                        noticeTitle = "Preview only"
+                        notice = "Demo only: no backup file has been created."
+                    } else {
+                        backupError = null
+                        showCreatePassphraseDialog = true
+                    }
+                }
+                SecondaryAction("Restore", Modifier.weight(1f)) {
+                    if (store.isPrototypePreview) {
+                        noticeTitle = "Preview only"
+                        notice = "Demo only: no file was selected and no data was changed."
+                    } else {
+                        openRestoreLauncher.launch(arrayOf("*/*"))
+                    }
+                }
             }
         }
         SurfaceCard {
             SectionTitle("Help and privacy")
             Text("The app is designed for a shop owner and trusted people who join with an owner-generated code. Shared data sync is not connected in this prototype.")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SecondaryAction("Help", Modifier.weight(1f)) { notice = "Help preview: product setup, billing, stock, customer balances and returns." }
-                SecondaryAction("Privacy", Modifier.weight(1f)) { notice = "Privacy preview: shop joining and cross-device sync are not connected yet; invitation verification and sync will be implemented in the shared-shop stage." }
+                SecondaryAction("Help", Modifier.weight(1f)) { noticeTitle = "Preview only"; notice = "Help preview: product setup, billing, stock, customer balances and returns." }
+                SecondaryAction("Privacy", Modifier.weight(1f)) { noticeTitle = "Preview only"; notice = "Privacy preview: shop joining and cross-device sync are not connected yet; invitation verification and sync will be implemented in the shared-shop stage." }
             }
         }
         SurfaceCard {
             SectionTitle("About")
-            Text("RetailPOS · V3 UI prototype")
-            Text("This build uses temporary in-memory sample data.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(if (store.isPrototypePreview) "RetailPOS · V3 UI prototype" else "RetailPOS · V3 Offline")
+            Text(
+                if (store.isPrototypePreview) {
+                    "This build uses temporary in-memory sample data."
+                } else {
+                    "Data is saved locally in an offline Room database on this device."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (showAppLockDialog) {
+            AppLockSettingsDialog(
+                store = store,
+                onDismiss = { showAppLockDialog = false },
+                onMessage = { message ->
+                    noticeTitle = "App lock"
+                    notice = message
+                }
+            )
+        }
+        if (showCreatePassphraseDialog) {
+            BackupPassphraseDialog(
+                isRestore = false,
+                busy = backupBusy,
+                errorText = backupError,
+                onDismiss = {
+                    showCreatePassphraseDialog = false
+                    pendingCreatePassphrase = null
+                    backupError = null
+                },
+                onConfirm = { passphrase ->
+                    pendingCreatePassphrase = passphrase
+                    val stamp = SimpleDateFormat("yyyyMMdd", Locale.ENGLISH).format(Date())
+                    createBackupLauncher.launch("RetailPOS-backup-$stamp.rpos")
+                }
+            )
+        }
+        val activeRestoreUri = restoreUri
+        if (activeRestoreUri != null) {
+            BackupPassphraseDialog(
+                isRestore = true,
+                busy = backupBusy,
+                errorText = backupError,
+                onDismiss = {
+                    restoreUri = null
+                    backupError = null
+                },
+                onConfirm = { passphrase ->
+                    backupBusy = true
+                    backupError = null
+                    coroutineScope.launch {
+                        try {
+                            val snapshot = withContext(Dispatchers.IO) {
+                                val bytes = context.contentResolver.openInputStream(activeRestoreUri)?.use { stream ->
+                                    val buffer = ByteArrayOutputStream()
+                                    val chunk = ByteArray(8192)
+                                    var total = 0
+                                    while (true) {
+                                        val read = stream.read(chunk)
+                                        if (read <= 0) break
+                                        total += read
+                                        if (total > BackupCryptoCodec.MAX_BACKUP_BYTES) {
+                                            throw BackupFormatException("Backup file exceeds maximum supported size.")
+                                        }
+                                        buffer.write(chunk, 0, read)
+                                    }
+                                    buffer.toByteArray()
+                                } ?: throw BackupFormatException("Unable to read selected backup file.")
+                                withContext(Dispatchers.Default) {
+                                    BackupCryptoCodec.decrypt(bytes, passphrase)
+                                }
+                            }
+                            store.restoreVerifiedSnapshot(snapshot)
+                            receiptHeader = store.receiptHeader
+                            receiptFooter = store.receiptFooter
+                            backupBusy = false
+                            restoreUri = null
+                            noticeTitle = "Backup restored"
+                            notice = "Verified encrypted backup restored cleanly for ${store.shopName}."
+                        } catch (ex: BackupFormatException) {
+                            backupBusy = false
+                            backupError = ex.message ?: "Incorrect passphrase or corrupted backup file."
+                        } catch (ex: Exception) {
+                            backupBusy = false
+                            backupError = ex.message ?: "Restore failed; existing shop data was kept unchanged."
+                        }
+                    }
+                }
+            )
         }
         if (showJoiningCode && generatedCode != null) AlertDialog(
             onDismissRequest = { showJoiningCode = false },
@@ -311,7 +521,7 @@ fun SettingsPage(store: RetailMockStore, onBack: () -> Unit, onShopProfile: () -
         )
         if (notice != null) AlertDialog(
             onDismissRequest = { notice = null },
-            title = { Text("Preview only") },
+            title = { Text(noticeTitle) },
             text = { Text(notice.orEmpty()) },
             confirmButton = { TextButton(onClick = { notice = null }) { Text("OK") } }
         )
@@ -319,7 +529,7 @@ fun SettingsPage(store: RetailMockStore, onBack: () -> Unit, onShopProfile: () -
 }
 
 @Composable
-fun ShopSetupPage(store: RetailMockStore, onBack: () -> Unit, onSaved: () -> Unit) {
+fun ShopSetupPage(store: RetailStoreContract, onBack: () -> Unit, onSaved: () -> Unit) {
     var name by remember { mutableStateOf(store.shopName) }
     var phone by remember { mutableStateOf(store.shopPhone) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -332,20 +542,24 @@ fun ShopSetupPage(store: RetailMockStore, onBack: () -> Unit, onSaved: () -> Uni
             PrimaryAction("Save shop profile", Modifier.fillMaxWidth()) {
                 if (name.isBlank()) error = "Enter a shop name."
                 else {
-                    store.shopName = name.trim()
-                    store.shopPhone = phone.trim()
-                    store.setupComplete = true
+                    store.updateShopIdentity(name, phone)
                     onSaved()
                 }
             }
         }
-        InfoBanner("This is a local UI preview. Shop profile changes are temporary until the data layer is implemented.")
+        InfoBanner(
+            if (store.isPrototypePreview) {
+                "This is a local UI preview. Shop profile changes are temporary until the data layer is implemented."
+            } else {
+                "Shop profile details are saved locally on this phone and appear on receipts."
+            }
+        )
     }
 }
 
 @Composable
 fun ProductDetailPage(
-    store: RetailMockStore,
+    store: RetailStoreContract,
     productId: String,
     onBack: () -> Unit,
     onEdit: () -> Unit
@@ -466,7 +680,7 @@ fun ProductDetailPage(
 
 @Composable
 fun ProductEditorPage(
-    store: RetailMockStore,
+    store: RetailStoreContract,
     productId: String?,
     onBack: () -> Unit,
     onSaved: (DemoProduct) -> Unit,
@@ -554,7 +768,7 @@ fun ProductEditorPage(
 
 @Composable
 fun BarcodeStockEntryPage(
-    store: RetailMockStore,
+    store: RetailStoreContract,
     initialBarcode: String?,
     onBack: () -> Unit,
     onSaved: () -> Unit,
@@ -658,7 +872,7 @@ fun BarcodeStockEntryPage(
 }
 
 @Composable
-fun LooseStockEntryPage(store: RetailMockStore, onBack: () -> Unit, onSaved: () -> Unit) {
+fun LooseStockEntryPage(store: RetailStoreContract, onBack: () -> Unit, onSaved: () -> Unit) {
     var name by remember { mutableStateOf("") }
     var unit by remember { mutableStateOf("kg") }
     var totalCost by remember { mutableStateOf("") }
@@ -701,7 +915,7 @@ fun LooseStockEntryPage(store: RetailMockStore, onBack: () -> Unit, onSaved: () 
 }
 
 @Composable
-fun UnknownBarcodeSalePage(store: RetailMockStore, barcode: String, onBack: () -> Unit, onAdded: (String) -> Unit) {
+fun UnknownBarcodeSalePage(store: RetailStoreContract, barcode: String, onBack: () -> Unit, onAdded: (String) -> Unit) {
     var name by remember(barcode) { mutableStateOf("New scanned item") }
     var price by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -729,7 +943,7 @@ fun UnknownBarcodeSalePage(store: RetailMockStore, barcode: String, onBack: () -
 }
 
 @Composable
-private fun PendingItemCard(store: RetailMockStore, product: DemoProduct, onSaved: () -> Unit) {
+private fun PendingItemCard(store: RetailStoreContract, product: DemoProduct, onSaved: () -> Unit) {
     var purchasePrice by remember(product.id) { mutableStateOf("") }
     var remainingStock by remember(product.id) { mutableStateOf("0") }
     var error by remember(product.id) { mutableStateOf<String?>(null) }
@@ -752,7 +966,7 @@ private fun PendingItemCard(store: RetailMockStore, product: DemoProduct, onSave
 }
 
 @Composable
-fun PendingItemsPage(store: RetailMockStore, onBack: () -> Unit) {
+fun PendingItemsPage(store: RetailStoreContract, onBack: () -> Unit) {
     var savedNotice by remember { mutableStateOf<String?>(null) }
     OverlayFrame("Pending Items", "Complete products sold before stock setup", onBack) {
         if (store.pendingProducts().isEmpty()) {
@@ -778,7 +992,7 @@ fun PendingItemsPage(store: RetailMockStore, onBack: () -> Unit) {
 }
 
 @Composable
-fun BestItemsPage(store: RetailMockStore, onBack: () -> Unit) {
+fun BestItemsPage(store: RetailStoreContract, onBack: () -> Unit) {
     OverlayFrame("Best Items", "Your most purchased products, ranked by quantity sold", onBack) {
         val best = store.bestSellerDetails()
         if (best.isEmpty()) EmptyPanel("No sales yet", "Best-selling products will appear after bills are completed.")
@@ -801,7 +1015,7 @@ fun BestItemsPage(store: RetailMockStore, onBack: () -> Unit) {
 
 @Composable
 fun BarcodeScannerPage(
-    store: RetailMockStore,
+    store: RetailStoreContract,
     onBack: () -> Unit,
     onKnownProduct: (String) -> Unit,
     onUnknownBarcode: (String) -> Unit
@@ -863,7 +1077,7 @@ fun BarcodeScannerPage(
 
 @Composable
 fun CaptureReviewPage(
-    store: RetailMockStore,
+    store: RetailStoreContract,
     initialBarcode: String?,
     onBack: () -> Unit,
     onSaved: (String) -> Unit,
@@ -1015,7 +1229,7 @@ fun CaptureReviewPage(
 
 @Composable
 fun PaymentPage(
-    store: RetailMockStore,
+    store: RetailStoreContract,
     onBack: () -> Unit,
     onComplete: (String, String?) -> Unit
 ) {
@@ -1118,10 +1332,10 @@ fun PaymentPage(
 }
 
 @Composable
-fun ReceiptPage(store: RetailMockStore, billId: String, onBack: () -> Unit, onReturn: () -> Unit) {
+fun ReceiptPage(store: RetailStoreContract, billId: String, onBack: () -> Unit, onReturn: () -> Unit) {
     val bill = store.bill(billId)
     var notice by remember { mutableStateOf<String?>(null) }
-    OverlayFrame("Receipt", "Sale details · demo record", onBack) {
+    OverlayFrame("Receipt", if (store.isPrototypePreview) "Sale details · demo record" else "Sale details · saved locally", onBack) {
         if (bill == null) {
             EmptyPanel("Receipt not found", "This sample receipt is no longer available.")
         } else {
@@ -1158,13 +1372,23 @@ fun ReceiptPage(store: RetailMockStore, billId: String, onBack: () -> Unit, onRe
                         Text("Customer: ${customer.name} · ${customer.phone}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                Text("Known gross profit (sample): ${moneyPaise(store.grossProfitPaise(listOf(bill)))}", color = MaterialTheme.colorScheme.tertiary)
+                Text(
+                    (if (store.isPrototypePreview) "Known gross profit (sample): " else "Known gross profit: ") +
+                        moneyPaise(store.grossProfitPaise(listOf(bill))),
+                    color = MaterialTheme.colorScheme.tertiary
+                )
                 if (store.receiptFooter.isNotBlank()) Text(store.receiptFooter, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             PrimaryAction("Share on WhatsApp (preview)", Modifier.fillMaxWidth()) { notice = "The digital bill is ready for review. WhatsApp sharing will be connected after UI sign-off; no message has been sent." }
             SecondaryAction("Reprint bill (preview)", Modifier.fillMaxWidth()) { notice = "This reopens the same saved bill layout. Printing is not connected, and reprinting does not create another sale." }
             SecondaryAction("Start return", Modifier.fillMaxWidth(), onReturn)
-            InfoBanner("This is a temporary demo receipt, not a saved financial record.")
+            InfoBanner(
+                if (store.isPrototypePreview) {
+                    "This is a temporary demo receipt, not a saved financial record."
+                } else {
+                    "Saved locally in your offline shop ledger. WhatsApp share and printer handoffs stay preview-only."
+                }
+            )
         }
         if (notice != null) AlertDialog(
             onDismissRequest = { notice = null },
@@ -1176,7 +1400,7 @@ fun ReceiptPage(store: RetailMockStore, billId: String, onBack: () -> Unit, onRe
 }
 
 @Composable
-fun CustomerDetailPage(store: RetailMockStore, customerId: String, onBack: () -> Unit, onPaid: (String) -> Unit) {
+fun CustomerDetailPage(store: RetailStoreContract, customerId: String, onBack: () -> Unit, onPaid: (String) -> Unit) {
     val isNew = customerId == "new"
     val customer = store.customer(customerId)
     var name by remember { mutableStateOf("") }
@@ -1270,7 +1494,7 @@ fun CustomerDetailPage(store: RetailMockStore, customerId: String, onBack: () ->
 }
 
 @Composable
-fun StockReceivePage(store: RetailMockStore, productId: String?, onBack: () -> Unit, onSaved: () -> Unit) {
+fun StockReceivePage(store: RetailStoreContract, productId: String?, onBack: () -> Unit, onSaved: () -> Unit) {
     val initial = remember(productId) { productId?.let { store.product(it) } ?: store.products.firstOrNull { !it.pendingSetup } }
     var selectedId by remember(productId) { mutableStateOf(initial?.id.orEmpty()) }
     var quantity by remember { mutableStateOf("") }
@@ -1317,7 +1541,7 @@ fun StockReceivePage(store: RetailMockStore, productId: String?, onBack: () -> U
 }
 
 @Composable
-fun StockAdjustPage(store: RetailMockStore, productId: String?, onBack: () -> Unit, onSaved: () -> Unit) {
+fun StockAdjustPage(store: RetailStoreContract, productId: String?, onBack: () -> Unit, onSaved: () -> Unit) {
     val product = remember(productId) { productId?.let { store.product(it) } ?: store.products.firstOrNull() }
     var quantity by remember { mutableStateOf("1") }
     var direction by remember { mutableStateOf("Decrease") }
@@ -1358,7 +1582,7 @@ fun StockAdjustPage(store: RetailMockStore, productId: String?, onBack: () -> Un
 }
 
 @Composable
-fun ExpensePage(store: RetailMockStore, onBack: () -> Unit, onSaved: () -> Unit) {
+fun ExpensePage(store: RetailStoreContract, onBack: () -> Unit, onSaved: () -> Unit) {
     var title by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("Utilities") }
     var amount by remember { mutableStateOf("") }
@@ -1402,7 +1626,7 @@ fun ExpensePage(store: RetailMockStore, onBack: () -> Unit, onSaved: () -> Unit)
 }
 
 @Composable
-fun ReturnPage(store: RetailMockStore, initialBillId: String?, onBack: () -> Unit, onSaved: () -> Unit) {
+fun ReturnPage(store: RetailStoreContract, initialBillId: String?, onBack: () -> Unit, onSaved: () -> Unit) {
     val firstBillId = initialBillId ?: store.bills.firstOrNull()?.id.orEmpty()
     var selectedBillId by remember(initialBillId) { mutableStateOf(firstBillId) }
     var billQuery by remember { mutableStateOf("") }
