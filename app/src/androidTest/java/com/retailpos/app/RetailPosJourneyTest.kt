@@ -153,8 +153,8 @@ class RetailPosJourneyTest {
     private fun completeOwnerOnboarding(captureOnboarding: Boolean = false) {
         composeRule.onNodeWithText("Welcome to RetailPOS").assertIsDisplayed()
         if (captureOnboarding) captureScreen("welcome-owner-auth")
-        composeRule.onNodeWithText("Mobile number").performScrollTo().performTextInput("9876543210")
-        composeRule.onNodeWithText("Create a 4-digit PIN").performScrollTo().performTextInput("1234")
+        composeRule.onNodeWithText("Mobile number").performScrollTo().performTextReplacement("9876543210")
+        composeRule.onNodeWithText("Create a 4-digit PIN").performScrollTo().performTextReplacement("1234")
         composeRule.onNodeWithText("Continue").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Quick shop tour").assertIsDisplayed()
