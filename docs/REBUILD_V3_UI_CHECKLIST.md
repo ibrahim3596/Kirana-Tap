@@ -153,16 +153,16 @@ This checklist is the execution tracker. Update it in the same commit as each co
 
 ## 12. Backend gate — do not start before UI-140
 
-- [ ] BE-001 — Agree domain models and paise/quantity/costing policies.
-- [ ] BE-002 — Define Room schema and migrations.
-- [ ] BE-003 — Build product and stock repositories/use cases.
-- [ ] BE-004 — Build sales, checkout, payment and receipt transaction flows.
-- [ ] BE-005 — Build customer ledger and collections.
-- [ ] BE-006 — Build returns/refunds and reversals.
-- [ ] BE-007 — Build expenses and reconciled reporting.
-- [ ] BE-008 — Build encrypted backup/restore and owner security.
-- [ ] BE-009 — Replace the mock provider with production implementations.
-- [ ] BE-010 — Offline, migration, process-death and financial reconciliation verification.
+- [x] BE-001 — Agree domain models and paise/quantity/costing policies (`domain/MoneyAndUnitPolicies.kt`, `domain/CostingAndFinancialPolicies.kt`, `domain/DomainModels.kt`, verified by `DomainPoliciesTest` including zero-Android-import boundary check).
+- [x] BE-002 — Define Room schema and migrations (`RetailPosDatabase` v1, 12 tables, 7 DAOs, exported schema `schemas/com.retailpos.app.database.RetailPosDatabase/1.json`, verified via `MigrationTestHelper`).
+- [x] BE-003 — Build product and stock repositories/use cases (`RoomRetailStore`: barcode aliases, pending barcode items, moving-average stock batch receipt, loose stock, stock adjustments).
+- [x] BE-004 — Build sales, checkout, payment and receipt transaction flows (`RoomRetailStore`: persisted active cart `active_cart_lines`/`active_cart_meta`, idempotent checkout via `checkoutToken`, atomic stock deduction & receipt snapshot).
+- [x] BE-005 — Build customer ledger and collections (`RoomRetailStore`: customer credit/payment ledger entries, partial vs full balance collection, automatic credit bill settlement).
+- [x] BE-006 — Build returns/refunds and reversals (`RoomRetailStore`: item return validation, Cash/UPI/Udhaar refund, stock restoration, credit settlement on full return).
+- [x] BE-007 — Build expenses and reconciled reporting (`RoomRetailStore`: expenses, period filtering, net sales, known-cost coverage %, pending-item cost backfill recalculating historical bill profit).
+- [x] BE-008 — Build encrypted backup/restore and owner security (`PinHasher` salted PBKDF2 PIN hash + 5-attempt lockout, `BiometricUnlockHelper` `BIOMETRIC_WEAK or DEVICE_CREDENTIAL`, `BackupCryptoCodec` AES-256-GCM `.rpos` archives via Android SAF, atomic `RoomBackupManager`).
+- [x] BE-009 — Replace the mock provider with production implementations (`RetailStoreProvider` defaults to `PersistentRoom` with empty initial DB; `PrototypeFixture` reserved for `RetailPosJourneyTest` UI-140 regression suite).
+- [x] BE-010 — Offline, migration, process-death and financial reconciliation verification (CI run `46859857403` on `8b9d2ac8bb540cacd247841e2d90c0bb06fdb058` passed `:app:assembleDebug`, `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:compileDebugAndroidTestKotlin`, and `29/29` `:app:connectedDebugAndroidTest` on both `compact` and `standard` profiles).
 
 
 ## 13. Walkthrough-led requirements (30 November 2026)
@@ -201,7 +201,7 @@ The supplied Vanik/Vaanik walkthrough transcript is now the reference workflow f
 - [x] WL-025 — Completing a pending item makes future barcode scans resolve as a normal stock item.
 - [x] WL-026 — Sell screen keeps loose-item quantity entry and stock validation.
 - [x] WL-027 — Checkout creates a digital receipt in the demo flow and updates demo stock/sales.
-- [ ] WL-028 — Persist the interrupted bill and restore safely after process death.
+- [x] WL-028 — Persist the interrupted bill and restore safely after process death (persisted in `active_cart_lines` + `active_cart_meta`, verified across `RoomRetailStore` & `ActivityScenario<MainActivity>` restarts in `RoomPersistenceAndSecurityTest`).
 - [ ] WL-029 — Real WhatsApp share intent for a digital bill, with user confirmation.
 - [ ] WL-030 — Camera barcode scanning and unknown-item routing tested on physical devices.
 

@@ -90,3 +90,13 @@ The following require physical Android hardware or post-sign-off integration sta
 - Test live WhatsApp handoffs, contact picker permissions, and second-phone sync after Stage B/Phase 4 (`WL-047`, `WL-048`, `WL-061`).
 
 No physical-device hardware test is claimed by this review; Stage A emulator and screenshot verification supports freezing screen contracts under `UI-140` before Stage B (`BE-001`..`BE-010`).
+
+## Stage B local-first persistence & security verification (`46859857403`)
+
+Stage B (`BE-001`–`BE-010`, `WL-028`) was implemented on `main` and verified green in CI run `46859857403` on commit `8b9d2ac8bb540cacd247841e2d90c0bb06fdb058`:
+
+- **Build & static checks:** `:app:assembleDebug`, `:app:testDebugUnitTest`, `:app:lintDebug`, and `:app:compileDebugAndroidTestKotlin` passed on both profiles.
+- **Instrumentation matrix (`29/29` each):**
+  - **`compact`** (`1h17m16s`): `29/29` passed (`25/25` `RetailPosJourneyTest` in `PrototypeFixture` mode + `4/4` `RoomPersistenceAndSecurityTest` in `PersistentRoom` mode, `3071.874s`).
+  - **`standard`** (`1h19m50s`): `29/29` passed (`25/25` `RetailPosJourneyTest` + `4/4` `RoomPersistenceAndSecurityTest`, `2919.668s`).
+- **Scope boundary:** Production launches use an empty Room database (`PersistentRoom`), opt-in App Lock (`PinHasher` + `BiometricPrompt`), and SAF-picked AES-256-GCM `.rpos` encrypted backups. CameraX/ML Kit OCR (`WL-018`, `WL-030`), WhatsApp/Contacts intents (`WL-047`, `WL-048`), and shared-shop sync (`WL-008`, `WL-009`, `WL-061`) remain decoupled behind explicit UI boundaries.

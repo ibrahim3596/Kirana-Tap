@@ -3,10 +3,23 @@
 > **Read this file first when resuming the project in a new ChatGPT session.**  
 > This is the durable project context, not a declaration that the UI is finished.
 
-**Last updated:** 30 November 2026 (latest journey-test hardening)  
-**Repository:** https://github.com/ibrahim3596/retailappgpt  
-**Active branch:** `rebuild/v3-foundation`  
-**Do not develop V3 on `main`.** The older V2 implementation remains on `main`.
+**Last updated:** 2 December 2026 (Stage B local-first Room persistence, App Lock & encrypted backup verified green)  
+**Repository:** https://github.com/ibrahim3596/retailapp.git  
+**Active branch:** `main` (`8b9d2ac8bb540cacd247841e2d90c0bb06fdb058`)  
+
+---
+
+## 0. Stage B Milestone Status (`BE-001`–`BE-010` Complete)
+
+- **Stage B verified green on `main` (`8b9d2ac`, CI run `46859857403`):**
+  - `:app:assembleDebug`, `:app:testDebugUnitTest`, `:app:lintDebug`, and `:app:compileDebugAndroidTestKotlin` passed.
+  - **`compact` (`1h17m16s`) & `standard` (`1h19m50s`):** `29/29` `:app:connectedDebugAndroidTest` passed on both profiles (`25/25` `RetailPosJourneyTest` under `PrototypeFixture` + `4/4` `RoomPersistenceAndSecurityTest` under `PersistentRoom`).
+- **Implemented architecture:**
+  - `domain/`: Pure Kotlin paise/unit/costing policies (`RetailMoney`, `RetailUnits`, `RetailCosting`, `RetailTime`) enforced Android-free by `DomainPoliciesTest`.
+  - `database/`: Room DB v1 (`RetailPosDatabase`, 12 tables, 7 DAOs, exported schema v1 verified via `MigrationTestHelper`).
+  - `security/`: `PinHasher` (salted `PBKDF2WithHmacSHA256`), `BiometricUnlockHelper` (`BIOMETRIC_WEAK or DEVICE_CREDENTIAL`), and `BackupCryptoCodec` (`RPOS1` AAD + AES-256-GCM).
+  - `data/` & `ui/`: `RoomRetailStore` (empty initial DB, persisted active cart `WL-028`, idempotent checkout, pending cost backfill, Udhaar ledger & returns), `RoomBackupManager` atomic replace via Android SAF, and `AppLockGate` / `AppLockSettingsDialog` / `BackupPassphraseDialog`.
+- **Next stage (`Phase 4` / hardware):** CameraX + ML Kit barcode/OCR, real WhatsApp/Contacts intents, and shared-shop sync/verification remain cleanly decoupled.
 
 ---
 
