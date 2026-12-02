@@ -1,0 +1,388 @@
+package com.retailpos.app.cloud
+
+import android.net.Uri
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+import java.net.URLEncoder
+
+class SupabaseClient(
+    private val config: SupabaseConfig = SupabaseConfig.fromBuildConfig(),
+    private val transport: SupabaseTransport = HttpSupabaseTransport(),
+) {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    val isConfigured: Boolean get() = config.isConfigured
+
+    private fun baseHeaders(accessToken: String? = null): MutableMap<String, String> = mutableMapOf(
+        "apikey" to config.anonKey,
+        "Content-Type" to "application/json",
+    ).apply {
+        if (!accessToken.isNullOrBlank()) {
+            put("Authorization", "Bearer $accessToken")
+        }
+    }
+
+    private fun requireConfigured(): CloudResult.Error? =
+        if (!config.isConfigured) {
+            CloudResult.Error("Supabase URL and anon key are not configured in local.properties yet.")
+        } else {
+            null
+        }
+
+    // --- 1. Auth: Phone OTP (SMS or WhatsApp) & Google OAuth ---
+
+    suspend fun sendPhoneOtp(
+        phoneTenDigits: String,
+        channel: OtpChannel = OtpChannel.SMS,
+    ): CloudResult<Unit> {
+        requireConfigured()?.let { return it }
+        val clean = phoneTenDigits.filter(Char::isDigit).takeLast(10)
+        if (clean.length != 10) return CloudResult.Error("Enter a valid 10-digit mobile number.")
+
+        val payload = buildJsonObject {
+            put("phone", "+91$clean")
+            put("channel", channel.wireValue)
+            put("create_user", true)
+        }.toString()
+
+        val res = transport.request(
+            method = "POST",
+            url = "${config.normalizedUrl}/auth/v1/otp",
+            headers = baseHeaders(),
+            body = payload,
+        )
+        return if (res.isSuccessful) {
+            CloudResult.Success(Unit)
+        } else {
+            CloudResult.Error(extractError(res.body, "Could not send ${channel.label}"), res.statusCode)
+        }
+    }
+
+    suspend fun verifyPhoneOtp(
+        phoneTenDigits: String,
+        otpCode: String,
+    ): CloudResult<SupabaseSession> {
+        requireConfigured()?.let { return it }
+        val clean = phoneTenDigits.filter(Char::isDigit).takeLast(10)
+        val token = otpCode.filter(Char::isDigit)
+        if (clean.length != 10 || token.length < 4) {
+            return CloudResult.Error("Enter your 10-digit mobile number and OTP.")
+        }
+
+        val payload = buildJsonObject {
+            put("phone", "+91$clean")
+            put("token", token)
+            put("type", "sms")
+        }.toString()
+
+        val res = transport.request(
+            method = "POST",
+            url = "${config.normalizedUrl}/auth/v1/verify",
+            headers = baseHeaders(),
+            body = payload,
+        )
+        return parseSessionResponse(res, "OTP verification failed")
+    }
+
+    fun buildGoogleOAuthUrl(redirectTo: String = REDIRECT_URI): String? {
+        if (!config.isConfigured) return null
+        val encodedRedirect = URLEncoder.encode(redirectTo, "UTF-8")
+        return "${config.normalizedUrl}/auth/v1/authorize?provider=google&redirect_to=$encodedRedirect"
+    }
+
+    suspend fun handleOAuthCallbackUri(uri: Uri): CloudResult<SupabaseSession> {
+        requireConfigured()?.let { return it }
+        val fragmentParams = parseQueryParams(uri.fragment.orEmpty())
+        val queryParams = parseQueryParams(uri.encodedQuery.orEmpty())
+        val merged = queryParams + fragmentParams
+
+        merged["error_description"]?.let { err ->
+            return CloudResult.Error(Uri.decode(err))
+        }
+
+        val accessToken = merged["access_token"].orEmpty()
+        val refreshToken = merged["refresh_token"].orEmpty()
+        if (accessToken.isBlank()) {
+            return CloudResult.Error("Google sign-in did not return an access token.")
+        }
+
+        return fetchUserSession(accessToken, refreshToken)
+    }
+
+    suspend fun fetchUserSession(
+        accessToken: String,
+        refreshToken: String,
+    ): CloudResult<SupabaseSession> {
+        requireConfigured()?.let { return it }
+        val res = transport.request(
+            method = "GET",
+            url = "${config.normalizedUrl}/auth/v1/user",
+            headers = baseHeaders(accessToken),
+        )
+        if (!res.isSuccessful) {
+            return CloudResult.Error(extractError(res.body, "Could not load user profile"), res.statusCode)
+        }
+        val obj = runCatching { json.parseToJsonElement(res.body).jsonObject }.getOrNull()
+            ?: return CloudResult.Error("Invalid user payload")
+        val id = obj["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        if (id.isBlank()) return CloudResult.Error("Missing user ID in Supabase response")
+        return CloudResult.Success(
+            SupabaseSession(
+                accessToken = accessToken,
+                refreshToken = refreshToken,
+                userId = id,
+                phone = obj["phone"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                email = obj["email"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            )
+        )
+    }
+
+    suspend fun signOut(session: SupabaseSession): CloudResult<Unit> {
+        requireConfigured()?.let { return it }
+        val res = transport.request(
+            method = "POST",
+            url = "${config.normalizedUrl}/auth/v1/logout",
+            headers = baseHeaders(session.accessToken),
+            body = "{}",
+        )
+        return if (res.isSuccessful || res.statusCode == 401) {
+            CloudResult.Success(Unit)
+        } else {
+            CloudResult.Error(extractError(res.body, "Sign out failed"), res.statusCode)
+        }
+    }
+
+    // --- 2. Family Shop & Invite Codes (Equal Access) ---
+
+    suspend fun createShopAndJoin(
+        session: SupabaseSession,
+        shopName: String,
+        shopPhone: String = "",
+        receiptHeader: String = "",
+        receiptFooter: String = "",
+        displayName: String = "Owner",
+    ): CloudResult<CloudShopInfo> {
+        requireConfigured()?.let { return it }
+        val body = buildJsonObject {
+            put("p_name", shopName)
+            put("p_phone", shopPhone)
+            put("p_header", receiptHeader)
+            put("p_footer", receiptFooter)
+            put("p_display_name", displayName)
+        }.toString()
+
+        val res = transport.request(
+            method = "POST",
+            url = "${config.normalizedUrl}/rest/v1/rpc/create_shop_and_join",
+            headers = baseHeaders(session.accessToken),
+            body = body,
+        )
+        return parseShopResponse(res, "Could not create cloud shop")
+    }
+
+    suspend fun createShopInvite(
+        session: SupabaseSession,
+        shopId: String,
+        ttlHours: Int = 24,
+    ): CloudResult<CloudInviteInfo> {
+        requireConfigured()?.let { return it }
+        val body = buildJsonObject {
+            put("p_shop_id", shopId)
+            put("p_ttl_hours", ttlHours)
+        }.toString()
+
+        val res = transport.request(
+            method = "POST",
+            url = "${config.normalizedUrl}/rest/v1/rpc/create_shop_invite",
+            headers = baseHeaders(session.accessToken),
+            body = body,
+        )
+        if (!res.isSuccessful) {
+            return CloudResult.Error(extractError(res.body, "Could not generate invite code"), res.statusCode)
+        }
+        val obj = runCatching { json.parseToJsonElement(res.body).jsonObject }.getOrNull()
+            ?: return CloudResult.Error("Invalid invite response")
+        return CloudResult.Success(
+            CloudInviteInfo(
+                code = obj["code"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                shopId = obj["shop_id"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                expiresAt = obj["expires_at"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            )
+        )
+    }
+
+    suspend fun joinShopByCode(
+        session: SupabaseSession,
+        code: String,
+        displayName: String = "Family member",
+        phone: String = session.phone,
+    ): CloudResult<CloudShopInfo> {
+        requireConfigured()?.let { return it }
+        val body = buildJsonObject {
+            put("p_code", code.trim().uppercase())
+            put("p_display_name", displayName)
+            put("p_phone", phone)
+        }.toString()
+
+        val res = transport.request(
+            method = "POST",
+            url = "${config.normalizedUrl}/rest/v1/rpc/join_shop_by_code",
+            headers = baseHeaders(session.accessToken),
+            body = body,
+        )
+        return parseShopResponse(res, "Invalid or expired invite code")
+    }
+
+    suspend fun listShopMembers(
+        session: SupabaseSession,
+        shopId: String,
+    ): CloudResult<List<CloudMemberInfo>> {
+        requireConfigured()?.let { return it }
+        val res = transport.request(
+            method = "GET",
+            url = "${config.normalizedUrl}/rest/v1/shop_members?shop_id=eq.$shopId&select=user_id,display_name,phone,joined_at",
+            headers = baseHeaders(session.accessToken),
+        )
+        if (!res.isSuccessful) {
+            return CloudResult.Error(extractError(res.body, "Could not fetch shop members"), res.statusCode)
+        }
+        val arr = runCatching { json.parseToJsonElement(res.body).jsonArray }.getOrNull()
+            ?: return CloudResult.Error("Invalid members list")
+        val members = arr.mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            CloudMemberInfo(
+                userId = obj["user_id"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                displayName = obj["display_name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                phone = obj["phone"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                joinedAt = obj["joined_at"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            )
+        }
+        return CloudResult.Success(members)
+    }
+
+    // --- 3. Append-Only & Idempotent PostgREST Upsert / Pull ---
+
+    suspend fun upsertRows(
+        session: SupabaseSession,
+        table: String,
+        rows: JsonArray,
+        onConflict: String,
+    ): CloudResult<Unit> {
+        requireConfigured()?.let { return it }
+        if (rows.isEmpty()) return CloudResult.Success(Unit)
+        val headers = baseHeaders(session.accessToken).apply {
+            put("Prefer", "resolution=merge-duplicates,return=minimal")
+        }
+        val res = transport.request(
+            method = "POST",
+            url = "${config.normalizedUrl}/rest/v1/$table?on_conflict=$onConflict",
+            headers = headers,
+            body = rows.toString(),
+        )
+        return if (res.isSuccessful) {
+            CloudResult.Success(Unit)
+        } else {
+            CloudResult.Error(extractError(res.body, "Failed syncing $table"), res.statusCode)
+        }
+    }
+
+    suspend fun pullTableSince(
+        session: SupabaseSession,
+        table: String,
+        shopId: String,
+        timeColumn: String,
+        sinceEpochMs: Long,
+    ): CloudResult<JsonArray> {
+        requireConfigured()?.let { return it }
+        val res = transport.request(
+            method = "GET",
+            url = "${config.normalizedUrl}/rest/v1/$table?shop_id=eq.$shopId&$timeColumn=gt.$sinceEpochMs&order=$timeColumn.asc&limit=500",
+            headers = baseHeaders(session.accessToken),
+        )
+        if (!res.isSuccessful) {
+            return CloudResult.Error(extractError(res.body, "Failed pulling $table"), res.statusCode)
+        }
+        val arr = runCatching { json.parseToJsonElement(res.body).jsonArray }.getOrNull()
+            ?: return CloudResult.Error("Invalid $table payload")
+        return CloudResult.Success(arr)
+    }
+
+    private fun parseSessionResponse(res: HttpResponse, fallbackErr: String): CloudResult<SupabaseSession> {
+        if (!res.isSuccessful) {
+            return CloudResult.Error(extractError(res.body, fallbackErr), res.statusCode)
+        }
+        val obj = runCatching { json.parseToJsonElement(res.body).jsonObject }.getOrNull()
+            ?: return CloudResult.Error("Invalid auth response")
+        val accessToken = obj["access_token"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val refreshToken = obj["refresh_token"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val userObj = obj["user"] as? JsonObject
+        val userId = userObj?.get("id")?.jsonPrimitive?.contentOrNull.orEmpty()
+        if (accessToken.isBlank() || userId.isBlank()) {
+            return CloudResult.Error("Incomplete session returned by Supabase")
+        }
+        return CloudResult.Success(
+            SupabaseSession(
+                accessToken = accessToken,
+                refreshToken = refreshToken,
+                userId = userId,
+                phone = userObj?.get("phone")?.jsonPrimitive?.contentOrNull.orEmpty(),
+                email = userObj?.get("email")?.jsonPrimitive?.contentOrNull.orEmpty(),
+                expiresAtEpochSec = obj["expires_at"]?.jsonPrimitive?.longOrNull ?: 0L,
+            )
+        )
+    }
+
+    private fun parseShopResponse(res: HttpResponse, fallbackErr: String): CloudResult<CloudShopInfo> {
+        if (!res.isSuccessful) {
+            return CloudResult.Error(extractError(res.body, fallbackErr), res.statusCode)
+        }
+        val obj = runCatching { json.parseToJsonElement(res.body).jsonObject }.getOrNull()
+            ?: return CloudResult.Error("Invalid shop response")
+        val id = obj["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        if (id.isBlank()) return CloudResult.Error("Shop ID missing in response")
+        return CloudResult.Success(
+            CloudShopInfo(
+                id = id,
+                name = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                phone = obj["phone"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                receiptHeader = obj["receipt_header"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                receiptFooter = obj["receipt_footer"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            )
+        )
+    }
+
+    private fun extractError(body: String, fallback: String): String {
+        val obj = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull() ?: return fallback
+        val msg = obj["msg"]?.jsonPrimitive?.contentOrNull
+            ?: obj["message"]?.jsonPrimitive?.contentOrNull
+            ?: obj["error_description"]?.jsonPrimitive?.contentOrNull
+            ?: obj["error"]?.jsonPrimitive?.contentOrNull
+        return msg?.takeIf { it.isNotBlank() } ?: fallback
+    }
+
+    private fun parseQueryParams(raw: String): Map<String, String> {
+        if (raw.isBlank()) return emptyMap()
+        return raw.split("&").mapNotNull { pair ->
+            val idx = pair.indexOf('=')
+            if (idx <= 0) return@mapNotNull null
+            val key = Uri.decode(pair.substring(0, idx))
+            val value = Uri.decode(pair.substring(idx + 1))
+            key to value
+        }.toMap()
+    }
+
+    companion object {
+        const val REDIRECT_URI = "retailpos://auth/callback"
+    }
+}

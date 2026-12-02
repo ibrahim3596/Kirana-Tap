@@ -40,6 +40,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import com.retailpos.app.camera.LiveBarcodeScannerCard
 import com.retailpos.app.camera.LiveProductCaptureCard
+import com.retailpos.app.cloud.CloudAccountSyncCard
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -408,6 +409,13 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
                 }
             }
         }
+        CloudAccountSyncCard(
+            shopName = store.shopName,
+            shopPhone = store.shopPhone,
+            receiptHeader = store.receiptHeader,
+            receiptFooter = store.receiptFooter,
+            isPrototypePreview = store.isPrototypePreview,
+        )
         SurfaceCard {
             SectionTitle("Help and privacy")
             Text("The app is designed for a shop owner and trusted people who join with an owner-generated code. Shared data sync is not connected in this prototype.")

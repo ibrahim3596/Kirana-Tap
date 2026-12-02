@@ -1,0 +1,236 @@
+package com.retailpos.app.cloud
+
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.retailpos.app.database.RetailPosDatabase
+import com.retailpos.app.ui.InfoBanner
+import com.retailpos.app.ui.PrimaryAction
+import com.retailpos.app.ui.SecondaryAction
+import com.retailpos.app.ui.SectionTitle
+import com.retailpos.app.ui.SurfaceCard
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.launch
+
+object OAuthCallbackBus {
+    private val _uris = MutableSharedFlow<Uri>(extraBufferCapacity = 4)
+    val uris = _uris.asSharedFlow()
+
+    fun emit(uri: Uri) {
+        _uris.tryEmit(uri)
+    }
+}
+
+@Composable
+fun CloudAccountSyncCard(
+    shopName: String,
+    shopPhone: String,
+    receiptHeader: String,
+    receiptFooter: String,
+    isPrototypePreview: Boolean,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val coordinator = remember(context) {
+        CloudSyncCoordinator(context, RetailPosDatabase.getInstance(context))
+    }
+    val state by coordinator.state.collectAsState()
+
+    var phone by remember { mutableStateOf("") }
+    var otp by remember { mutableStateOf("") }
+    var otpSent by remember { mutableStateOf(false) }
+    var channel by remember { mutableStateOf(OtpChannel.SMS) }
+    var joinCode by remember { mutableStateOf("") }
+    var memberName by remember { mutableStateOf("") }
+    var localNotice by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(coordinator) {
+        OAuthCallbackBus.uris.collect { uri ->
+            coordinator.handleOAuthUri(uri)
+        }
+    }
+
+    SurfaceCard {
+        SectionTitle("Multi-device sync & login")
+        if (!state.isConfigured) {
+            InfoBanner("Supabase keys are not set in local.properties yet. Add SUPABASE_URL and SUPABASE_ANON_KEY to enable live Phone/WhatsApp OTP, Gmail login, and family shop sync.")
+        }
+
+        val session = state.session
+        if (session == null) {
+            Text(
+                "Sign in with Phone OTP (SMS or WhatsApp) or Google (Gmail) to sync this shop across family phones with equal access.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OtpChannel.entries.forEach { option ->
+                    FilterChip(
+                        selected = channel == option,
+                        onClick = { channel = option },
+                        label = { Text(option.label) },
+                    )
+                }
+            }
+            OutlinedTextField(
+                value = phone,
+                onValueChange = { phone = it.filter(Char::isDigit).take(10) },
+                label = { Text("10-digit mobile number") },
+                placeholder = { Text("9876543210") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (otpSent) {
+                OutlinedTextField(
+                    value = otp,
+                    onValueChange = { otp = it.filter(Char::isDigit).take(6) },
+                    label = { Text("OTP code") },
+                    placeholder = { Text("6-digit OTP") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PrimaryAction(
+                    text = if (otpSent) "Verify OTP" else "Send ${channel.label}",
+                    modifier = Modifier.weight(1f),
+                    enabled = !state.isBusy && !isPrototypePreview,
+                ) {
+                    scope.launch {
+                        if (!otpSent) {
+                            val res = coordinator.sendPhoneOtp(phone, channel)
+                            if (res is CloudResult.Success) otpSent = true
+                        } else {
+                            coordinator.verifyPhoneOtp(phone, otp)
+                        }
+                    }
+                }
+                if (otpSent) {
+                    OutlinedButton(
+                        onClick = { scope.launch { coordinator.sendPhoneOtp(phone, channel) } },
+                        enabled = !state.isBusy,
+                        modifier = Modifier.weight(0.6f),
+                    ) { Text("Resend") }
+                }
+            }
+            OutlinedButton(
+                onClick = {
+                    val oauthUrl = coordinator.googleOAuthUrl()
+                    if (oauthUrl == null) {
+                        localNotice = "Add SUPABASE_URL and SUPABASE_ANON_KEY in local.properties first."
+                    } else {
+                        try {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(oauthUrl)))
+                        } catch (_: ActivityNotFoundException) {
+                            localNotice = "No browser app found to open Google sign-in."
+                        }
+                    }
+                },
+                enabled = !state.isBusy && !isPrototypePreview,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Continue with Google (Gmail)")
+            }
+        } else {
+            Text(
+                "Signed in as ${session.displayIdentity}",
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            val shop = state.linkedShop
+            if (shop == null) {
+                PrimaryAction(
+                    text = "Link '$shopName' to cloud",
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !state.isBusy,
+                ) {
+                    scope.launch {
+                        coordinator.createCloudShop(shopName, shopPhone, receiptHeader, receiptFooter)
+                    }
+                }
+                OutlinedTextField(
+                    value = joinCode,
+                    onValueChange = { joinCode = it.uppercase().take(6) },
+                    label = { Text("Join family shop by 6-char code") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = memberName,
+                    onValueChange = { memberName = it },
+                    label = { Text("Your name (for family member list)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedButton(
+                    onClick = { scope.launch { coordinator.joinByInviteCode(joinCode, memberName) } },
+                    enabled = !state.isBusy && joinCode.length == 6,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Join shop") }
+            } else {
+                Text("Linked shop: ${shop.name} · Equal family access", fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Pending offline queue: ${state.pendingOutboxCount} changes",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (state.members.isNotEmpty()) {
+                    Text(
+                        "Family members (${state.members.size}): " + state.members.joinToString { it.displayName },
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                state.activeInvite?.let { invite ->
+                    InfoBanner("Share invite code: ${invite.code} (valid 24h, equal access)")
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PrimaryAction("Sync now", Modifier.weight(1f), enabled = !state.isBusy) {
+                        scope.launch { coordinator.syncNow() }
+                    }
+                    OutlinedButton(
+                        onClick = { scope.launch { coordinator.generateInviteCode() } },
+                        enabled = !state.isBusy,
+                        modifier = Modifier.weight(1f),
+                    ) { Text("Family invite code") }
+                }
+            }
+            TextButton(onClick = { scope.launch { coordinator.signOut() } }) {
+                Text("Sign out of cloud account")
+            }
+        }
+
+        val message = localNotice ?: state.statusMessage
+        val err = state.errorMessage
+        if (message != null) {
+            Text(message, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+        }
+        if (err != null) {
+            Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}

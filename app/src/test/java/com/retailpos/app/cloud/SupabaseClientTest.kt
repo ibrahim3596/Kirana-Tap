@@ -1,0 +1,131 @@
+package com.retailpos.app.cloud
+
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+private class FakeSupabaseTransport(
+    private val responder: (method: String, url: String, headers: Map<String, String>, body: String?) -> HttpResponse,
+) : SupabaseTransport {
+    var lastMethod: String = ""
+    var lastUrl: String = ""
+    var lastHeaders: Map<String, String> = emptyMap()
+    var lastBody: String? = null
+
+    override suspend fun request(
+        method: String,
+        url: String,
+        headers: Map<String, String>,
+        body: String?,
+    ): HttpResponse {
+        lastMethod = method
+        lastUrl = url
+        lastHeaders = headers
+        lastBody = body
+        return responder(method, url, headers, body)
+    }
+}
+
+class SupabaseClientTest {
+    private val configured = SupabaseConfig(
+        url = "https://demo-shop.supabase.co",
+        anonKey = "anon-key-123",
+    )
+
+    @Test
+    fun unconfiguredClientFailsGracefullyWithoutCallingNetwork() = runBlocking {
+        var called = false
+        val transport = FakeSupabaseTransport { _, _, _, _ ->
+            called = true
+            HttpResponse(200, "{}")
+        }
+        val client = SupabaseClient(SupabaseConfig("", ""), transport)
+        val res = client.sendPhoneOtp("9876543210", OtpChannel.WHATSAPP)
+        assertFalse(called)
+        assertTrue(res is CloudResult.Error)
+    }
+
+    @Test
+    fun sendPhoneOtpSupportsSmsAndWhatsappChannels() = runBlocking {
+        val transport = FakeSupabaseTransport { _, _, _, _ -> HttpResponse(200, "{}") }
+        val client = SupabaseClient(configured, transport)
+
+        val whatsappRes = client.sendPhoneOtp("9876543210", OtpChannel.WHATSAPP)
+        assertTrue(whatsappRes is CloudResult.Success)
+        assertEquals("POST", transport.lastMethod)
+        assertTrue(transport.lastUrl.endsWith("/auth/v1/otp"))
+        assertTrue(transport.lastBody.orEmpty().contains("\"channel\":\"whatsapp\""))
+        assertTrue(transport.lastBody.orEmpty().contains("+919876543210"))
+
+        val smsRes = client.sendPhoneOtp("9876543210", OtpChannel.SMS)
+        assertTrue(smsRes is CloudResult.Success)
+        assertTrue(transport.lastBody.orEmpty().contains("\"channel\":\"sms\""))
+    }
+
+    @Test
+    fun verifyPhoneOtpParsesSessionAndBuildGoogleUrlEncodesRedirect() = runBlocking {
+        val transport = FakeSupabaseTransport { _, _, _, _ ->
+            HttpResponse(
+                200,
+                """{"access_token":"jwt-1","refresh_token":"ref-1","expires_at":1799999999,"user":{"id":"u-1","phone":"+919876543210"}}""",
+            )
+        }
+        val client = SupabaseClient(configured, transport)
+
+        val res = client.verifyPhoneOtp("9876543210", "123456")
+        assertTrue(res is CloudResult.Success)
+        val session = (res as CloudResult.Success).value
+        assertEquals("jwt-1", session.accessToken)
+        assertEquals("u-1", session.userId)
+        assertEquals("+919876543210", session.phone)
+
+        val oauthUrl = client.buildGoogleOAuthUrl()
+        assertNotNull(oauthUrl)
+        assertTrue(oauthUrl!!.contains("provider=google"))
+        assertTrue(oauthUrl.contains("retailpos%3A%2F%2Fauth%2Fcallback"))
+    }
+
+    @Test
+    fun inviteAndAppendOnlySyncUseExpectedEndpoints() = runBlocking {
+        val transport = FakeSupabaseTransport { _, url, _, _ ->
+            when {
+                url.endsWith("/rpc/create_shop_invite") ->
+                    HttpResponse(200, """{"code":"K9M4PQ","shop_id":"s-1","expires_at":"2026-12-03T20:00:00Z"}""")
+                url.endsWith("/rpc/join_shop_by_code") ->
+                    HttpResponse(200, """{"id":"s-1","name":"Sharma Kirana","phone":"9811122233"}""")
+                url.contains("/rest/v1/stock_movements?shop_id=eq.s-1") ->
+                    HttpResponse(200, """[{"id":"m-1","product_id":"p-1","delta":-2}]""")
+                else -> HttpResponse(201, "")
+            }
+        }
+        val client = SupabaseClient(configured, transport)
+        val session = SupabaseSession("jwt-1", "ref-1", "u-1", "+919876543210")
+
+        val invite = client.createShopInvite(session, "s-1")
+        assertEquals("K9M4PQ", (invite as CloudResult.Success).value.code)
+
+        val joined = client.joinShopByCode(session, "k9m4pq", "Brother")
+        assertEquals("Sharma Kirana", (joined as CloudResult.Success).value.name)
+
+        val rows = buildJsonArray {
+            add(buildJsonObject {
+                put("shop_id", "s-1")
+                put("id", "m-2")
+                put("product_id", "p-1")
+                put("delta", -1.0)
+            })
+        }
+        val push = client.upsertRows(session, "stock_movements", rows, "shop_id,id")
+        assertTrue(push is CloudResult.Success)
+        assertEquals("resolution=merge-duplicates,return=minimal", transport.lastHeaders["Prefer"])
+
+        val pull = client.pullTableSince(session, "stock_movements", "s-1", "created_at_ms", 1000L)
+        assertEquals(1, (pull as CloudResult.Success).value.size)
+    }
+}

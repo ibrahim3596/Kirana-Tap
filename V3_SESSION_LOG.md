@@ -612,3 +612,15 @@ A source-level compact-layout audit found selector rows whose combined button wi
   - Implemented `ShareAndContacts.kt` (`BillShareFormatter`, `WhatsAppShareHelper`, `PickContactButton` for Checkout Udhaar & Add Customer) and `ReceiptPrintHelper.kt` (`PrintManager` + `PrintedPdfDocument` receipt printing/PDF export).
   - Wired confirmation dialogs for `"Share on WhatsApp"` and `"Send WhatsApp reminder"` in `PrototypePages.kt`, updated `RetailPosJourneyTest.kt`, and added `ShareAndContactsTest.kt`.
   - Verified locally: `:app:testDebugUnitTest`, `:app:assembleDebug`, `:app:lintDebug`, and `:app:compileDebugAndroidTestKotlin` all passed (`BUILD SUCCESSFUL`).
+
+
+### Seventeenth update — Supabase Multi-Device Auth, Equal-Access Family Invites & Append-Only Sync (Verified Locally)
+- **Supabase SQL & RLS (`supabase/migrations/001_retailpos_multi_device.sql`):**
+  - Created normalized Postgres tables (`shops`, `shop_members`, `shop_invites`, `products`, `product_barcodes`, append-only `stock_movements`, `customers`, append-only `customer_ledger_entries`, `sale_bills`, `sale_bill_lines`, `returns`, `expenses`), Row-Level Security (`is_shop_member`), and RPCs (`create_shop_and_join`, `create_shop_invite`, `join_shop_by_code`, `revoke_shop_invite`) with equal access for family operators.
+- **Room v1 → v2 Outbox & BuildConfig:**
+  - Added `SyncOutboxEntity`, `SyncStateEntity`, `SyncDao`, and `MIGRATION_1_2` in `RetailPosDatabase` (`CURRENT_SCHEMA_VERSION = 2`, schema `app/schemas/.../2.json`).
+  - Enabled `buildConfig = true` in `app/build.gradle.kts` reading `SUPABASE_URL` and `SUPABASE_ANON_KEY` from `local.properties` / environment variables; added `INTERNET`, `ACCESS_NETWORK_STATE`, and `retailpos://auth/callback` intent-filter in `AndroidManifest.xml` + `MainActivity.onNewIntent`.
+- **Supabase Auth & Sync Clients (`com.retailpos.app.cloud`):**
+  - `SupabaseClient` & `HttpSupabaseTransport`: Phone OTP (`SMS` and `WhatsApp` channels via `/auth/v1/otp` & `/auth/v1/verify`), Google (Gmail) OAuth (`/auth/v1/authorize?provider=google` + `retailpos://auth/callback`), shop/invite RPCs, and PostgREST append-only upsert/pull.
+  - `CloudSyncCoordinator` & `CloudAccountSyncCard` wired into `MorePage`.
+- **Local Verification:** `:app:testDebugUnitTest` (including `SupabaseClientTest`), `:app:assembleDebug`, `:app:lintDebug`, and `:app:compileDebugAndroidTestKotlin` all passed locally (`BUILD SUCCESSFUL`).

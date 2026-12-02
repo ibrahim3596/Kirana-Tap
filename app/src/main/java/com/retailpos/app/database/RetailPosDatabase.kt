@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
@@ -18,7 +20,9 @@ import androidx.room.RoomDatabase
         ReturnEntity::class,
         ExpenseEntity::class,
         ActiveCartLineEntity::class,
-        ActiveCartMetaEntity::class
+        ActiveCartMetaEntity::class,
+        SyncOutboxEntity::class,
+        SyncStateEntity::class,
     ],
     version = RetailPosDatabase.CURRENT_SCHEMA_VERSION,
     exportSchema = true
@@ -31,10 +35,40 @@ abstract class RetailPosDatabase : RoomDatabase() {
     abstract fun returnDao(): ReturnDao
     abstract fun expenseDao(): ExpenseDao
     abstract fun cartDao(): CartDao
+    abstract fun syncDao(): SyncDao
 
     companion object {
         const val DATABASE_NAME = "retailpos_v3.db"
-        const val CURRENT_SCHEMA_VERSION = 1
+        const val CURRENT_SCHEMA_VERSION = 2
+
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `sync_outbox` (
+                        `id` TEXT NOT NULL,
+                        `entityType` TEXT NOT NULL,
+                        `entityId` TEXT NOT NULL,
+                        `operation` TEXT NOT NULL,
+                        `payloadJson` TEXT NOT NULL,
+                        `createdAtEpochMs` INTEGER NOT NULL,
+                        `attempts` INTEGER NOT NULL,
+                        `lastError` TEXT,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `sync_state` (
+                        `key` TEXT NOT NULL,
+                        `value` TEXT NOT NULL,
+                        PRIMARY KEY(`key`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
 
         @Volatile
         private var instance: RetailPosDatabase? = null
@@ -50,6 +84,7 @@ abstract class RetailPosDatabase : RoomDatabase() {
          */
         fun buildPersistent(context: Context, dbName: String = DATABASE_NAME): RetailPosDatabase =
             Room.databaseBuilder(context.applicationContext, RetailPosDatabase::class.java, dbName)
+                .addMigrations(MIGRATION_1_2)
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
                 .allowMainThreadQueries()
                 .build()

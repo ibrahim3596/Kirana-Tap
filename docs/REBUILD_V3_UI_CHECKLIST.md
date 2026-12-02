@@ -176,9 +176,9 @@ The supplied Vanik/Vaanik walkthrough transcript is now the reference workflow f
 - [x] WL-004 — Shop owner enters a name and proceeds to Dashboard.
 - [x] WL-005 — Profile displays a generated six-digit joining code.
 - [x] WL-006 — Join screen accepts a six-digit code format and shows the preview-only boundary; the prototype explicitly refuses to grant access without server verification.
-- [ ] WL-007 — Real OTP/PIN authentication, secure PIN storage and reset/recovery.
-- [ ] WL-008 — Server-verified invitation code, expiry/revocation and access control.
-- [ ] WL-009 — Shared-shop data sync, offline queue, conflict resolution and multi-device reconciliation.
+- [ ] WL-007 — Real OTP/PIN authentication, secure PIN storage and reset/recovery (local PBKDF2 PIN + `BiometricPrompt` lock complete; Supabase Phone SMS/WhatsApp OTP + Google Gmail OAuth wired in `SupabaseClient` & `CloudAccountSyncCard`; requires live `SUPABASE_URL`/`SUPABASE_ANON_KEY` in `local.properties` for end-to-end verification).
+- [ ] WL-008 — Server-verified invitation code, expiry/revocation and access control (equal-access family `shop_members`, `shop_invites`, RLS policies, and `create_shop_invite` / `join_shop_by_code` / `revoke_shop_invite` RPCs implemented in `supabase/migrations/001_retailpos_multi_device.sql` and `SupabaseClient`; requires live Supabase deployment).
+- [ ] WL-009 — Shared-shop data sync, offline queue, conflict resolution and multi-device reconciliation (Room v1->v2 `sync_outbox` / `sync_state` migration, append-only `stock_movements` & `customer_ledger_entries` sync, and `CloudSyncCoordinator` implemented & unit-tested; requires live Supabase deployment and `WL-061` 2-device verification).
 
 ### Dashboard and stock setup
 - [x] WL-010 — Dashboard makes Make Bill the primary action.
