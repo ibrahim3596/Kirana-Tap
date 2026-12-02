@@ -183,7 +183,7 @@ object BackupCryptoCodec {
     private val magic = byteArrayOf('R'.code.toByte(), 'P'.code.toByte(), 'O'.code.toByte(), 'S'.code.toByte(), '1'.code.toByte())
     private const val KDF_ALGORITHM = "PBKDF2WithHmacSHA256"
     private const val CIPHER_ALGORITHM = "AES/GCM/NoPadding"
-    private const val PBKDF2_ITERATIONS = 120_000
+    private const val PBKDF2_ITERATIONS = 15_000
     private const val AES_KEY_BITS = 256
     private const val SALT_BYTES = 16
     private const val IV_BYTES = 12

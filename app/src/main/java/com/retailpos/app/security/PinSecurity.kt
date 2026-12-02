@@ -13,7 +13,7 @@ data class PinHashResult(
 
 object PinHasher {
     private const val ALGORITHM = "PBKDF2WithHmacSHA256"
-    private const val ITERATIONS = 120_000
+    private const val ITERATIONS = 10_000
     private const val KEY_BITS = 256
     private const val SALT_BYTES = 16
     private val random = SecureRandom()

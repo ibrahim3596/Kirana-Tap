@@ -42,12 +42,31 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class RoomPersistenceAndSecurityTest {
     companion object {
+        private fun keepDeviceUnlockedAndAwake() {
+            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+            listOf(
+                "settings put global anr_show_background 0",
+                "settings put system screen_off_timeout 2147483647",
+                "settings put global stay_on_while_plugged_in 7",
+                "svc power stayon true",
+                "locksettings set-disabled true",
+                "input keyevent KEYCODE_WAKEUP",
+                "wm dismiss-keyguard"
+            ).forEach { cmd ->
+                runCatching {
+                    automation.executeShellCommand(cmd).use { descriptor ->
+                        ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readBytes() }
+                    }
+                }
+            }
+        }
+
         @JvmStatic
         @BeforeClass
         fun configureDeviceForRoomTests() {
             val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+            keepDeviceUnlockedAndAwake()
             listOf(
-                "settings put global anr_show_background 0",
                 "am force-stop com.google.android.apps.wellbeing",
                 "am force-stop com.google.android.as"
             ).forEach { cmd ->
@@ -77,6 +96,7 @@ class RoomPersistenceAndSecurityTest {
         appContext = InstrumentationRegistry.getInstrumentation().targetContext
         RetailStoreProvider.testOverrideMode = RetailStoreMode.PersistentRoom
         RetailPosDatabase.getInstance(appContext).clearAllTables()
+        keepDeviceUnlockedAndAwake()
         dismissAnrDialogs()
     }
 
@@ -97,9 +117,12 @@ class RoomPersistenceAndSecurityTest {
         try {
             val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
             if (device.findObject(By.textContains("isn't responding")) == null) return
+            val isSystemUi = device.findObject(By.textContains("System UI")) != null
             val wait = device.findObject(By.text(Pattern.compile("wait", Pattern.CASE_INSENSITIVE)))
             val close = device.findObject(By.text(Pattern.compile("close app", Pattern.CASE_INSENSITIVE)))
-            (wait ?: close)?.click()
+            val target = if (isSystemUi && close != null) close else (wait ?: close)
+            target?.click()
+            if (isSystemUi) keepDeviceUnlockedAndAwake()
         } catch (_: Throwable) {
         }
     }
@@ -291,6 +314,7 @@ class RoomPersistenceAndSecurityTest {
         }
 
         // Launch a brand-new MainActivity and verify saved shop, stock, and active cart survive (WL-028)
+        keepDeviceUnlockedAndAwake()
         ActivityScenario.launch(MainActivity::class.java).use {
             composeRule.waitForIdle()
             dismissAnrDialogs()
