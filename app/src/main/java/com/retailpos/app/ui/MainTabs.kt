@@ -272,7 +272,7 @@ fun SellTab(
             ) { showRecoveryPreview = true }
             if (cartError != null) Text(cartError.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
-        items(store.cart.toList(), key = { it.productId }) { line ->
+        items(store.cart.toList(), key = { "cart_${it.productId}" }) { line ->
             val product = store.product(line.productId)
             if (product != null) SurfaceCard {
                 Row(

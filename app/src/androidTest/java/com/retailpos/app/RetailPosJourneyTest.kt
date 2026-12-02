@@ -156,9 +156,18 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Mobile number").performScrollTo().performTextInput("9876543210")
         composeRule.onNodeWithText("Create a 4-digit PIN").performScrollTo().performTextInput("1234")
         composeRule.onNodeWithText("Continue").performScrollTo().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithText("Quick shop tour").assertIsDisplayed()
         if (captureOnboarding) captureScreen("tutorial-first-step")
         composeRule.onNodeWithText("Skip tutorial").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        if (composeRule.onAllNodesWithText("Set up your shop").fetchSemanticsNodes().isEmpty()) {
+            dismissSystemAnrDialogs()
+            if (composeRule.onAllNodesWithText("Skip tutorial").fetchSemanticsNodes().isNotEmpty()) {
+                composeRule.onNodeWithText("Skip tutorial").performScrollTo().performClick()
+                composeRule.waitForIdle()
+            }
+        }
         composeRule.onNodeWithText("Set up your shop").assertIsDisplayed()
         if (captureOnboarding) captureScreen("shop-choice")
     }
