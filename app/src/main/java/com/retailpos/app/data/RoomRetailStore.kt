@@ -342,14 +342,14 @@ class RoomRetailStore(
         sellNotice = when {
             added -> null
             scannedProduct == null -> "This product is no longer available in the catalogue."
-            else -> "Not enough stock to add ${scannedProduct.name}. Available: ${quantityLabel(scannedProduct.stock)} ${scannedProduct.unit}."
+            else -> "Not enough stock to add ${scannedProduct.name}. Available: ${RetailUnits.formatQuantity(scannedProduct.stock)} ${scannedProduct.unit}."
         }
         return added
     }
 
     override fun setCartQuantity(productId: String, quantity: Double): Boolean {
         val p = product(productId) ?: return false
-        if (!hasValidUnitPrecision(p.unit, quantity) || quantity < 0.0) return false
+        if (!RetailUnits.hasValidPrecision(p.unit, quantity) || quantity < 0.0) return false
         if (quantity == 0.0) {
             removeFromCart(productId)
             return true
@@ -585,7 +585,7 @@ class RoomRetailStore(
 
     override fun addProductBarcodeAlias(productId: String, barcode: String): Boolean {
         val normalized = barcode.trim()
-        if (!isValidRetailBarcode(normalized)) return false
+        if (!RetailUnits.isValidRetailBarcode(normalized)) return false
         var added = false
         database.runInTransaction {
             val target = database.productDao().getById(productId) ?: return@runInTransaction
@@ -604,7 +604,7 @@ class RoomRetailStore(
     override fun createPendingBarcodeProduct(name: String, barcode: String, sellingPricePaise: Long): DemoProduct? {
         val cleanName = name.trim()
         val normalized = barcode.trim()
-        if (cleanName.isBlank() || !isValidRetailBarcode(normalized) || sellingPricePaise <= 0L) return null
+        if (cleanName.isBlank() || !RetailUnits.isValidRetailBarcode(normalized) || sellingPricePaise <= 0L) return null
         var created: ProductEntity? = null
         database.runInTransaction {
             val all = database.productDao().getAllProducts()
@@ -644,7 +644,7 @@ class RoomRetailStore(
     }
 
     override fun completePendingProduct(productId: String, purchasePricePerPiecePaise: Long, remainingStock: Double): Boolean {
-        if (purchasePricePerPiecePaise < 0L || !hasValidUnitPrecision("pc", remainingStock) || remainingStock < 0.0) return false
+        if (purchasePricePerPiecePaise < 0L || !RetailUnits.hasValidPrecision("pc", remainingStock) || remainingStock < 0.0) return false
         val now = nowProvider()
         var completed = false
         database.runInTransaction {
@@ -708,7 +708,7 @@ class RoomRetailStore(
         var succeeded = false
         database.runInTransaction {
             val item = database.productDao().getById(productId) ?: return@runInTransaction
-            if (item.pendingSetup || !hasValidUnitPrecision(item.unit, quantity) || quantity <= 0.0 || totalPurchaseCostPaise < 0L) {
+            if (item.pendingSetup || !RetailUnits.hasValidPrecision(item.unit, quantity) || quantity <= 0.0 || totalPurchaseCostPaise < 0L) {
                 return@runInTransaction
             }
             val newStock = item.stock + quantity
@@ -817,10 +817,10 @@ class RoomRetailStore(
         val cleanBarcode = barcode.trim()
         if (
             name.isBlank() || sellingPricePaise <= 0L || unitCostPaise < 0L ||
-            !hasValidUnitPrecision(resolvedUnit, stock) || stock < 0.0 ||
-            !hasValidUnitPrecision(resolvedUnit, lowStockAt) || lowStockAt < 0.0 ||
+            !RetailUnits.hasValidPrecision(resolvedUnit, stock) || stock < 0.0 ||
+            !RetailUnits.hasValidPrecision(resolvedUnit, lowStockAt) || lowStockAt < 0.0 ||
             (mrpPaise != null && mrpPaise < 0L) ||
-            (cleanBarcode.isNotEmpty() && !isValidRetailBarcode(cleanBarcode))
+            (cleanBarcode.isNotEmpty() && !RetailUnits.isValidRetailBarcode(cleanBarcode))
         ) return null
 
         val targetId = id ?: "p_${UUID.randomUUID()}"
@@ -906,7 +906,7 @@ class RoomRetailStore(
         var ok = false
         database.runInTransaction {
             val p = database.productDao().getById(productId) ?: return@runInTransaction
-            if (!hasValidUnitPrecision(p.unit, quantityDelta) || quantityDelta == 0.0) return@runInTransaction
+            if (!RetailUnits.hasValidPrecision(p.unit, quantityDelta) || quantityDelta == 0.0) return@runInTransaction
             val updated = p.stock + quantityDelta
             if (!updated.isFinite() || updated < 0.0) return@runInTransaction
             database.productDao().upsertProduct(p.copy(stock = updated))

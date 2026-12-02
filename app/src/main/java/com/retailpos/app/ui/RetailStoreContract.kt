@@ -111,7 +111,9 @@ interface RetailStoreContract {
         refundMethod: String
     ): Boolean
 
+    fun isBillInPeriod(bill: DemoBill, period: String): Boolean
     fun billsForPeriod(period: String): List<DemoBill>
+    fun isExpenseInPeriod(expense: DemoExpense, period: String): Boolean
     fun expensesForPeriod(period: String): List<DemoExpense>
     fun returnedRefundPaise(periodBills: List<DemoBill>): Long
     fun netSalesPaise(periodBills: List<DemoBill>): Long
