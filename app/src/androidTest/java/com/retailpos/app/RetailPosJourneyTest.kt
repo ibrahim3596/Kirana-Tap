@@ -3,7 +3,6 @@ package com.retailpos.app
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Build
-import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
@@ -20,14 +19,11 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.uiautomator.By
-import androidx.test.uiautomator.UiDevice
 import com.retailpos.app.data.RetailStoreMode
 import com.retailpos.app.data.RetailStoreProvider
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.regex.Pattern
 import org.junit.AfterClass
 import org.junit.Before
 import org.junit.BeforeClass
@@ -38,41 +34,11 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class RetailPosJourneyTest {
     companion object {
-        private fun keepDeviceUnlockedAndAwake() {
-            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-            listOf(
-                "settings put global anr_show_background 0",
-                "settings put system screen_off_timeout 2147483647",
-                "settings put global stay_on_while_plugged_in 7",
-                "svc power stayon true",
-                "locksettings set-disabled true",
-                "input keyevent KEYCODE_WAKEUP",
-                "wm dismiss-keyguard"
-            ).forEach { cmd ->
-                runCatching {
-                    automation.executeShellCommand(cmd).use { descriptor ->
-                        ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readBytes() }
-                    }
-                }
-            }
-        }
-
         @JvmStatic
         @BeforeClass
         fun configureEmulatorForStableUiTests() {
             RetailStoreProvider.testOverrideMode = RetailStoreMode.PrototypeFixture
-            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-            keepDeviceUnlockedAndAwake()
-            listOf(
-                "am force-stop com.google.android.apps.wellbeing",
-                "am force-stop com.google.android.as"
-            ).forEach { cmd ->
-                runCatching {
-                    automation.executeShellCommand(cmd).use { descriptor ->
-                        ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readBytes() }
-                    }
-                }
-            }
+            TestDeviceWindowHelper.prepareClass()
         }
 
         @JvmStatic
@@ -87,44 +53,11 @@ class RetailPosJourneyTest {
 
     @Before
     fun prepareWindowForTest() {
-        keepDeviceUnlockedAndAwake()
         dismissSystemAnrDialogs()
     }
 
-    private fun dismissSystemAnrDialogs(): Boolean {
-        var dismissedAny = false
-        try {
-            val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-            repeat(3) {
-                if (device.findObject(By.textContains("isn't responding")) == null) {
-                    if (dismissedAny) keepDeviceUnlockedAndAwake()
-                    return dismissedAny
-                }
-                val isWellbeingAnr = device.findObject(By.textContains("Wellbeing")) != null
-                val isSystemUiAnr = device.findObject(By.textContains("System UI")) != null
-                val closeButton = device.findObject(By.text(Pattern.compile("close app", Pattern.CASE_INSENSITIVE)))
-                val waitButton = device.findObject(By.text(Pattern.compile("wait", Pattern.CASE_INSENSITIVE)))
-                val okButton = device.findObject(By.text(Pattern.compile("ok", Pattern.CASE_INSENSITIVE)))
-                val target = when {
-                    (isWellbeingAnr || isSystemUiAnr) && closeButton != null -> closeButton
-                    waitButton != null -> waitButton
-                    closeButton != null -> closeButton
-                    okButton != null -> okButton
-                    else -> null
-                } ?: return dismissedAny
-                target.click()
-                dismissedAny = true
-                SystemClock.sleep(300)
-                if (isSystemUiAnr) {
-                    keepDeviceUnlockedAndAwake()
-                }
-            }
-        } catch (_: Throwable) {
-            // Best-effort UI cleanup; ignore transient system dialog races.
-        }
-        if (dismissedAny) keepDeviceUnlockedAndAwake()
-        return dismissedAny
-    }
+    private fun dismissSystemAnrDialogs(): Boolean =
+        TestDeviceWindowHelper.dismissSystemAnrDialogs()
 
     private fun awaitNextRenderedFrame() {
         composeRule.waitForIdle()
