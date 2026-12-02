@@ -53,6 +53,8 @@ fun CloudAccountSyncCard(
     receiptHeader: String,
     receiptFooter: String,
     isPrototypePreview: Boolean,
+    onShopLinked: (() -> Unit)? = null,
+    onSyncApplied: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -170,7 +172,8 @@ fun CloudAccountSyncCard(
                     enabled = !state.isBusy,
                 ) {
                     scope.launch {
-                        coordinator.createCloudShop(shopName, shopPhone, receiptHeader, receiptFooter)
+                        val res = coordinator.createCloudShop(shopName, shopPhone, receiptHeader, receiptFooter)
+                        if (res is CloudResult.Success) onShopLinked?.invoke()
                     }
                 }
                 OutlinedTextField(
@@ -188,7 +191,12 @@ fun CloudAccountSyncCard(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedButton(
-                    onClick = { scope.launch { coordinator.joinByInviteCode(joinCode, memberName) } },
+                    onClick = {
+                        scope.launch {
+                            val res = coordinator.joinByInviteCode(joinCode, memberName)
+                            if (res is CloudResult.Success) onShopLinked?.invoke()
+                        }
+                    },
                     enabled = !state.isBusy && joinCode.length == 6,
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Join shop") }
@@ -210,7 +218,10 @@ fun CloudAccountSyncCard(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PrimaryAction("Sync now", Modifier.weight(1f), enabled = !state.isBusy) {
-                        scope.launch { coordinator.syncNow() }
+                        scope.launch {
+                            val res = coordinator.syncNow()
+                            if (res is CloudResult.Success) onSyncApplied?.invoke()
+                        }
                     }
                     OutlinedButton(
                         onClick = { scope.launch { coordinator.generateInviteCode() } },

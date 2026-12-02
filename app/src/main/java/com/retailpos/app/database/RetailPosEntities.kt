@@ -24,7 +24,7 @@ data class ShopProfileEntity(
     val selectedLanguage: String = "English",
     val joiningCode: String? = null,
     val joinedShopCode: String? = null,
-    val trialDaysRemaining: Int = 30,
+    val trialDaysRemaining: Int = 15,
     val nextBillSeq: Long = 1001L,
     val lastReceiptId: String? = null
 )

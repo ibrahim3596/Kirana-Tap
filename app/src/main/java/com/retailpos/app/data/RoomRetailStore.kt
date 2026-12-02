@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.retailpos.app.cloud.SyncOutboxWriter
 import com.retailpos.app.database.ActiveCartLineEntity
 import com.retailpos.app.database.ActiveCartMetaEntity
 import com.retailpos.app.database.CustomerEntity
@@ -18,6 +19,7 @@ import com.retailpos.app.database.SaleBillLineEntity
 import com.retailpos.app.database.SaleWithLines
 import com.retailpos.app.database.ShopProfileEntity
 import com.retailpos.app.database.StockMovementEntity
+import com.retailpos.app.database.SyncStateEntity
 import com.retailpos.app.domain.ReportPeriod
 import com.retailpos.app.domain.RetailCosting
 import com.retailpos.app.domain.RetailMoney
@@ -64,11 +66,13 @@ class RoomRetailStore(
     private var _selectedLanguage by mutableStateOf("English")
     private var _joiningCode by mutableStateOf<String?>(null)
     private var _joinedShopCode by mutableStateOf<String?>(null)
-    private var _trialDaysRemaining by mutableStateOf(30)
+    private var _trialDaysRemaining by mutableStateOf(15)
     private var _searchQuery by mutableStateOf("")
     private var _lastReceiptId by mutableStateOf<String?>(null)
     private var _billDiscountPaise by mutableStateOf(0L)
     private var _sellNotice by mutableStateOf<String?>(null)
+    private var _shopUpiVpa by mutableStateOf("")
+    private val outboxWriter = SyncOutboxWriter(database)
 
     private var _appLockEnabled by mutableStateOf(false)
     private var _isAppLocked by mutableStateOf(false)
@@ -172,6 +176,29 @@ class RoomRetailStore(
                 database.cartDao().upsertMeta(meta.copy(sellNotice = value))
             }
         }
+    override var shopUpiVpa: String
+        get() = _shopUpiVpa
+        set(value) {
+            val clean = value.trim()
+            _shopUpiVpa = clean
+            database.syncDao().putState(SyncStateEntity("shop_upi_vpa", clean))
+        }
+
+    override fun refreshFromStore() {
+        reloadFromDatabase()
+    }
+
+    private fun insertAndQueueMovement(movement: StockMovementEntity) {
+        val productDao = database.productDao()
+        productDao.insertMovement(movement)
+        outboxWriter.enqueueStockMovement(movement)
+    }
+
+    private fun insertAndQueueLedgerEntry(entry: CustomerLedgerEntryEntity) {
+        val customerDao = database.customerDao()
+        customerDao.insertLedgerEntry(entry)
+        outboxWriter.enqueueLedgerEntry(entry)
+    }
 
     override val appLockEnabled: Boolean get() = _appLockEnabled
     override val isAppLocked: Boolean get() = _isAppLocked
@@ -221,6 +248,7 @@ class RoomRetailStore(
             _trialDaysRemaining = loadedProfile.trialDaysRemaining
             _lastReceiptId = loadedProfile.lastReceiptId
             _appLockEnabled = loadedProfile.appLockEnabled
+            _shopUpiVpa = database.syncDao().getState("shop_upi_vpa").orEmpty()
             if (applyStartupLock) {
                 _isAppLocked = loadedProfile.pinConfigured && loadedProfile.appLockEnabled
             }
@@ -503,7 +531,7 @@ class RoomRetailStore(
                         prod.copy(stock = (prod.stock - snap.quantity).coerceAtLeast(0.0))
                     )
                     movementSort += 1L
-                    database.productDao().insertMovement(
+                    insertAndQueueMovement(
                         StockMovementEntity(
                             id = "m_${UUID.randomUUID()}",
                             productId = prod.id,
@@ -527,7 +555,7 @@ class RoomRetailStore(
                     cust.copy(balancePaise = cust.balancePaise + computed.totalPaise, lastActivity = "Just now")
                 )
                 val ledgerSort = database.customerDao().maxLedgerSortOrder() + 1L
-                database.customerDao().insertLedgerEntry(
+                insertAndQueueLedgerEntry(
                     CustomerLedgerEntryEntity(
                         id = "ce_${UUID.randomUUID()}",
                         customerId = customerId,
@@ -686,7 +714,7 @@ class RoomRetailStore(
                     database.saleDao().updateBill(sale.bill.copy(profitPaise = recomputed.profitPaise))
                 }
             }
-            database.productDao().insertMovement(
+            insertAndQueueMovement(
                 StockMovementEntity(
                     id = "m_${UUID.randomUUID()}",
                     productId = item.id,
@@ -720,7 +748,7 @@ class RoomRetailStore(
                 totalBatchCostPaise = totalPurchaseCostPaise
             ) ?: return@runInTransaction
             database.productDao().upsertProduct(item.copy(stock = newStock, unitCostPaise = averageCost))
-            database.productDao().insertMovement(
+            insertAndQueueMovement(
                 StockMovementEntity(
                     id = "m_${UUID.randomUUID()}",
                     productId = item.id,
@@ -782,7 +810,7 @@ class RoomRetailStore(
                 sortOrder = database.productDao().maxSortOrder() + 1L
             )
             database.productDao().upsertProduct(entity)
-            database.productDao().insertMovement(
+            insertAndQueueMovement(
                 StockMovementEntity(
                     id = "m_${UUID.randomUUID()}",
                     productId = id,
@@ -866,7 +894,7 @@ class RoomRetailStore(
             if (previous != null) {
                 val delta = saved.stock - previous.stock
                 if (abs(delta) > 1e-9) {
-                    database.productDao().insertMovement(
+                    insertAndQueueMovement(
                         StockMovementEntity(
                             id = "m_${UUID.randomUUID()}",
                             productId = targetId,
@@ -879,7 +907,7 @@ class RoomRetailStore(
                     )
                 }
             } else if (saved.stock > 0.0) {
-                database.productDao().insertMovement(
+                insertAndQueueMovement(
                     StockMovementEntity(
                         id = "m_${UUID.randomUUID()}",
                         productId = targetId,
@@ -910,7 +938,7 @@ class RoomRetailStore(
             val updated = p.stock + quantityDelta
             if (!updated.isFinite() || updated < 0.0) return@runInTransaction
             database.productDao().upsertProduct(p.copy(stock = updated))
-            database.productDao().insertMovement(
+            insertAndQueueMovement(
                 StockMovementEntity(
                     id = "m_${UUID.randomUUID()}",
                     productId = p.id,
@@ -970,7 +998,7 @@ class RoomRetailStore(
             database.customerDao().upsert(
                 cust.copy(balancePaise = newBalance, lastActivity = "Payment received just now")
             )
-            database.customerDao().insertLedgerEntry(
+            insertAndQueueLedgerEntry(
                 CustomerLedgerEntryEntity(
                     id = "ce_${UUID.randomUUID()}",
                     customerId = customerId,
@@ -1033,7 +1061,7 @@ class RoomRetailStore(
             if (amount <= 0L) return@runInTransaction
             val newBalance = cust.balancePaise - amount
             database.customerDao().upsert(cust.copy(balancePaise = newBalance, lastActivity = "Payment received just now"))
-            database.customerDao().insertLedgerEntry(
+            insertAndQueueLedgerEntry(
                 CustomerLedgerEntryEntity(
                     id = "ce_${UUID.randomUUID()}",
                     customerId = sale.customerId,
@@ -1122,7 +1150,7 @@ class RoomRetailStore(
             val product = database.productDao().getById(productId)
             if (product != null && !product.pendingSetup) {
                 database.productDao().upsertProduct(product.copy(stock = product.stock + quantity))
-                database.productDao().insertMovement(
+                insertAndQueueMovement(
                     StockMovementEntity(
                         id = "m_${UUID.randomUUID()}",
                         productId = productId,
@@ -1141,7 +1169,7 @@ class RoomRetailStore(
                     updatedBal = (cust.balancePaise - refund).coerceAtLeast(0L)
                     database.customerDao().upsert(cust.copy(balancePaise = updatedBal, lastActivity = "Return recorded just now"))
                 }
-                database.customerDao().insertLedgerEntry(
+                insertAndQueueLedgerEntry(
                     CustomerLedgerEntryEntity(
                         id = "ce_${UUID.randomUUID()}",
                         customerId = sale.customerId,

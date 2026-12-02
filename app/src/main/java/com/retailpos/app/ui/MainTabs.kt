@@ -1,5 +1,7 @@
 package com.retailpos.app.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -33,6 +35,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
+import com.retailpos.app.share.ReportCsvExporter
+import com.retailpos.app.share.ReportCsvKind
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -761,6 +766,63 @@ fun ReportsTab(
             }
         }
         item { InfoBanner("Demo figures only. Real profit will use sale-time cost snapshots. Missing historical cost will be shown as unknown, never zero.") }
+        item {
+            val context = LocalContext.current
+            var pendingCsv by remember { mutableStateOf<String?>(null) }
+            var exportNotice by remember { mutableStateOf<String?>(null) }
+            val saveCsvLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.CreateDocument("text/csv")
+            ) { uri ->
+                val content = pendingCsv
+                if (uri != null && content != null) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(content.toByteArray(Charsets.UTF_8))
+                        } ?: error("Could not open destination file")
+                    }.onSuccess {
+                        exportNotice = "CSV exported successfully."
+                    }.onFailure { err ->
+                        exportNotice = err.message ?: "Failed to save CSV."
+                    }
+                }
+                pendingCsv = null
+            }
+
+            SurfaceCard {
+                SectionTitle("Export CSV reports")
+                Text(
+                    "Save or share Sales Register, Stock Valuation, and Udhaar Ledger in CSV format for Tally or CA review.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SecondaryAction("Sales CSV", Modifier.weight(1f)) {
+                        val csv = ReportCsvExporter.salesRegisterCsv(periodBills, store::customer)
+                        pendingCsv = csv
+                        saveCsvLauncher.launch(ReportCsvKind.SALES.defaultFileName)
+                    }
+                    SecondaryAction("Stock CSV", Modifier.weight(1f)) {
+                        val csv = ReportCsvExporter.stockValuationCsv(store.products)
+                        pendingCsv = csv
+                        saveCsvLauncher.launch(ReportCsvKind.STOCK.defaultFileName)
+                    }
+                    SecondaryAction("Udhaar CSV", Modifier.weight(1f)) {
+                        val csv = ReportCsvExporter.udhaarLedgerCsv(store.customers)
+                        pendingCsv = csv
+                        saveCsvLauncher.launch(ReportCsvKind.UDHAAR.defaultFileName)
+                    }
+                }
+                SecondaryAction("Share sales summary CSV", Modifier.fillMaxWidth()) {
+                    val csv = ReportCsvExporter.salesRegisterCsv(periodBills, store::customer)
+                    if (!ReportCsvExporter.shareCsvText(context, "RetailPOS Sales Register", csv)) {
+                        exportNotice = "No sharing app is available on this device."
+                    }
+                }
+                if (exportNotice != null) {
+                    Text(exportNotice.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
         item { Spacer(Modifier.height(14.dp)) }
     }
     reminderCustomer?.let { customer ->

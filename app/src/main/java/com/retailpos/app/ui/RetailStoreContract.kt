@@ -25,6 +25,7 @@ interface RetailStoreContract {
     var lastReceiptId: String?
     var billDiscountPaise: Long
     var sellNotice: String?
+    var shopUpiVpa: String
 
     val appLockEnabled: Boolean
     val isAppLocked: Boolean
@@ -138,4 +139,5 @@ interface RetailStoreContract {
     fun createEncryptedBackupBytes(passphrase: String): ByteArray
     fun restoreFromEncryptedBackupBytes(encryptedBytes: ByteArray, passphrase: String)
     fun restoreVerifiedSnapshot(snapshot: com.retailpos.app.security.BackupSnapshot)
+    fun refreshFromStore()
 }

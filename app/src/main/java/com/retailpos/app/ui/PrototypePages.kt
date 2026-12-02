@@ -59,6 +59,8 @@ import com.retailpos.app.security.BackupFormatException
 import com.retailpos.app.share.BillShareFormatter
 import com.retailpos.app.share.PickContactButton
 import com.retailpos.app.share.ReceiptPrintHelper
+import com.retailpos.app.share.UpiPaymentHelper
+import com.retailpos.app.share.UpiQrCodeView
 import com.retailpos.app.share.WhatsAppShareHelper
 import com.retailpos.app.ui.theme.RetailRadii
 import com.retailpos.app.ui.theme.RetailSpacing
@@ -156,24 +158,38 @@ fun JoinShopPage(store: RetailStoreContract, onBack: () -> Unit, onJoined: () ->
     var code by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
-    OverlayFrame("Join a shop", "Ask the owner for a 6-digit joining code", onBack) {
-        SurfaceCard {
-            FormField("Joining code", code, {
-                code = it.filter(Char::isDigit).take(6)
-                error = null
-                notice = null
-            }, "6-digit code", wholeNumber = true)
-            if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
-            if (notice != null) InfoBanner(notice.orEmpty())
-            PrimaryAction("Join shop", Modifier.fillMaxWidth()) {
-                when {
-                    code.length != 6 -> error = "Enter the 6-digit code shared by the shop owner."
-                    store.joinShop(code) -> onJoined()
-                    else -> notice = "Invitation verification is not connected yet. No shop access has been granted."
+    OverlayFrame("Join a shop", "Sign in and enter your 6-character family invite code", onBack) {
+        if (store.isPrototypePreview) {
+            SurfaceCard {
+                FormField("Joining code", code, {
+                    code = it.filter(Char::isDigit).take(6)
+                    error = null
+                    notice = null
+                }, "6-digit code", wholeNumber = true)
+                if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
+                if (notice != null) InfoBanner(notice.orEmpty())
+                PrimaryAction("Join shop", Modifier.fillMaxWidth()) {
+                    when {
+                        code.length != 6 -> error = "Enter the 6-digit code shared by the shop owner."
+                        store.joinShop(code) -> onJoined()
+                        else -> notice = "Invitation verification is not connected yet. No shop access has been granted."
+                    }
                 }
             }
+            InfoBanner("This screen previews code entry only. It cannot verify invitations or sync shop data, so entering a code does not grant access.")
+        } else {
+            CloudAccountSyncCard(
+                shopName = store.shopName,
+                shopPhone = store.shopPhone,
+                receiptHeader = store.receiptHeader,
+                receiptFooter = store.receiptFooter,
+                isPrototypePreview = false,
+                onShopLinked = {
+                    store.setupComplete = true
+                    onJoined()
+                },
+            )
         }
-        InfoBanner("This screen previews code entry only. It cannot verify invitations or sync shop data, so entering a code does not grant access.")
     }
 }
 
@@ -252,6 +268,7 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
     var generatedCode by remember { mutableStateOf<String?>(null) }
     var receiptHeader by remember { mutableStateOf(store.receiptHeader) }
     var receiptFooter by remember { mutableStateOf(store.receiptFooter) }
+    var shopUpiVpa by remember { mutableStateOf(store.shopUpiVpa) }
 
     var showAppLockDialog by remember { mutableStateOf(false) }
     var showCreatePassphraseDialog by remember { mutableStateOf(false) }
@@ -315,18 +332,20 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
             Text("Preview only: real invitations need server verification and shared-shop sync before another phone can access this shop.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         SurfaceCard {
-            SectionTitle("Receipt")
+            SectionTitle("Receipt & UPI")
             Text("Shop name: ${store.shopName}")
             FormField("Receipt header (optional)", receiptHeader, { receiptHeader = it }, "Store contact or short note")
             FormField("Receipt footer", receiptFooter, { receiptFooter = it }, "Thank you for shopping with us!")
+            FormField("Shop UPI ID (VPA, optional)", shopUpiVpa, { shopUpiVpa = it }, "e.g. sharmakirana@okaxis")
             PrimaryAction("Save receipt preferences", Modifier.fillMaxWidth()) {
                 store.updateReceiptPreferences(receiptHeader, receiptFooter)
+                store.shopUpiVpa = shopUpiVpa
                 if (store.isPrototypePreview) {
                     noticeTitle = "Preview only"
                     notice = "Receipt preferences updated in temporary preview data."
                 } else {
-                    noticeTitle = "Receipt preferences saved"
-                    notice = "Receipt header and footer saved locally."
+                    noticeTitle = "Preferences saved"
+                    notice = "Receipt header, footer, and shop UPI ID saved locally."
                 }
             }
         }
@@ -344,11 +363,11 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
         }
         SurfaceCard {
             SectionTitle("Free trial")
-            Text("${store.trialDaysRemaining}-day trial", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text("Try the shop workflow before choosing a plan. Plan activation and billing are not connected in this prototype.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("${store.trialDaysRemaining}-day free trial · No money asked", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text("Enjoy all billing, inventory, and family sync features free for 15 days — no payment or card required. Standard plan after trial is ₹100/month (Razorpay & multiple plans coming later).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SecondaryAction("Monthly plan", Modifier.weight(1f)) { noticeTitle = "Preview only"; notice = "Plan selection preview only. No payment has been taken." }
-                SecondaryAction("Annual plan", Modifier.weight(1f)) { noticeTitle = "Preview only"; notice = "Plan selection preview only. No payment has been taken." }
+                SecondaryAction("₹100/month plan", Modifier.weight(1f)) { noticeTitle = "Plan preview"; notice = "Standard plan: ₹100/month after your 15-day free trial. No money is collected during beta." }
+                SecondaryAction("Annual plan", Modifier.weight(1f)) { noticeTitle = "Plan preview"; notice = "Multi-plan options and Razorpay checkout will be enabled in the launch release." }
             }
         }
         SurfaceCard {
@@ -415,6 +434,7 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
             receiptHeader = store.receiptHeader,
             receiptFooter = store.receiptFooter,
             isPrototypePreview = store.isPrototypePreview,
+            onSyncApplied = { store.refreshFromStore() },
         )
         SurfaceCard {
             SectionTitle("Help and privacy")
@@ -1357,7 +1377,47 @@ fun PaymentPage(
             val customer = store.customer(customerId.orEmpty())
             if (customer != null) InfoBanner("This bill will be added to ${customer.name}'s customer balance.")
         }
-        if (method == "UPI") InfoBanner("Prototype only: this preview does not open a UPI app, send a payment request or confirm money received.")
+        if (method == "UPI") {
+            if (store.isPrototypePreview) {
+                InfoBanner("Prototype only: this preview does not open a UPI app, send a payment request or confirm money received.")
+            } else {
+                val context = LocalContext.current
+                var upiInput by remember(store.shopUpiVpa) { mutableStateOf(store.shopUpiVpa) }
+                SurfaceCard {
+                    Text("UPI QR & App Payment", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    if (UpiPaymentHelper.isValidVpa(upiInput)) {
+                        val upiUri = UpiPaymentHelper.buildUpiPayUri(
+                            vpa = upiInput,
+                            payeeName = store.shopName,
+                            amountPaise = total,
+                        )
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            UpiQrCodeView(upiUri = upiUri)
+                            Text("Scan with GPay / PhonePe / Paytm for ${moneyPaise(total)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        SecondaryAction("Open UPI app", Modifier.fillMaxWidth()) {
+                            if (!UpiPaymentHelper.launchUpiApp(context, upiUri)) {
+                                notice = "No UPI app is installed on this phone. Ask the customer to scan the QR above."
+                            }
+                        }
+                    } else {
+                        FormField("Shop UPI ID (VPA)", upiInput, { upiInput = it }, "e.g. sharmakirana@okaxis")
+                        SecondaryAction("Save UPI ID & show QR", Modifier.fillMaxWidth()) {
+                            if (UpiPaymentHelper.isValidVpa(upiInput)) {
+                                store.shopUpiVpa = upiInput
+                                notice = null
+                            } else {
+                                notice = "Enter a valid UPI ID (example: shopname@okaxis)."
+                            }
+                        }
+                    }
+                }
+            }
+        }
         InfoBanner("Demo checkout only. No real payment or permanent sale record will be created.")
         PrimaryAction("Complete demo sale", Modifier.fillMaxWidth(), enabled = total > 0L && (method != "Udhaar" || customerId != null) && (method != "Cash" || (cashAmountPaise != null && receivedPaise >= total))) {
             onComplete(method, customerId)

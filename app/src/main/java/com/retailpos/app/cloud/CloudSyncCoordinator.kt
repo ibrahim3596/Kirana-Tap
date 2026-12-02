@@ -2,7 +2,9 @@ package com.retailpos.app.cloud
 
 import android.content.Context
 import android.net.Uri
+import com.retailpos.app.database.CustomerLedgerEntryEntity
 import com.retailpos.app.database.RetailPosDatabase
+import com.retailpos.app.database.StockMovementEntity
 import com.retailpos.app.database.SyncOutboxEntity
 import com.retailpos.app.database.SyncStateEntity
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -13,7 +15,11 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import java.util.UUID
 
 data class CloudUiState(
@@ -36,15 +42,12 @@ class CloudSyncCoordinator(
 ) {
     private val prefs = context.applicationContext.getSharedPreferences("retailpos_cloud_prefs", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
+    private val outboxWriter = SyncOutboxWriter(db)
 
     private val _state = MutableStateFlow(loadInitialState())
     val state: StateFlow<CloudUiState> = _state.asStateFlow()
 
-    val deviceId: String by lazy {
-        prefs.getString(KEY_DEVICE_ID, null) ?: UUID.randomUUID().toString().also { id ->
-            prefs.edit().putString(KEY_DEVICE_ID, id).apply()
-        }
-    }
+    val deviceId: String get() = outboxWriter.deviceId()
 
     private fun loadInitialState(): CloudUiState {
         val session = prefs.getString(KEY_SESSION, null)?.let { raw ->
@@ -76,8 +79,10 @@ class CloudSyncCoordinator(
     private fun saveLinkedShop(shop: CloudShopInfo?) {
         if (shop == null) {
             prefs.edit().remove(KEY_SHOP).apply()
+            outboxWriter.setLinkedShopId(null)
         } else {
             prefs.edit().putString(KEY_SHOP, json.encodeToString(shop)).apply()
+            outboxWriter.setLinkedShopId(shop.id)
         }
         _state.value = _state.value.copy(linkedShop = shop)
     }
@@ -290,12 +295,13 @@ class CloudSyncCoordinator(
         }
 
         val nowMs = System.currentTimeMillis()
+        val pulledStock = (stockPull as CloudResult.Success<JsonArray>).value
+        val pulledLedger = (ledgerPull as CloudResult.Success<JsonArray>).value
+        val appliedCounts = applyRemoteDeltas(pulledStock, pulledLedger)
         db.syncDao().putState(SyncStateEntity(STATE_LAST_SYNC_MS, nowMs.toString()))
         refreshMembersInternal(session, shop.id)
 
-        val pulledStockCount = (stockPull as CloudResult.Success<JsonArray>).value.size
-        val pulledLedgerCount = (ledgerPull as CloudResult.Success<JsonArray>).value.size
-        val summary = "Synced: pushed $pushedCount changes, pulled $pulledStockCount stock & $pulledLedgerCount ledger movements."
+        val summary = "Synced: pushed $pushedCount changes, applied ${appliedCounts.first} stock & ${appliedCounts.second} ledger deltas."
         _state.value = _state.value.copy(
             isBusy = false,
             pendingOutboxCount = db.syncDao().pendingCount(),
@@ -303,6 +309,81 @@ class CloudSyncCoordinator(
             statusMessage = summary,
         )
         return CloudResult.Success(summary)
+    }
+
+    private fun applyRemoteDeltas(
+        stockRows: JsonArray,
+        ledgerRows: JsonArray,
+    ): Pair<Int, Int> {
+        var appliedStock = 0
+        var appliedLedger = 0
+        val localDevice = deviceId
+
+        db.runInTransaction {
+            val productDao = db.productDao()
+            var nextMovOrder = productDao.maxMovementSortOrder()
+            stockRows.forEach { el ->
+                val obj = el as? JsonObject ?: return@forEach
+                val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return@forEach
+                val remoteDevice = obj["device_id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                if (remoteDevice == localDevice || productDao.hasMovement(id)) return@forEach
+                val productId = obj["product_id"]?.jsonPrimitive?.contentOrNull ?: return@forEach
+                val delta = obj["delta"]?.jsonPrimitive?.doubleOrNull ?: return@forEach
+                val reason = obj["reason"]?.jsonPrimitive?.contentOrNull ?: "Remote sync"
+                val createdMs = obj["created_at_ms"]?.jsonPrimitive?.longOrNull ?: System.currentTimeMillis()
+                val existingProduct = productDao.getById(productId)
+                if (existingProduct != null) {
+                    productDao.upsertProduct(existingProduct.copy(stock = existingProduct.stock + delta))
+                    nextMovOrder += 1L
+                    productDao.insertMovement(
+                        StockMovementEntity(
+                            id = id,
+                            productId = productId,
+                            productName = existingProduct.name,
+                            description = reason,
+                            quantityDelta = delta,
+                            createdAtEpochMs = createdMs,
+                            sortOrder = nextMovOrder,
+                        )
+                    )
+                    appliedStock += 1
+                }
+            }
+
+            val customerDao = db.customerDao()
+            var nextLedgerOrder = customerDao.maxLedgerSortOrder()
+            ledgerRows.forEach { el ->
+                val obj = el as? JsonObject ?: return@forEach
+                val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return@forEach
+                val remoteDevice = obj["device_id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                if (remoteDevice == localDevice || customerDao.hasLedgerEntry(id)) return@forEach
+                val customerId = obj["customer_id"]?.jsonPrimitive?.contentOrNull ?: return@forEach
+                val deltaPaise = obj["delta_paise"]?.jsonPrimitive?.longOrNull ?: return@forEach
+                val kind = obj["kind"]?.jsonPrimitive?.contentOrNull ?: "credit"
+                val note = obj["note"]?.jsonPrimitive?.contentOrNull ?: "Remote sync"
+                val refId = obj["ref_id"]?.jsonPrimitive?.contentOrNull
+                val createdMs = obj["created_at_ms"]?.jsonPrimitive?.longOrNull ?: System.currentTimeMillis()
+                val existingCustomer = customerDao.getById(customerId)
+                if (existingCustomer != null) {
+                    customerDao.upsert(existingCustomer.copy(balancePaise = existingCustomer.balancePaise + deltaPaise))
+                    nextLedgerOrder += 1L
+                    customerDao.insertLedgerEntry(
+                        CustomerLedgerEntryEntity(
+                            id = id,
+                            customerId = customerId,
+                            kind = kind,
+                            title = note,
+                            amountPaise = deltaPaise,
+                            billNumber = refId,
+                            createdAtEpochMs = createdMs,
+                            sortOrder = nextLedgerOrder,
+                        )
+                    )
+                    appliedLedger += 1
+                }
+            }
+        }
+        return appliedStock to appliedLedger
     }
 
     private suspend fun refreshMembersInternal(session: SupabaseSession, shopId: String) {

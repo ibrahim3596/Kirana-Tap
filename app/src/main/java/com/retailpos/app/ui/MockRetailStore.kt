@@ -141,11 +141,14 @@ class RetailMockStore : RetailStoreContract {
     override var selectedLanguage by mutableStateOf("English")
     override var joiningCode by mutableStateOf<String?>(null)
     override var joinedShopCode by mutableStateOf<String?>(null)
-    override var trialDaysRemaining by mutableStateOf(30)
+    override var trialDaysRemaining by mutableStateOf(15)
     override var searchQuery by mutableStateOf("")
     override var lastReceiptId by mutableStateOf<String?>(null)
     override var billDiscountPaise by mutableStateOf(0L)
     override var sellNotice by mutableStateOf<String?>(null)
+    override var shopUpiVpa by mutableStateOf("")
+
+    override fun refreshFromStore() {}
 
     override val products = mutableStateListOf(
         DemoProduct("p1", "Maggi 2-Minute Noodles", "Maggi", "8901058001234", "pc", 1400, 1050, 113.0, 12.0, "🍜", "Packaged"),

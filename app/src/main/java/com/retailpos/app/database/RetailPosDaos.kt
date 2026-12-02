@@ -57,6 +57,9 @@ interface ProductDao {
     @Query("SELECT COALESCE(MAX(sortOrder), 0) FROM stock_movements")
     fun maxMovementSortOrder(): Long
 
+    @Query("SELECT EXISTS(SELECT 1 FROM stock_movements WHERE id = :id)")
+    fun hasMovement(id: String): Boolean
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun insertMovement(movement: StockMovementEntity)
 
@@ -98,6 +101,9 @@ interface CustomerDao {
 
     @Query("SELECT COALESCE(MAX(sortOrder), 0) FROM customer_ledger_entries")
     fun maxLedgerSortOrder(): Long
+
+    @Query("SELECT EXISTS(SELECT 1 FROM customer_ledger_entries WHERE id = :id)")
+    fun hasLedgerEntry(id: String): Boolean
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun insertLedgerEntry(entry: CustomerLedgerEntryEntity)

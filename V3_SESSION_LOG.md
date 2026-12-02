@@ -624,3 +624,18 @@ A source-level compact-layout audit found selector rows whose combined button wi
   - `SupabaseClient` & `HttpSupabaseTransport`: Phone OTP (`SMS` and `WhatsApp` channels via `/auth/v1/otp` & `/auth/v1/verify`), Google (Gmail) OAuth (`/auth/v1/authorize?provider=google` + `retailpos://auth/callback`), shop/invite RPCs, and PostgREST append-only upsert/pull.
   - `CloudSyncCoordinator` & `CloudAccountSyncCard` wired into `MorePage`.
 - **Local Verification:** `:app:testDebugUnitTest` (including `SupabaseClientTest`), `:app:assembleDebug`, `:app:lintDebug`, and `:app:compileDebugAndroidTestKotlin` all passed locally (`BUILD SUCCESSFUL`).
+
+
+### Eighteenth update — Outbox/Delta Sync Wiring, UPI QR Checkout, Family Join Onboarding, CSV Exports & 15-Day Trial (Verified Locally)
+- **Room Outbox & Delta Sync Wiring:**
+  - Added `hasMovement(id)` / `hasLedgerEntry(id)` to `RetailPosDaos.kt`, `SyncOutboxWriter.kt`, and `insertAndQueueMovement` / `insertAndQueueLedgerEntry` + `refreshFromStore()` in `RoomRetailStore.kt`.
+  - Updated `CloudSyncCoordinator.syncNow()` with `applyRemoteDeltas(...)` to idempotently merge unseen remote `stock_movements` and `customer_ledger_entries` into Room transactions.
+- **UPI Counter Checkout (`UpiPaymentHelper.kt`):**
+  - Added `shopUpiVpa` to `RetailStoreContract` / `RoomRetailStore` / `RetailMockStore` and Settings UI.
+  - Implemented pure-Kotlin `QrCodeMatrix` + `UpiQrCodeView` and `upi://pay` app launcher in `PaymentPage` (preserving `UI-140` prototype preview test assertions).
+- **Family Onboarding & Subscription Display:**
+  - Wired `JoinShopPage` (in real mode) directly to `CloudAccountSyncCard` for Phone/WhatsApp OTP or Google sign-in + 6-character invite code verification.
+  - Updated trial defaults and UI copy to **15-day free trial (no money asked)** followed by **₹100/month** (Razorpay & multiple plans deferred until launch).
+- **CSV Reports Export (`ReportCsvExporter.kt`):**
+  - Added Sales Register, Stock Valuation, and Udhaar Ledger CSV exports (SAF Save + Share Sheet) in `ReportsTab`.
+- **Verification:** `UpiAndExportTest` + full local Gradle suite (`:app:testDebugUnitTest`, `:app:assembleDebug`, `:app:lintDebug`, `:app:compileDebugAndroidTestKotlin`) passed (`BUILD SUCCESSFUL`).
