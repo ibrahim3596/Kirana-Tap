@@ -1,8 +1,8 @@
 # RetailPOS V3 UI Review
 
-**Review date:** 30 November 2026  
-**Branch:** `rebuild/v3-foundation`  
-**Review type:** Source-level and automated prototype review
+**Review date:** 2 December 2026  
+**Branch:** `main` (`9d321f05da99c2cfa36e432de79eb4178148689f`, CI run `46764244266`)  
+**Review type:** Source-level, automated CI matrix (`compact` + `standard`), and exported screenshot visual review
 
 ## UI scope implemented
 
@@ -70,14 +70,23 @@ The following actions are preview-only and must not be represented as live integ
 
 The UI displays boundaries where relevant. Production persistence, secure authentication, sync, payment provider integration and migration work remain gated behind UI sign-off.
 
-## Remaining manual acceptance
+## Remaining manual acceptance and Stage A screenshot review (`46764244266`)
 
-The following require a physical Android device or emulator and are still open:
+Automated CI run `46764244266` on `9d321f05da99c2cfa36e432de79eb4178148689f` passed `:app:assembleDebug`, `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:compileDebugAndroidTestKotlin`, and `25/25` `:app:connectedDebugAndroidTest` journeys on both emulator profiles:
 
-- Tap through every screen and back route.
-- Check small and normal widths, large text/font scaling and scrolling.
-- Verify TalkBack labels, focus order, touch targets and color contrast.
-- Capture screenshots of all screens and major states.
-- Run the full owner journey on one device, then repeat on a second device after verified sync exists.
+- **`compact`** (`900x1600`, `440 dpi`, `font_scale = 1.3`): `25/25` passed (`2389.366s`), `47/47` valid PNG screenshots extracted (`retailpos-v3-ui-screenshots-compact`).
+- **`standard`** (default dimensions, `font_scale = 1.0`): `25/25` passed (`2625.672s`), `47/47` valid PNG screenshots extracted (`retailpos-v3-ui-screenshots-standard`).
 
-No physical-device screenshot or hardware-scanner test is claimed by this review.
+Visual inspection of the exported PNGs confirmed clean hierarchy, readable contrast, synchronized frames, zero ANR modals, unclipped two-row cart lines, and complete unclipped bottom-navigation labels (`Home`, `Bill`, `Items`, `Stock`, `Udhaar`, `Sales`) on `compact`. Non-blocking minor polish observations on `compact` (`1.3x` font scale):
+
+- In `capture-low-confidence.png`, the secondary camera-placeholder caption inside the fixed `150.dp` box clips slightly at the bottom at `1.3x` font scale (primary controls and review fields remain legible).
+- In `expense-entry.png`, the `"Bank"` payment-method chip wraps onto two lines (`"Ba\nnk"`) in the 3-chip row.
+- Singular/plural minor copy (`"1 items"`, `"1 entries"`) remains in count summaries.
+
+The following require physical Android hardware or post-sign-off integration stages and remain open:
+
+- Verify live TalkBack labels, focus order, and ergonomics on a physical Android device.
+- Test CameraX barcode scanning and ML Kit/OCR capture under real lighting/camera hardware (`WL-018`, `WL-030`).
+- Test live WhatsApp handoffs, contact picker permissions, and second-phone sync after Stage B/Phase 4 (`WL-047`, `WL-048`, `WL-061`).
+
+No physical-device hardware test is claimed by this review; Stage A emulator and screenshot verification supports freezing screen contracts under `UI-140` before Stage B (`BE-001`..`BE-010`).

@@ -566,3 +566,12 @@ A source-level compact-layout audit found selector rows whose combined button wi
   - Replaced `UiObject`/`UiSelector.exists()` in `dismissSystemAnrDialogs()` with instant `UiDevice.findObject(By.textContains / By.text(Pattern))` snapshot queries (~10ms when no dialog is present).
   - Scrolled `sell-scroll` to `"New scanned item"` and called `.performScrollTo()` before asserting display at the end of `dashboardUnknownBarcodeCanBeSoldAndCompletedLater`.
 - Pending green CI across both `compact` and `standard` plus final screenshot inspection before `UI-140` sign-off.
+
+
+### Fourteenth update — Stage A green across compact and standard profiles; UI-140 screen contracts frozen
+- CI run `46764244266` on `main` (`9d321f05da99c2cfa36e432de79eb4178148689f`) completed with `success` across both emulator matrix profiles:
+  - `Build and test V3 (compact)` (`900x1600`, `440 dpi`, `font_scale=1.3`): `assembleDebug`, `testDebugUnitTest`, `lintDebug`, `compileDebugAndroidTestKotlin`, and `25/25` `connectedDebugAndroidTest` passed (`2389.366s`, `0` failures/errors/skipped), exporting `47/47` valid PNG screenshots.
+  - `Build and test V3 (standard)`: all static checks and `25/25` `connectedDebugAndroidTest` journeys passed (`2625.672s`, `0` failures/errors/skipped), exporting `47/47` valid PNG screenshots.
+- Downloaded and visually inspected exported `compact` and `standard` screenshots from run `46764244266`, confirming zero ANR dialogs, current rendered frames, and unclipped bottom-navigation `"Udhaar"` labels at `1.3x` font scale.
+- Updated `docs/REBUILD_V3_UI_CHECKLIST.md` (`UI-130`–`UI-132`, `UI-134`, `UI-136`, `UI-137`, `UI-140`, `WL-060`, `WL-063`, `WL-064` complete with `UI-135` live hardware TalkBack and Stage B/hardware tasks explicitly open) and `docs/REBUILD_V3_UI_REVIEW.md`.
+- Ready to begin Stage B (`BE-001`..`BE-010`: domain/paise/costing policies, Room schema + migrations, repositories, process-death cart recovery, encrypted backup, and verified state integration) on approval.
