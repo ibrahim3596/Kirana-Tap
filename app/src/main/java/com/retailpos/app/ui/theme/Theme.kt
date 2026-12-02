@@ -12,20 +12,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 /**
- * RetailPOS V3 visual language.
+ * RetailPOS V3 visual language (Emerald & Saffron POS).
  *
- * Warm orange is reserved for primary counter actions; teal is the supporting action
- * colour and green communicates successful/positive shop states.
+ * Emerald communicates trusted shop accounting & stock health; deep saffron
+ * highlights primary counter actions with WCAG AA >= 4.5:1 contrast.
  */
 object RetailPalette {
-    val Orange = Color(0xFFE87524)
-    val OrangeDeep = Color(0xFFB94F12)
-    val Teal = Color(0xFF176B62)
-    val Green = Color(0xFF287A4C)
-    val Ink = Color(0xFF202833)
-    val Muted = Color(0xFF68717D)
-    val Canvas = Color(0xFFF6F5F1)
-    val Border = Color(0xFFE4E1DA)
+    val Emerald = Color(0xFF059669)
+    val EmeraldDeep = Color(0xFF047857)
+    val Saffron = Color(0xFFEA580C)
+    val SaffronDeep = Color(0xFFC2410C)
+    val Ink = Color(0xFF0B2E26)
+    val Muted = Color(0xFF475569)
+    val Canvas = Color(0xFFF3FAF7)
+    val Border = Color(0xFFCCE6DB)
 }
 
 object RetailSpacing {
@@ -52,57 +52,57 @@ object RetailRadii {
 }
 
 object RetailElevation {
-    val card = 1.dp
-    val raised = 3.dp
+    val card = 2.dp
+    val raised = 4.dp
     val modal = 8.dp
 }
 
 private val LightColors = lightColorScheme(
-    primary = RetailPalette.OrangeDeep,
+    primary = RetailPalette.EmeraldDeep,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFFFE6D6),
-    onPrimaryContainer = Color(0xFF5B280B),
-    secondary = RetailPalette.Teal,
+    primaryContainer = Color(0xFFD1FAE5),
+    onPrimaryContainer = Color(0xFF064E3B),
+    secondary = RetailPalette.SaffronDeep,
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFDDEFEA),
-    onSecondaryContainer = Color(0xFF103D38),
-    tertiary = RetailPalette.Green,
+    secondaryContainer = Color(0xFFE6F4EE),
+    onSecondaryContainer = Color(0xFF064E3B),
+    tertiary = RetailPalette.EmeraldDeep,
     onTertiary = Color.White,
     background = RetailPalette.Canvas,
     onBackground = RetailPalette.Ink,
     surface = Color.White,
     onSurface = RetailPalette.Ink,
-    surfaceVariant = Color(0xFFF0EEE8),
+    surfaceVariant = Color(0xFFEAF5F0),
     onSurfaceVariant = RetailPalette.Muted,
-    outline = Color(0xFFCBC7BE),
+    outline = Color(0xFF94C5B3),
     outlineVariant = RetailPalette.Border,
-    error = Color(0xFFB42318),
-    errorContainer = Color(0xFFFEE4E2),
-    onErrorContainer = Color(0xFF7A271A)
+    error = Color(0xFFDC2626),
+    errorContainer = Color(0xFFFEE2E2),
+    onErrorContainer = Color(0xFF7F1D1D)
 )
 
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFFFFB27A),
-    onPrimary = Color(0xFF512006),
-    primaryContainer = Color(0xFF783A12),
-    onPrimaryContainer = Color(0xFFFFE6D6),
-    secondary = Color(0xFF8CD5C9),
-    onSecondary = Color(0xFF073D37),
-    secondaryContainer = Color(0xFF15564E),
-    onSecondaryContainer = Color(0xFFDDEFEA),
-    tertiary = Color(0xFF88D5A5),
-    onTertiary = Color(0xFF063D23),
-    background = Color(0xFF141A20),
-    onBackground = Color(0xFFF1F2F3),
-    surface = Color(0xFF1C252D),
-    onSurface = Color(0xFFF1F2F3),
-    surfaceVariant = Color(0xFF2A333B),
-    onSurfaceVariant = Color(0xFFB7C0C8),
-    outline = Color(0xFF59636C),
-    outlineVariant = Color(0xFF3B454E),
-    error = Color(0xFFFFB4AB),
-    errorContainer = Color(0xFF601410),
-    onErrorContainer = Color(0xFFFEE4E2)
+    primary = Color(0xFF34D399),
+    onPrimary = Color(0xFF042F22),
+    primaryContainer = Color(0xFF065F46),
+    onPrimaryContainer = Color(0xFFD1FAE5),
+    secondary = Color(0xFFFB923C),
+    onSecondary = Color(0xFF3B1804),
+    secondaryContainer = Color(0xFF164E3B),
+    onSecondaryContainer = Color(0xFFD1FAE5),
+    tertiary = Color(0xFF6EE7B7),
+    onTertiary = Color(0xFF042F22),
+    background = Color(0xFF0C1612),
+    onBackground = Color(0xFFECFDF5),
+    surface = Color(0xFF13221C),
+    onSurface = Color(0xFFECFDF5),
+    surfaceVariant = Color(0xFF1C3128),
+    onSurfaceVariant = Color(0xFFA7C4B8),
+    outline = Color(0xFF476B5D),
+    outlineVariant = Color(0xFF29453A),
+    error = Color(0xFFFCA5A5),
+    errorContainer = Color(0xFF7F1D1D),
+    onErrorContainer = Color(0xFFFEE2E2)
 )
 
 private val AppTypography = Typography().run {

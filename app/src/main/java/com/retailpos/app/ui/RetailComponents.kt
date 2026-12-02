@@ -1,5 +1,6 @@
 package com.retailpos.app.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -14,10 +15,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Inbox
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -116,6 +121,7 @@ fun SurfaceCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(RetailRadii.card),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)),
         elevation = CardDefaults.cardElevation(defaultElevation = RetailElevation.card)
     ) { Column(modifier = Modifier.padding(RetailSpacing.md)) { content() } }
 }
@@ -203,7 +209,12 @@ fun EmptyPanel(title: String, message: String, action: String? = null, onAction:
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text("○", modifier = Modifier.clearAndSetSemantics {}, fontSize = 32.sp, color = MaterialTheme.colorScheme.primary)
+            Icon(
+                imageVector = Icons.Rounded.Inbox,
+                contentDescription = null,
+                modifier = Modifier.size(34.dp).clearAndSetSemantics {},
+                tint = MaterialTheme.colorScheme.primary
+            )
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (action != null && onAction != null) TextButton(onClick = onAction) { Text(action) }
@@ -220,8 +231,15 @@ fun MutedText(text: String, modifier: Modifier = Modifier) {
 fun InfoBanner(text: String, modifier: Modifier = Modifier) {
     Row(
         modifier = modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(RetailRadii.field)).padding(RetailSpacing.sm),
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        Icon(
+            imageVector = Icons.Rounded.Info,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp).clearAndSetSemantics {},
+            tint = MaterialTheme.colorScheme.onSecondaryContainer
+        )
         Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
     }
 }

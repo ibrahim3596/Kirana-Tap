@@ -49,6 +49,7 @@ ksp {
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2025.12.01")
     val roomVersion = "2.8.5"
+    val cameraXVersion = "1.4.2"
     implementation(composeBom)
 
     implementation("androidx.core:core-ktx:1.18.0")
@@ -58,6 +59,12 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.biometric:biometric:1.1.0")
+    implementation("androidx.camera:camera-core:$cameraXVersion")
+    implementation("androidx.camera:camera-camera2:$cameraXVersion")
+    implementation("androidx.camera:camera-lifecycle:$cameraXVersion")
+    implementation("androidx.camera:camera-view:$cameraXVersion")
+    implementation("com.google.mlkit:barcode-scanning:17.3.0")
+    implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("androidx.room:room-runtime:$roomVersion")
     implementation("androidx.room:room-ktx:$roomVersion")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")

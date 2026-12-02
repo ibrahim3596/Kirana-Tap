@@ -4,6 +4,14 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -14,19 +22,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.sp
 import com.retailpos.app.data.RetailStoreProvider
 
-enum class MainTab(val label: String, val symbol: String) {
-    Home("Home", "⌂"),
-    Sell("Bill", "＋"),
-    Products("Items", "▦"),
-    Stock("Stock", "▤"),
-    Customers("Udhaar", "♡"),
-    Reports("Sales", "▥")
+enum class MainTab(val label: String, val icon: ImageVector) {
+    Home("Home", Icons.Rounded.Home),
+    Sell("Bill", Icons.Rounded.QrCodeScanner),
+    Products("Items", Icons.Rounded.Inventory2),
+    Stock("Stock", Icons.Rounded.Layers),
+    Customers("Udhaar", Icons.Rounded.AccountBalanceWallet),
+    Reports("Sales", Icons.Rounded.BarChart)
 }
 
 sealed interface RetailOverlay {
@@ -109,7 +118,7 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
                                 selectedTab = tab
                                 store.searchQuery = ""
                             },
-                            icon = { Text(tab.symbol, modifier = Modifier.clearAndSetSemantics {}) },
+                            icon = { Icon(tab.icon, contentDescription = null, modifier = Modifier.clearAndSetSemantics {}) },
                             label = { Text(tab.label, maxLines = 1, softWrap = false, fontSize = navLabelFontSize) }
                         )
                     }

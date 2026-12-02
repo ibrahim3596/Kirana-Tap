@@ -1,0 +1,467 @@
+package com.retailpos.app.camera
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.os.SystemClock
+import android.view.ViewGroup
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.Camera
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.FlashlightOff
+import androidx.compose.material.icons.rounded.FlashlightOn
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.google.mlkit.vision.barcode.BarcodeScannerOptions
+import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.retailpos.app.domain.RetailUnits
+import com.retailpos.app.ui.theme.RetailRadii
+import com.retailpos.app.ui.theme.RetailSpacing
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+
+private const val DUPLICATE_SCAN_COOLDOWN_MS = 1_500L
+
+@Composable
+fun LiveBarcodeScannerCard(
+    title: String,
+    subtitle: String,
+    heightDp: Int = 220,
+    onBarcodeDetected: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val haptic = LocalHapticFeedback.current
+    val latestCallback by rememberUpdatedState(onBarcodeDetected)
+
+    var hasCameraPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var cameraUnavailable by remember { mutableStateOf(false) }
+    var torchEnabled by remember { mutableStateOf(false) }
+    var boundCamera by remember { mutableStateOf<Camera?>(null) }
+    var lastCode by remember { mutableStateOf<String?>(null) }
+    var lastScanAtMs by remember { mutableLongStateOf(0L) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasCameraPermission = granted
+    }
+
+    val toneGenerator = remember {
+        runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 60) }.getOrNull()
+    }
+    DisposableEffect(Unit) {
+        onDispose { toneGenerator?.release() }
+    }
+
+    if (!hasCameraPermission || cameraUnavailable) {
+        CameraFallbackCard(
+            title = title,
+            subtitle = if (cameraUnavailable) "No camera lens detected · use manual entry below." else subtitle,
+            isCapture = false,
+            heightDp = heightDp,
+            showGrantButton = !hasCameraPermission,
+            onGrantCamera = { permissionLauncher.launch(Manifest.permission.CAMERA) }
+        )
+        return
+    }
+
+    val executor = remember { Executors.newSingleThreadExecutor() }
+    val barcodeClient = remember {
+        val options = BarcodeScannerOptions.Builder()
+            .setBarcodeFormats(
+                Barcode.FORMAT_EAN_13,
+                Barcode.FORMAT_EAN_8,
+                Barcode.FORMAT_UPC_A,
+                Barcode.FORMAT_UPC_E,
+                Barcode.FORMAT_CODE_128
+            )
+            .build()
+        BarcodeScanning.getClient(options)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            barcodeClient.close()
+            executor.shutdown()
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(heightDp.dp)
+            .clip(RoundedCornerShape(RetailRadii.card))
+    ) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                PreviewView(ctx).apply {
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    scaleType = PreviewView.ScaleType.FILL_CENTER
+                }
+            },
+            update = { previewView ->
+                bindCameraAnalysis(
+                    context = context,
+                    lifecycleOwner = lifecycleOwner,
+                    previewView = previewView,
+                    executor = executor,
+                    onCameraBound = { camera -> boundCamera = camera },
+                    onCameraFailed = { cameraUnavailable = true }
+                ) { imageProxy ->
+                    analyzeBarcodeFrame(imageProxy, barcodeClient) { detected ->
+                        val now = SystemClock.elapsedRealtime()
+                        if (detected != lastCode || now - lastScanAtMs >= DUPLICATE_SCAN_COOLDOWN_MS) {
+                            lastCode = detected
+                            lastScanAtMs = now
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            runCatching { toneGenerator?.startTone(ToneGenerator.TONE_PROP_BEEP, 90) }
+                            latestCallback(detected)
+                        }
+                    }
+                }
+            }
+        )
+
+        if (boundCamera?.cameraInfo?.hasFlashUnit() == true) {
+            IconButton(
+                onClick = {
+                    val next = !torchEnabled
+                    torchEnabled = next
+                    boundCamera?.cameraControl?.enableTorch(next)
+                },
+                colors = IconButtonDefaults.iconButtonColors(
+                    containerColor = Color.Black.copy(alpha = 0.55f),
+                    contentColor = Color.White
+                ),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(10.dp)
+            ) {
+                Icon(
+                    imageVector = if (torchEnabled) Icons.Rounded.FlashlightOn else Icons.Rounded.FlashlightOff,
+                    contentDescription = if (torchEnabled) "Turn off flash" else "Turn on flash"
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun LiveProductCaptureCard(
+    title: String,
+    subtitle: String,
+    captureTriggerSeq: Int,
+    onResult: (ParsedProductSuggestion) -> Unit,
+    onCaptureUnavailable: () -> Unit
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val latestOnResult by rememberUpdatedState(onResult)
+    val latestOnUnavailable by rememberUpdatedState(onCaptureUnavailable)
+
+    var hasCameraPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var cameraUnavailable by remember { mutableStateOf(false) }
+    val pendingCapture = remember { AtomicBoolean(false) }
+    var lastHandledSeq by remember { mutableStateOf(captureTriggerSeq) }
+
+    if (captureTriggerSeq > lastHandledSeq) {
+        lastHandledSeq = captureTriggerSeq
+        if (!hasCameraPermission || cameraUnavailable) {
+            latestOnUnavailable()
+        } else {
+            pendingCapture.set(true)
+        }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasCameraPermission = granted
+    }
+
+    if (!hasCameraPermission || cameraUnavailable) {
+        CameraFallbackCard(
+            title = title,
+            subtitle = if (cameraUnavailable) "No camera lens detected · use sample recognition below." else subtitle,
+            isCapture = true,
+            heightDp = 160,
+            showGrantButton = !hasCameraPermission,
+            onGrantCamera = { permissionLauncher.launch(Manifest.permission.CAMERA) }
+        )
+        return
+    }
+
+    val executor = remember { Executors.newSingleThreadExecutor() }
+    val barcodeClient = remember {
+        val options = BarcodeScannerOptions.Builder()
+            .setBarcodeFormats(
+                Barcode.FORMAT_EAN_13,
+                Barcode.FORMAT_EAN_8,
+                Barcode.FORMAT_UPC_A,
+                Barcode.FORMAT_UPC_E,
+                Barcode.FORMAT_CODE_128
+            )
+            .build()
+        BarcodeScanning.getClient(options)
+    }
+    val textClient = remember { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            barcodeClient.close()
+            textClient.close()
+            executor.shutdown()
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(180.dp)
+            .clip(RoundedCornerShape(RetailRadii.card))
+    ) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                PreviewView(ctx).apply {
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    scaleType = PreviewView.ScaleType.FILL_CENTER
+                }
+            },
+            update = { previewView ->
+                bindCameraAnalysis(
+                    context = context,
+                    lifecycleOwner = lifecycleOwner,
+                    previewView = previewView,
+                    executor = executor,
+                    onCameraBound = {},
+                    onCameraFailed = { cameraUnavailable = true }
+                ) { imageProxy ->
+                    if (!pendingCapture.compareAndSet(true, false)) {
+                        imageProxy.close()
+                        return@bindCameraAnalysis
+                    }
+                    analyzeProductPackFrame(imageProxy, barcodeClient, textClient, latestOnResult)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun CameraFallbackCard(
+    title: String,
+    subtitle: String,
+    isCapture: Boolean,
+    heightDp: Int,
+    showGrantButton: Boolean,
+    onGrantCamera: () -> Unit
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        shape = RoundedCornerShape(RetailRadii.card),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(heightDp.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(RetailSpacing.md),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = if (isCapture) Icons.Rounded.PhotoCamera else Icons.Rounded.QrCodeScanner,
+                contentDescription = null,
+                modifier = Modifier.size(36.dp),
+                tint = MaterialTheme.colorScheme.primary
+            )
+            Text(title, fontWeight = FontWeight.Bold)
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (showGrantButton) {
+                Row(horizontalArrangement = Arrangement.Center) {
+                    TextButton(onClick = onGrantCamera) {
+                        Text("Enable camera")
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun bindCameraAnalysis(
+    context: Context,
+    lifecycleOwner: androidx.lifecycle.LifecycleOwner,
+    previewView: PreviewView,
+    executor: java.util.concurrent.ExecutorService,
+    onCameraBound: (Camera) -> Unit,
+    onCameraFailed: () -> Unit,
+    analyzer: (ImageProxy) -> Unit
+) {
+    val providerFuture = ProcessCameraProvider.getInstance(context)
+    providerFuture.addListener(
+        {
+            runCatching {
+                val cameraProvider = providerFuture.get()
+                if (!cameraProvider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)) {
+                    onCameraFailed()
+                    return@addListener
+                }
+                val preview = Preview.Builder().build().also {
+                    it.surfaceProvider = previewView.surfaceProvider
+                }
+                val analysis = ImageAnalysis.Builder()
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    .build()
+                    .also { it.setAnalyzer(executor, analyzer) }
+                cameraProvider.unbindAll()
+                val camera = cameraProvider.bindToLifecycle(
+                    lifecycleOwner,
+                    CameraSelector.DEFAULT_BACK_CAMERA,
+                    preview,
+                    analysis
+                )
+                onCameraBound(camera)
+            }.onFailure {
+                onCameraFailed()
+            }
+        },
+        ContextCompat.getMainExecutor(context)
+    )
+}
+
+@androidx.annotation.OptIn(androidx.camera.core.ExperimentalGetImage::class)
+private fun analyzeBarcodeFrame(
+    imageProxy: ImageProxy,
+    scanner: com.google.mlkit.vision.barcode.BarcodeScanner,
+    onBarcode: (String) -> Unit
+) {
+    val mediaImage = imageProxy.image
+    if (mediaImage == null) {
+        imageProxy.close()
+        return
+    }
+    val inputImage = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
+    scanner.process(inputImage)
+        .addOnSuccessListener { barcodes ->
+            val match = barcodes.firstNotNullOfOrNull { item ->
+                item.rawValue?.trim()?.takeIf { RetailUnits.isValidRetailBarcode(it) }
+            }
+            if (match != null) onBarcode(match)
+        }
+        .addOnCompleteListener {
+            imageProxy.close()
+        }
+}
+
+@androidx.annotation.OptIn(androidx.camera.core.ExperimentalGetImage::class)
+private fun analyzeProductPackFrame(
+    imageProxy: ImageProxy,
+    barcodeClient: com.google.mlkit.vision.barcode.BarcodeScanner,
+    textClient: com.google.mlkit.vision.text.TextRecognizer,
+    onResult: (ParsedProductSuggestion) -> Unit
+) {
+    val mediaImage = imageProxy.image
+    if (mediaImage == null) {
+        imageProxy.close()
+        onResult(ProductOcrParser.parse(emptyList(), null))
+        return
+    }
+    val inputImage = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
+    var detectedBarcode: String? = null
+    barcodeClient.process(inputImage)
+        .addOnSuccessListener { barcodes ->
+            detectedBarcode = barcodes.firstNotNullOfOrNull { item ->
+                item.rawValue?.trim()?.takeIf { RetailUnits.isValidRetailBarcode(it) }
+            }
+        }
+        .addOnCompleteListener {
+            textClient.process(inputImage)
+                .addOnSuccessListener { visionText ->
+                    val lines = visionText.textBlocks.flatMap { block ->
+                        block.lines.map { it.text }
+                    }
+                    onResult(ProductOcrParser.parse(lines, detectedBarcode))
+                }
+                .addOnFailureListener {
+                    onResult(ProductOcrParser.parse(emptyList(), detectedBarcode))
+                }
+                .addOnCompleteListener {
+                    imageProxy.close()
+                }
+        }
+}

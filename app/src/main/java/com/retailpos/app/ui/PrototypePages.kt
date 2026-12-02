@@ -23,8 +23,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
@@ -35,10 +33,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import com.retailpos.app.camera.LiveBarcodeScannerCard
+import com.retailpos.app.camera.LiveProductCaptureCard
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -809,16 +810,13 @@ fun BarcodeStockEntryPage(
 
     OverlayFrame("Stock Barcode Items", "Scan or enter a product barcode", onBack) {
         SurfaceCard {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                shape = RoundedCornerShape(RetailRadii.card),
-                modifier = Modifier.fillMaxWidth().height(130.dp)
-            ) {
-                Column(modifier = Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Text("▥", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.primary)
-                    Text("Barcode scanner preview", fontWeight = FontWeight.Bold)
-                    Text("Camera scanning will be connected after UI approval.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+            LiveBarcodeScannerCard(
+                title = "Barcode scanner preview",
+                subtitle = "Point camera at a product barcode or use manual entry below.",
+                heightDp = 150
+            ) { detected ->
+                barcode = detected
+                error = null
             }
             FormField("Barcode", barcode, { barcode = it }, "Scan or enter barcode")
             SecondaryAction("Simulate scan · Unknown item", Modifier.fillMaxWidth()) {
@@ -1023,17 +1021,21 @@ fun BarcodeScannerPage(
     var barcode by remember { mutableStateOf("8901058001234") }
     var error by remember { mutableStateOf<String?>(null) }
     val pendingMatch = store.pendingProductByBarcode(barcode)
-    OverlayFrame("Scan barcode", "Scanner preview · simulated in this UI stage", onBack) {
+    OverlayFrame("Scan barcode", "Point camera at a retail barcode or enter manually", onBack) {
         SurfaceCard {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                shape = RoundedCornerShape(RetailRadii.card),
-                modifier = Modifier.fillMaxWidth().height(220.dp)
-            ) {
-                Column(modifier = Modifier.fillMaxWidth().padding(RetailSpacing.lg), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Text("▥", style = MaterialTheme.typography.displayMedium, color = MaterialTheme.colorScheme.primary)
-                    Text("Barcode camera preview", fontWeight = FontWeight.Bold)
-                    Text("Place a product barcode inside the frame.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LiveBarcodeScannerCard(
+                title = "Barcode camera preview",
+                subtitle = "Place a product barcode inside the frame.",
+                heightDp = 220
+            ) { detected ->
+                barcode = detected
+                error = null
+                val match = store.productByBarcode(detected)
+                val pending = store.pendingProductByBarcode(detected)
+                when {
+                    match != null -> onKnownProduct(match.id)
+                    pending != null -> onKnownProduct(pending.id)
+                    else -> onUnknownBarcode(detected)
                 }
             }
             FormField("Test barcode value", barcode, { barcode = it }, "Enter or simulate barcode")
@@ -1095,24 +1097,39 @@ fun CaptureReviewPage(
     var confidence by remember { mutableStateOf("Medium confidence · review required") }
     var recognitionRunning by remember { mutableStateOf(false) }
     var recognitionReady by remember { mutableStateOf(false) }
+    var captureTriggerSeq by remember { mutableIntStateOf(0) }
     var notice by remember { mutableStateOf<String?>(null) }
     val existingBarcodeProduct = store.products.firstOrNull {
         barcode.isNotBlank() && it.barcode == barcode.trim() && !it.archived
     }
 
-    OverlayFrame("Product capture", "Camera and recognition are simulated in this UI stage", onBack) {
+    OverlayFrame("Product capture", "Camera barcode & on-device pack recognition", onBack) {
         SurfaceCard {
             Text("Capture a product pack", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                shape = RoundedCornerShape(RetailRadii.card),
-                modifier = Modifier.fillMaxWidth().height(150.dp)
-            ) {
-                Column(modifier = Modifier.fillMaxWidth().padding(RetailSpacing.lg), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Text("▧", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.primary)
-                    Text("Camera preview placeholder", fontWeight = FontWeight.SemiBold)
-                    Text("A real camera feed will be connected after UI sign-off.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LiveProductCaptureCard(
+                title = "Camera preview placeholder",
+                subtitle = "Point at a product pack and tap Capture & recognize.",
+                captureTriggerSeq = captureTriggerSeq,
+                onResult = { suggestion ->
+                    name = suggestion.name
+                    if (suggestion.brand.isNotBlank()) brand = suggestion.brand
+                    if (suggestion.packVariant.isNotBlank()) pack = suggestion.packVariant
+                    if (suggestion.barcode.isNotBlank()) barcode = suggestion.barcode
+                    if (suggestion.mrpPaise != null && suggestion.mrpPaise > 0L) {
+                        selling = formatRupeesInput(suggestion.mrpPaise)
+                    }
+                    confidence = suggestion.confidenceLabel
+                    recognitionRunning = false
+                    recognitionReady = true
+                },
+                onCaptureUnavailable = {
+                    recognitionReady = false
+                    recognitionRunning = true
                 }
+            )
+            PrimaryAction("Capture & recognize pack", Modifier.fillMaxWidth(), enabled = !recognitionRunning) {
+                recognitionReady = false
+                captureTriggerSeq += 1
             }
             Text("Try a sample result", style = MaterialTheme.typography.labelLarge)
             Column(verticalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
