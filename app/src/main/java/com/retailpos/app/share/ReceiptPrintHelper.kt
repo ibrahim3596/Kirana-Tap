@@ -1,0 +1,195 @@
+package com.retailpos.app.share
+
+import android.content.Context
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.graphics.pdf.PdfDocument
+import android.os.Bundle
+import android.os.CancellationSignal
+import android.os.ParcelFileDescriptor
+import android.print.PageRange
+import android.print.PrintAttributes
+import android.print.PrintDocumentAdapter
+import android.print.PrintDocumentInfo
+import android.print.PrintManager
+import android.print.pdf.PrintedPdfDocument
+import com.retailpos.app.ui.DemoBill
+import com.retailpos.app.ui.DemoCustomer
+import com.retailpos.app.ui.moneyPaise
+import com.retailpos.app.ui.quantityLabel
+import java.io.FileOutputStream
+import java.io.IOException
+import kotlin.math.roundToLong
+
+object ReceiptPrintHelper {
+    fun printReceipt(
+        context: Context,
+        shopName: String,
+        shopPhone: String,
+        receiptHeader: String,
+        receiptFooter: String,
+        bill: DemoBill,
+        customer: DemoCustomer?,
+    ): Boolean {
+        val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return false
+        val jobName = "$shopName Receipt ${bill.number}"
+        val adapter = ReceiptPrintAdapter(
+            context = context,
+            shopName = shopName,
+            shopPhone = shopPhone,
+            receiptHeader = receiptHeader,
+            receiptFooter = receiptFooter,
+            bill = bill,
+            customer = customer,
+        )
+        return runCatching {
+            printManager.print(jobName, adapter, PrintAttributes.Builder().build())
+            true
+        }.getOrDefault(false)
+    }
+
+    private class ReceiptPrintAdapter(
+        private val context: Context,
+        private val shopName: String,
+        private val shopPhone: String,
+        private val receiptHeader: String,
+        private val receiptFooter: String,
+        private val bill: DemoBill,
+        private val customer: DemoCustomer?,
+    ) : PrintDocumentAdapter() {
+        private var pdfDocument: PrintedPdfDocument? = null
+
+        override fun onLayout(
+            oldAttributes: PrintAttributes?,
+            newAttributes: PrintAttributes,
+            cancellationSignal: CancellationSignal?,
+            callback: LayoutResultCallback,
+            extras: Bundle?,
+        ) {
+            pdfDocument = PrintedPdfDocument(context, newAttributes)
+            if (cancellationSignal?.isCanceled == true) {
+                callback.onLayoutCancelled()
+                return
+            }
+            val info = PrintDocumentInfo.Builder("receipt_${bill.number}.pdf")
+                .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
+                .setPageCount(1)
+                .build()
+            callback.onLayoutFinished(info, true)
+        }
+
+        override fun onWrite(
+            pages: Array<out PageRange>,
+            destination: ParcelFileDescriptor,
+            cancellationSignal: CancellationSignal?,
+            callback: WriteResultCallback,
+        ) {
+            val doc = pdfDocument ?: run {
+                callback.onWriteFailed("Print document unavailable")
+                return
+            }
+            val page = doc.startPage(0)
+            if (cancellationSignal?.isCanceled == true) {
+                doc.close()
+                pdfDocument = null
+                callback.onWriteCancelled()
+                return
+            }
+            drawReceipt(page)
+            doc.finishPage(page)
+
+            try {
+                FileOutputStream(destination.fileDescriptor).use { out ->
+                    doc.writeTo(out)
+                }
+                callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
+            } catch (e: IOException) {
+                callback.onWriteFailed(e.message ?: "Failed to write PDF receipt")
+            } finally {
+                doc.close()
+                pdfDocument = null
+            }
+        }
+
+        private fun drawReceipt(page: PdfDocument.Page) {
+            val canvas = page.canvas
+            val left = 36f
+            val right = (page.info.pageWidth - 36).toFloat()
+            var y = 48f
+
+            val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = 18f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            }
+            val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = 11.5f
+            }
+            val boldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = 12f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            }
+            val rightBoldPaint = Paint(boldPaint).apply {
+                textAlign = Paint.Align.RIGHT
+            }
+            val rightBodyPaint = Paint(bodyPaint).apply {
+                textAlign = Paint.Align.RIGHT
+            }
+            val rulePaint = Paint().apply {
+                strokeWidth = 1f
+            }
+
+            canvas.drawText(shopName, left, y, titlePaint)
+            y += 18f
+            if (shopPhone.isNotBlank()) {
+                canvas.drawText("Phone: $shopPhone", left, y, bodyPaint)
+                y += 16f
+            }
+            if (receiptHeader.isNotBlank()) {
+                canvas.drawText(receiptHeader, left, y, bodyPaint)
+                y += 16f
+            }
+            canvas.drawText("Receipt: ${bill.number}  |  ${bill.dateLabel} ${bill.timeLabel}", left, y, bodyPaint)
+            y += 14f
+            canvas.drawLine(left, y, right, y, rulePaint)
+            y += 18f
+
+            bill.lines.forEach { line ->
+                val lineTotal = (line.unitPricePaise * line.quantity).roundToLong()
+                canvas.drawText(line.name, left, y, boldPaint)
+                canvas.drawText(moneyPaise(lineTotal), right, y, rightBoldPaint)
+                y += 15f
+                canvas.drawText(
+                    "${quantityLabel(line.quantity)} ${line.unit} x ${moneyPaise(line.unitPricePaise)}",
+                    left,
+                    y,
+                    bodyPaint,
+                )
+                y += 18f
+            }
+
+            canvas.drawLine(left, y, right, y, rulePaint)
+            y += 18f
+
+            if (bill.discountPaise > 0L) {
+                canvas.drawText("Bill discount", left, y, bodyPaint)
+                canvas.drawText("-${moneyPaise(bill.discountPaise)}", right, y, rightBodyPaint)
+                y += 16f
+            }
+
+            canvas.drawText("Total", left, y, boldPaint)
+            canvas.drawText(moneyPaise(bill.totalPaise), right, y, rightBoldPaint)
+            y += 18f
+            canvas.drawText("Payment: ${bill.method}", left, y, bodyPaint)
+            y += 16f
+
+            if (customer != null) {
+                canvas.drawText("Customer: ${customer.name} (${customer.phone})", left, y, bodyPaint)
+                y += 16f
+            }
+            if (receiptFooter.isNotBlank()) {
+                y += 8f
+                canvas.drawText(receiptFooter, left, y, bodyPaint)
+            }
+        }
+    }
+}

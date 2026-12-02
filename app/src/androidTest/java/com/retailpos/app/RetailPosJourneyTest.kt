@@ -332,14 +332,11 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Receipt").assertIsDisplayed()
         captureScreen("cash-receipt")
         composeRule.onNodeWithText("This is a temporary demo receipt, not a saved financial record.").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Share on WhatsApp (preview)").performScrollTo().performClick()
-        composeRule.onNodeWithText("Preview only").assertIsDisplayed()
-        composeRule.onNodeWithText("no message has been sent", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("OK").performClick()
-        composeRule.onNodeWithText("Reprint bill (preview)").performScrollTo().performClick()
-        composeRule.onNodeWithText("Preview only").assertIsDisplayed()
-        composeRule.onNodeWithText("reprinting does not create another sale", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("OK").performClick()
+        composeRule.onNodeWithText("Share on WhatsApp").performScrollTo().performClick()
+        composeRule.onNodeWithText("Share digital bill").assertIsDisplayed()
+        composeRule.onNodeWithText("Send via WhatsApp").assertIsDisplayed()
+        composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.onNodeWithText("Print / Save PDF").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -615,10 +612,10 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Open account").performScrollTo().performClick()
         captureScreen("customer-new-account")
         composeRule.onAllNodesWithText("Ayesha Rao")[0].assertIsDisplayed()
-        composeRule.onNodeWithText("Preview reminder").performScrollTo().performClick()
-        composeRule.onNodeWithText("Customer update").assertIsDisplayed()
-        composeRule.onNodeWithText("Preview only — no WhatsApp message was sent.", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("OK").performClick()
+        composeRule.onNodeWithText("Send WhatsApp reminder").performScrollTo().performClick()
+        composeRule.onNodeWithText("Confirm WhatsApp reminder").assertIsDisplayed()
+        composeRule.onNodeWithText("Open WhatsApp").assertIsDisplayed()
+        composeRule.onNodeWithText("Cancel").performClick()
     }
 
     @Test

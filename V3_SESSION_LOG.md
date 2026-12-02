@@ -600,3 +600,15 @@ A source-level compact-layout audit found selector rows whose combined button wi
   - Store contract & UI wiring (`RetailStoreContract`, `RoomRetailStore`, `RetailStoreProvider`, `RetailPosApp`, `MainActivity`, `MainTabs`, `PrototypePages`): wired real Room persistence, idempotent checkout tokens, `WL-028` active cart persistence across restarts, multi-barcode aliases, pending-item cost backfill, period epoch filtering, App Lock gate/dialog, and SAF `.rpos` backup/restore dialogs while keeping `RetailMockStore` behind `RetailStoreProvider.testOverrideMode` for `RetailPosJourneyTest`.
   - Verification (`RoomPersistenceAndSecurityTest`): added schema v1 `MigrationTestHelper`, cart restart/idempotent checkout, pending backfill/moving-average/Udhaar/return reconciliation, backup corruption/wrong-passphrase rollback, and real `ActivityScenario<MainActivity>` end-to-end restart tests.
 - Pending green CI across `compact` and `standard` before completing `BE-001`..`BE-010` / `WL-028` checklist sign-off.
+
+
+### Sixteenth update — CameraX + ML Kit OCR, Emerald & Saffron UI, and Local Share/Print/Contacts Chunk
+- **UI Vibe & Design Upgrade (`ui-ux-pro-max-skill`):**
+  - Updated `Theme.kt`, `RetailComponents.kt`, and `RetailPosApp.kt` to an **Emerald & Saffron POS** palette (`#047857` primary, `#C2410C` saffron CTA, `#F3FAF7` canvas, `1.dp` `#CCE6DB` card borders, `Icons.Rounded.*` vector icons).
+- **CameraX + ML Kit Barcode & Product OCR (`104b872`, CI `46889963449` green on `standard` & `compact`):**
+  - Added CameraX `1.4.2`, ML Kit Barcode Scanning `17.3.0`, and ML Kit Text Recognition `16.0.1`.
+  - Implemented `CameraScanEngine.kt` (`LiveBarcodeScannerCard` with 1.5s duplicate cooldown, torch toggle, beep/haptic; `LiveProductCaptureCard` for pack OCR) and `ProductOcrParser.kt` + `ProductOcrParserTest.kt`.
+- **Local Android Share, Print & Contacts Chunk (built & verified locally with JDK 17 + Android SDK + Gradle 8.13):**
+  - Implemented `ShareAndContacts.kt` (`BillShareFormatter`, `WhatsAppShareHelper`, `PickContactButton` for Checkout Udhaar & Add Customer) and `ReceiptPrintHelper.kt` (`PrintManager` + `PrintedPdfDocument` receipt printing/PDF export).
+  - Wired confirmation dialogs for `"Share on WhatsApp"` and `"Send WhatsApp reminder"` in `PrototypePages.kt`, updated `RetailPosJourneyTest.kt`, and added `ShareAndContactsTest.kt`.
+  - Verified locally: `:app:testDebugUnitTest`, `:app:assembleDebug`, `:app:lintDebug`, and `:app:compileDebugAndroidTestKotlin` all passed (`BUILD SUCCESSFUL`).

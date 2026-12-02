@@ -189,7 +189,7 @@ The supplied Vanik/Vaanik walkthrough transcript is now the reference workflow f
 - [x] WL-015 — Existing barcode stock receipt adds quantity and updates moving-average cost.
 - [x] WL-016 — Loose stock form captures name, unit, total cost, purchased quantity and selling price per unit.
 - [x] WL-017 — Loose-item selling price can be edited from Product details.
-- [ ] WL-018 — Physical camera barcode scanning on supported Android devices.
+- [ ] WL-018 — Physical camera barcode scanning on supported Android devices (CameraX 1.4.2 + ML Kit Barcode 17.3.0 & OCR Text Recognition 16.0.1 wired & verified in CI; live physical lens verification remains open).
 - [x] WL-019 — Verify purchase-cost rounding and moving-average cost with automated tests.
 
 ### Make Bill and Pending Items
@@ -202,7 +202,7 @@ The supplied Vanik/Vaanik walkthrough transcript is now the reference workflow f
 - [x] WL-026 — Sell screen keeps loose-item quantity entry and stock validation.
 - [x] WL-027 — Checkout creates a digital receipt in the demo flow and updates demo stock/sales.
 - [x] WL-028 — Persist the interrupted bill and restore safely after process death (persisted in `active_cart_lines` + `active_cart_meta`, verified across `RoomRetailStore` & `ActivityScenario<MainActivity>` restarts in `RoomPersistenceAndSecurityTest`).
-- [ ] WL-029 — Real WhatsApp share intent for a digital bill, with user confirmation.
+- [x] WL-029 — Real WhatsApp share intent for a digital bill, with user confirmation (`BillShareFormatter`, `WhatsAppShareHelper`, and `ReceiptPrintHelper` `PrintManager` PDF adapter wired with confirmation dialog and fallback chooser).
 - [ ] WL-030 — Camera barcode scanning and unknown-item routing tested on physical devices.
 
 ### Customers, sales and profile
@@ -213,8 +213,8 @@ The supplied Vanik/Vaanik walkthrough transcript is now the reference workflow f
 - [x] WL-044 — Best Items ranks products by sales quantity and shows known revenue/profit.
 - [x] WL-045 — Profile offers language selection and tutorial replay.
 - [x] WL-046 — Profile displays a 30-day trial placeholder and monthly/annual plan preview.
-- [ ] WL-047 — Real Android contact picker and permission handling.
-- [ ] WL-048 — Real WhatsApp handoff and payment reminder verification.
+- [x] WL-047 — Real Android contact picker and permission handling (`PickContactButton` using `ACTION_PICK` on `ContactsContract.CommonDataKinds.Phone.CONTENT_URI` with Indian mobile normalization and graceful fallback in Checkout Udhaar & Add Customer).
+- [x] WL-048 — Real WhatsApp handoff and payment reminder verification (`CustomerDetailPage` confirmation dialog -> `WhatsAppShareHelper` targeting customer's 10-digit mobile via `wa.me` / `ACTION_SEND` fallback, verified via `ShareAndContactsTest` and `RetailPosJourneyTest`).
 - [ ] WL-049 — Subscription catalog, trial lifecycle, payment and entitlement backend.
 
 

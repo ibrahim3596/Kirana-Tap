@@ -55,6 +55,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import com.retailpos.app.security.BackupCryptoCodec
 import com.retailpos.app.security.BackupFormatException
+import com.retailpos.app.share.BillShareFormatter
+import com.retailpos.app.share.PickContactButton
+import com.retailpos.app.share.ReceiptPrintHelper
+import com.retailpos.app.share.WhatsAppShareHelper
 import com.retailpos.app.ui.theme.RetailRadii
 import com.retailpos.app.ui.theme.RetailSpacing
 import java.io.ByteArrayOutputStream
@@ -1317,14 +1321,20 @@ fun PaymentPage(
                 Text("Or add/find by mobile number", style = MaterialTheme.typography.labelLarge)
                 FormField("Customer mobile number", customerPhone, { customerPhone = it.filter(Char::isDigit).take(10) }, "10-digit number", phoneInput = true)
                 FormField("Customer name (for a new customer)", customerName, { customerName = it }, "Name")
-                SecondaryAction("Contact list (preview)", Modifier.fillMaxWidth()) {
-                    val firstContact = store.customers.firstOrNull()
-                    if (firstContact != null) {
-                        customerPhone = firstContact.phone
-                        customerName = firstContact.name
-                        customerId = firstContact.id
-                    }
-                }
+                PickContactButton(
+                    label = "Pick from contacts",
+                    modifier = Modifier.fillMaxWidth(),
+                    onPicked = { pickedName, pickedPhone ->
+                        customerName = pickedName
+                        customerPhone = pickedPhone
+                        val existingOrNew = store.getOrCreateCustomerByPhone(pickedPhone, pickedName)
+                        if (existingOrNew != null) {
+                            customerId = existingOrNew.id
+                            notice = "${existingOrNew.name} selected from contacts."
+                        }
+                    },
+                    onError = { msg -> notice = msg },
+                )
                 SecondaryAction("Use this mobile number", Modifier.fillMaxWidth()) {
                     val customer = store.getOrCreateCustomerByPhone(customerPhone, customerName.ifBlank { "Customer" })
                     if (customer == null) notice = "Enter a valid 10-digit mobile number."
@@ -1351,11 +1361,14 @@ fun PaymentPage(
 @Composable
 fun ReceiptPage(store: RetailStoreContract, billId: String, onBack: () -> Unit, onReturn: () -> Unit) {
     val bill = store.bill(billId)
+    val context = LocalContext.current
+    var shareConfirmText by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     OverlayFrame("Receipt", if (store.isPrototypePreview) "Sale details · demo record" else "Sale details · saved locally", onBack) {
         if (bill == null) {
             EmptyPanel("Receipt not found", "This sample receipt is no longer available.")
         } else {
+            val linkedCustomer = bill.customerId?.let { store.customer(it) }
             SurfaceCard {
                 Text(store.shopName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 if (store.shopPhone.isNotBlank()) Text(store.shopPhone, style = MaterialTheme.typography.bodySmall)
@@ -1396,20 +1409,62 @@ fun ReceiptPage(store: RetailStoreContract, billId: String, onBack: () -> Unit, 
                 )
                 if (store.receiptFooter.isNotBlank()) Text(store.receiptFooter, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            PrimaryAction("Share on WhatsApp (preview)", Modifier.fillMaxWidth()) { notice = "The digital bill is ready for review. WhatsApp sharing will be connected after UI sign-off; no message has been sent." }
-            SecondaryAction("Reprint bill (preview)", Modifier.fillMaxWidth()) { notice = "This reopens the same saved bill layout. Printing is not connected, and reprinting does not create another sale." }
+            PrimaryAction("Share on WhatsApp", Modifier.fillMaxWidth()) {
+                shareConfirmText = BillShareFormatter.formatDigitalBill(
+                    shopName = store.shopName,
+                    shopPhone = store.shopPhone,
+                    receiptHeader = store.receiptHeader,
+                    receiptFooter = store.receiptFooter,
+                    bill = bill,
+                    customer = linkedCustomer,
+                )
+            }
+            SecondaryAction("Print / Save PDF", Modifier.fillMaxWidth()) {
+                val started = ReceiptPrintHelper.printReceipt(
+                    context = context,
+                    shopName = store.shopName,
+                    shopPhone = store.shopPhone,
+                    receiptHeader = store.receiptHeader,
+                    receiptFooter = store.receiptFooter,
+                    bill = bill,
+                    customer = linkedCustomer,
+                )
+                if (!started) {
+                    notice = "Android print service is unavailable on this device."
+                }
+            }
             SecondaryAction("Start return", Modifier.fillMaxWidth(), onReturn)
             InfoBanner(
                 if (store.isPrototypePreview) {
                     "This is a temporary demo receipt, not a saved financial record."
                 } else {
-                    "Saved locally in your offline shop ledger. WhatsApp share and printer handoffs stay preview-only."
+                    "Saved locally in your offline shop ledger. Share on WhatsApp or print/save as PDF anytime."
                 }
+            )
+        }
+        if (shareConfirmText != null && bill != null) {
+            val message = shareConfirmText.orEmpty()
+            val phone = bill.customerId?.let { store.customer(it)?.phone }
+            AlertDialog(
+                onDismissRequest = { shareConfirmText = null },
+                title = { Text("Share digital bill") },
+                text = { Text(message) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        shareConfirmText = null
+                        if (!WhatsAppShareHelper.shareText(context, message, phone)) {
+                            notice = "No sharing app is available on this device."
+                        }
+                    }) { Text("Send via WhatsApp") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { shareConfirmText = null }) { Text("Cancel") }
+                },
             )
         }
         if (notice != null) AlertDialog(
             onDismissRequest = { notice = null },
-            title = { Text("Preview only") },
+            title = { Text("Receipt notice") },
             text = { Text(notice.orEmpty()) },
             confirmButton = { TextButton(onClick = { notice = null }) { Text("OK") } }
         )
@@ -1420,14 +1475,25 @@ fun ReceiptPage(store: RetailStoreContract, billId: String, onBack: () -> Unit, 
 fun CustomerDetailPage(store: RetailStoreContract, customerId: String, onBack: () -> Unit, onPaid: (String) -> Unit) {
     val isNew = customerId == "new"
     val customer = store.customer(customerId)
+    val context = LocalContext.current
     var name by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
     var payment by remember { mutableStateOf("") }
+    var reminderConfirmText by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
 
     OverlayFrame(if (isNew) "Add customer" else customer?.name ?: "Customer account", "Udhaar ledger and collections", onBack) {
         if (isNew) {
             SurfaceCard {
+                PickContactButton(
+                    label = "Pick from phone contacts",
+                    modifier = Modifier.fillMaxWidth(),
+                    onPicked = { pickedName, pickedPhone ->
+                        name = pickedName
+                        phone = pickedPhone
+                    },
+                    onError = { msg -> notice = msg },
+                )
                 FormField("Customer name", name, { name = it }, "Full name")
                 FormField("Phone number", phone, { phone = it.filter(Char::isDigit).take(10) }, "10-digit phone", phoneInput = true)
                 PrimaryAction("Save customer", Modifier.fillMaxWidth()) {
@@ -1494,12 +1560,31 @@ fun CustomerDetailPage(store: RetailStoreContract, customerId: String, onBack: (
             SurfaceCard {
                 Text("WhatsApp reminder", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text("Prepare a reminder for ${customer.name} about ${moneyPaise(customer.balancePaise)} due.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                SecondaryAction("Preview reminder", Modifier.fillMaxWidth()) {
-                    notice = "Hi ${customer.name}, your pending shop balance is ${moneyPaise(customer.balancePaise)}. Please let us know when you can settle it.\n\nPreview only — no WhatsApp message was sent."
+                SecondaryAction("Send WhatsApp reminder", Modifier.fillMaxWidth()) {
+                    reminderConfirmText = BillShareFormatter.formatUdhaarReminder(store.shopName, customer)
                 }
             }
         } else {
             EmptyPanel("Customer not found", "Go back and choose another customer.")
+        }
+        if (reminderConfirmText != null && customer != null) {
+            val reminder = reminderConfirmText.orEmpty()
+            AlertDialog(
+                onDismissRequest = { reminderConfirmText = null },
+                title = { Text("Confirm WhatsApp reminder") },
+                text = { Text(reminder) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        reminderConfirmText = null
+                        if (!WhatsAppShareHelper.shareText(context, reminder, customer.phone)) {
+                            notice = "No sharing app is available on this device."
+                        }
+                    }) { Text("Open WhatsApp") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { reminderConfirmText = null }) { Text("Cancel") }
+                },
+            )
         }
         if (notice != null) AlertDialog(
             onDismissRequest = { notice = null },
