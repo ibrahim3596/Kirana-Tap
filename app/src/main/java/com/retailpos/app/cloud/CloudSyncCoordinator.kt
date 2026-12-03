@@ -10,8 +10,16 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import com.retailpos.app.database.CustomerEntity
 import com.retailpos.app.database.CustomerLedgerEntryEntity
+import com.retailpos.app.database.ExpenseEntity
+import com.retailpos.app.database.ProductBarcodeEntity
+import com.retailpos.app.database.ProductEntity
 import com.retailpos.app.database.RetailPosDatabase
+import com.retailpos.app.database.ReturnEntity
+import com.retailpos.app.database.SaleBillEntity
+import com.retailpos.app.database.SaleBillLineEntity
+import com.retailpos.app.database.ShopProfileEntity
 import com.retailpos.app.database.StockMovementEntity
 import com.retailpos.app.database.SyncOutboxEntity
 import com.retailpos.app.database.SyncStateEntity
@@ -27,8 +35,10 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
@@ -453,13 +463,15 @@ class CloudSyncCoordinator(
                     ProductEntity(
                         id = id,
                         name = name,
+                        brand = obj["brand"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                         barcode = obj["barcode"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                        category = obj["category"]?.jsonPrimitive?.contentOrNull ?: "General",
                         unit = obj["unit"]?.jsonPrimitive?.contentOrNull ?: "pcs",
                         sellingPricePaise = obj["selling_price_paise"]?.jsonPrimitive?.longOrNull ?: 0L,
                         unitCostPaise = obj["unit_cost_paise"]?.jsonPrimitive?.longOrNull ?: 0L,
                         stock = obj["stock"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
-                        lowStockThreshold = obj["low_stock_threshold"]?.jsonPrimitive?.doubleOrNull ?: 5.0,
+                        lowStockAt = obj["low_stock_at"]?.jsonPrimitive?.doubleOrNull ?: 5.0,
+                        image = existing?.image.orEmpty(),
+                        category = obj["category"]?.jsonPrimitive?.contentOrNull ?: "General",
                         archived = obj["archived"]?.jsonPrimitive?.booleanOrNull ?: false,
                         sortOrder = sortOrder,
                     )
@@ -504,7 +516,7 @@ class CloudSyncCoordinator(
                 val obj = el as? JsonObject ?: return@forEach
                 val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return@forEach
                 val billNumber = obj["bill_number"]?.jsonPrimitive?.contentOrNull ?: id
-                val existing = saleDao.getSaleById(id)
+                val existing = saleDao.findById(id)
                 val sortOrder = existing?.bill?.sortOrder ?: (++nextBillOrder)
                 saleDao.insertBill(
                     SaleBillEntity(
@@ -621,13 +633,16 @@ class CloudSyncCoordinator(
                 returnDao.insert(
                     ReturnEntity(
                         id = id,
+                        billId = obj["bill_id"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        billNumber = obj["bill_number"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                         productId = productId,
                         productName = obj["product_name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                         quantity = obj["quantity"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
+                        unit = obj["unit"]?.jsonPrimitive?.contentOrNull ?: "pcs",
                         refundPaise = obj["refund_paise"]?.jsonPrimitive?.longOrNull ?: 0L,
-                        restocked = obj["restocked"]?.jsonPrimitive?.booleanOrNull ?: true,
                         reason = obj["reason"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                        dateLabel = obj["date_label"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        refundMethod = obj["refund_method"]?.jsonPrimitive?.contentOrNull ?: "Cash",
+                        createdAtEpochMs = obj["created_at_ms"]?.jsonPrimitive?.longOrNull ?: System.currentTimeMillis(),
                         sortOrder = ++nextReturnOrder,
                     )
                 )
@@ -645,7 +660,7 @@ class CloudSyncCoordinator(
                         title = obj["title"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                         category = obj["category"]?.jsonPrimitive?.contentOrNull ?: "Other",
                         amountPaise = obj["amount_paise"]?.jsonPrimitive?.longOrNull ?: 0L,
-                        dateLabel = obj["date_label"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        paymentMethod = obj["note"]?.jsonPrimitive?.contentOrNull ?: "Cash",
                         createdAtEpochMs = obj["created_at_ms"]?.jsonPrimitive?.longOrNull ?: System.currentTimeMillis(),
                         sortOrder = ++nextExpenseOrder,
                     )

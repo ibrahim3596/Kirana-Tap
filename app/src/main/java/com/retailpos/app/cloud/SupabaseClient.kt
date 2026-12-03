@@ -190,19 +190,19 @@ class SupabaseClient(
     }
 
     suspend fun refreshSession(refreshToken: String): CloudResult<SupabaseSession> {
-        if (!isConfigured) return CloudResult.Error("Supabase URL / anon key not configured.")
+        requireConfigured()?.let { return it }
         if (refreshToken.isBlank()) return CloudResult.Error("Missing refresh token.")
         val payload = buildJsonObject {
             put("refresh_token", refreshToken)
         }.toString()
         val res = transport.request(
             method = "POST",
-            url = "$baseUrl/auth/v1/token?grant_type=refresh_token",
+            url = "${config.supabaseUrl}/auth/v1/token?grant_type=refresh_token",
             headers = baseHeaders(),
             body = payload,
         )
         if (!res.isSuccessful) {
-            return CloudResult.Error(parseError(res.body, "Session refresh failed (${res.statusCode})"))
+            return CloudResult.Error("Session refresh failed (${res.statusCode})")
         }
         val obj = runCatching { json.parseToJsonElement(res.body).jsonObject }.getOrNull()
             ?: return CloudResult.Error("Invalid refresh response.")
@@ -211,8 +211,8 @@ class SupabaseClient(
         val newRefresh = obj["refresh_token"]?.jsonPrimitive?.contentOrNull ?: refreshToken
         val userObj = obj["user"]?.jsonObject
         val userId = userObj?.get("id")?.jsonPrimitive?.contentOrNull ?: return CloudResult.Error("Missing user id.")
-        val phone = userObj["phone"]?.jsonPrimitive?.contentOrNull
-        val email = userObj["email"]?.jsonPrimitive?.contentOrNull
+        val phone = userObj["phone"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val email = userObj["email"]?.jsonPrimitive?.contentOrNull.orEmpty()
         val expiresAt = obj["expires_at"]?.jsonPrimitive?.longOrNull ?: 0L
         return CloudResult.Success(
             SupabaseSession(
