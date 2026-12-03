@@ -852,7 +852,7 @@ fun BarcodeStockEntryPage(
             }
             FormField("Barcode", barcode, { barcode = it }, "Scan or enter barcode")
             SecondaryAction("Simulate scan · Unknown item", Modifier.fillMaxWidth()) {
-                barcode = "8900000000000"
+                barcode = "8900000000005"
             }
             FormField("Product name", name, { name = it }, "Name printed on the pack")
             if (existing != null) StatusTag("Existing product · stock will be added", TagTone.Success)
@@ -1101,7 +1101,7 @@ fun BarcodeScannerPage(
             }
         }
         SecondaryAction("Simulate an unknown barcode", Modifier.fillMaxWidth()) {
-            barcode = "8900000000000"
+            barcode = "8900000000005"
             onUnknownBarcode(barcode)
         }
         if (pendingMatch != null) InfoBanner("This item is already in Pending Items. It can be billed at its saved price without creating a duplicate; complete its cost and remaining stock later.")
@@ -1121,7 +1121,7 @@ fun CaptureReviewPage(
     var name by remember { mutableStateOf("Chocolate Cream Biscuits") }
     var brand by remember { mutableStateOf("Sunfeast") }
     var pack by remember { mutableStateOf("120 g") }
-    var barcode by remember(initialBarcode) { mutableStateOf(initialBarcode ?: "8900000000000") }
+    var barcode by remember(initialBarcode) { mutableStateOf(initialBarcode ?: "8900000000005") }
     var unit by remember { mutableStateOf("pc") }
     var openingStock by remember { mutableStateOf("0") }
     var selling by remember { mutableStateOf("30") }
@@ -1188,7 +1188,7 @@ fun CaptureReviewPage(
                         "Known" -> { name = "Maggi 2-Minute Noodles"; brand = "Maggi"; barcode = "8901058001234"; pack = "70 g"; confidence = "Exact local barcode match" }
                         "Scanned barcode" -> { name = "New product"; brand = ""; barcode = initialBarcode.orEmpty(); pack = ""; confidence = "Unknown local barcode · complete the product details" }
                         "Low confidence" -> { name = "Possible product name"; brand = "Brand unclear"; barcode = ""; pack = "Pack size unclear"; confidence = "Low confidence · manual correction needed" }
-                        else -> { name = "Chocolate Cream Biscuits"; brand = "Sunfeast"; barcode = "8900000000000"; pack = "120 g"; confidence = "Unknown barcode · review required" }
+                        else -> { name = "Chocolate Cream Biscuits"; brand = "Sunfeast"; barcode = "8900000000005"; pack = "120 g"; confidence = "Unknown barcode · review required" }
                     }
                     recognitionReady = true
                     recognitionRunning = false

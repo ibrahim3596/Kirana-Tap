@@ -5,6 +5,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.runBlocking
 import com.retailpos.app.cloud.SyncOutboxWriter
 import com.retailpos.app.database.ActiveCartLineEntity
 import com.retailpos.app.database.ActiveCartMetaEntity
@@ -80,6 +84,24 @@ class RoomRetailStore(
     private var _isAppLocked by mutableStateOf(false)
     private var failedPinAttempts = pinLockoutPrefs?.getInt("pin_failed_attempts", 0) ?: 0
     private var cooldownUntilMs = pinLockoutPrefs?.getLong("pin_cooldown_until_ms", 0L) ?: 0L
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val dbDispatcher = Dispatchers.IO.limitedParallelism(1)
+    private val onDbThread = ThreadLocal<Boolean>()
+
+    private fun <T> runDb(block: () -> T): T {
+        if (onDbThread.get() == true) {
+            return block()
+        }
+        return runBlocking(dbDispatcher) {
+            onDbThread.set(true)
+            try {
+                block()
+            } finally {
+                onDbThread.set(false)
+            }
+        }
+    }
 
     private fun persistPinLockoutState() {
         pinLockoutPrefs?.edit()
@@ -180,9 +202,11 @@ class RoomRetailStore(
         get() = _sellNotice
         set(value) {
             _sellNotice = value
-            database.runInTransaction {
-                val meta = database.cartDao().getCartMeta() ?: ActiveCartMetaEntity()
-                database.cartDao().upsertMeta(meta.copy(sellNotice = value))
+            runDb {
+                database.runInTransaction {
+                    val meta = database.cartDao().getCartMeta() ?: ActiveCartMetaEntity()
+                    database.cartDao().upsertMeta(meta.copy(sellNotice = value))
+                }
             }
         }
     override var shopUpiVpa: String
@@ -190,7 +214,7 @@ class RoomRetailStore(
         set(value) {
             val clean = value.trim()
             _shopUpiVpa = clean
-            database.syncDao().putState(SyncStateEntity("shop_upi_vpa", clean))
+            runDb { database.syncDao().putState(SyncStateEntity("shop_upi_vpa", clean)) }
         }
 
     override fun refreshFromStore() {
@@ -268,41 +292,99 @@ class RoomRetailStore(
         hydrateFromDatabase(applyStartupLock = false)
     }
 
+    private data class HydrationPayload(
+        val loadedProfile: ShopProfileEntity,
+        val shopUpiVpa: String,
+        val products: List<DemoProduct>,
+        val customers: List<DemoCustomer>,
+        val ledgerEntries: List<CustomerLedgerEntryEntity>,
+        val salesWithLines: List<SaleWithLines>,
+        val returns: List<DemoReturn>,
+        val expenses: List<ExpenseEntity>,
+        val movements: List<DemoMovement>,
+        val cartLines: List<DemoCartLine>,
+        val billDiscountPaise: Long,
+        val sellNotice: String?,
+    )
+
     private fun hydrateFromDatabase(applyStartupLock: Boolean) {
         val now = nowProvider()
-        database.runInTransaction {
-            val loadedProfile = database.shopProfileDao().getProfile() ?: ShopProfileEntity().also {
-                database.shopProfileDao().upsert(it)
+        val payload = runDb {
+            database.runInTransaction<HydrationPayload> {
+                val loadedProfile = database.shopProfileDao().getProfile() ?: ShopProfileEntity().also {
+                    database.shopProfileDao().upsert(it)
+                }
+                val shopUpiVpa = database.syncDao().getState("shop_upi_vpa").orEmpty()
+                val loadedProducts = database.productDao().getAllProducts().map { it.toModel() }
+                val loadedCustomers = database.customerDao().getAllCustomers().map { it.toModel() }
+                val loadedLedger = database.customerDao().getAllLedgerEntries()
+                val loadedSales = database.saleDao().getAllSalesWithLines()
+                val loadedReturns = database.returnDao().getAllReturns().map { it.toModel(now) }
+                val loadedExpenses = database.expenseDao().getAllExpenses()
+                val loadedMovements = database.productDao().getAllMovements().map { it.toModel(now) }
+
+                val productById = loadedProducts.associateBy { it.id }
+                val loadedCart = database.cartDao().getCartLines()
+                    .filter { it.productId in productById }
+                    .map { DemoCartLine(it.productId, it.quantity) }
+
+                val meta = database.cartDao().getCartMeta() ?: ActiveCartMetaEntity()
+                val subtotal = loadedCart.sumOf { line ->
+                    val product = productById[line.productId]
+                    if (product == null) 0L else RetailMoney.lineTotalPaise(product.sellPricePaise, line.quantity)
+                }
+                val clampedDiscount = meta.billDiscountPaise.coerceIn(0L, subtotal)
+                if (clampedDiscount != meta.billDiscountPaise) {
+                    database.cartDao().upsertMeta(meta.copy(billDiscountPaise = clampedDiscount))
+                }
+
+                HydrationPayload(
+                    loadedProfile = loadedProfile,
+                    shopUpiVpa = shopUpiVpa,
+                    products = loadedProducts,
+                    customers = loadedCustomers,
+                    ledgerEntries = loadedLedger,
+                    salesWithLines = loadedSales,
+                    returns = loadedReturns,
+                    expenses = loadedExpenses,
+                    movements = loadedMovements,
+                    cartLines = loadedCart,
+                    billDiscountPaise = clampedDiscount,
+                    sellNotice = meta.sellNotice,
+                )
             }
-            profileEntity = loadedProfile
-            _shopName = loadedProfile.shopName
-            _shopPhone = loadedProfile.shopPhone
-            _receiptHeader = loadedProfile.receiptHeader
-            _receiptFooter = loadedProfile.receiptFooter
-            _setupComplete = loadedProfile.setupComplete
-            _ownerPhone = loadedProfile.ownerPhone
-            _pinConfigured = loadedProfile.pinConfigured
-            _tutorialSeen = loadedProfile.tutorialSeen
-            _selectedLanguage = loadedProfile.selectedLanguage
-            _joiningCode = loadedProfile.joiningCode
-            _joinedShopCode = loadedProfile.joinedShopCode
-            _trialDaysRemaining = loadedProfile.trialDaysRemaining
-            _lastReceiptId = loadedProfile.lastReceiptId
-            _appLockEnabled = loadedProfile.appLockEnabled
-            _shopUpiVpa = database.syncDao().getState("shop_upi_vpa").orEmpty()
+        }
+
+        Snapshot.withMutableSnapshot {
+            profileEntity = payload.loadedProfile
+            _shopName = payload.loadedProfile.shopName
+            _shopPhone = payload.loadedProfile.shopPhone
+            _receiptHeader = payload.loadedProfile.receiptHeader
+            _receiptFooter = payload.loadedProfile.receiptFooter
+            _setupComplete = payload.loadedProfile.setupComplete
+            _ownerPhone = payload.loadedProfile.ownerPhone
+            _pinConfigured = payload.loadedProfile.pinConfigured
+            _tutorialSeen = payload.loadedProfile.tutorialSeen
+            _selectedLanguage = payload.loadedProfile.selectedLanguage
+            _joiningCode = payload.loadedProfile.joiningCode
+            _joinedShopCode = payload.loadedProfile.joinedShopCode
+            _trialDaysRemaining = payload.loadedProfile.trialDaysRemaining
+            _lastReceiptId = payload.loadedProfile.lastReceiptId
+            _appLockEnabled = payload.loadedProfile.appLockEnabled
+            _shopUpiVpa = payload.shopUpiVpa
             if (applyStartupLock) {
-                _isAppLocked = loadedProfile.pinConfigured && loadedProfile.appLockEnabled
+                _isAppLocked = payload.loadedProfile.pinConfigured && payload.loadedProfile.appLockEnabled
             }
 
             products.clear()
-            products.addAll(database.productDao().getAllProducts().map { it.toModel() })
+            products.addAll(payload.products)
 
             customers.clear()
-            customers.addAll(database.customerDao().getAllCustomers().map { it.toModel() })
+            customers.addAll(payload.customers)
 
             customerEntries.clear()
             entryEpochById.clear()
-            database.customerDao().getAllLedgerEntries().forEach { entry ->
+            payload.ledgerEntries.forEach { entry ->
                 entryEpochById[entry.id] = entry.createdAtEpochMs
                 customerEntries.add(entry.toModel(now))
             }
@@ -310,47 +392,41 @@ class RoomRetailStore(
             bills.clear()
             paidCreditBillIds.clear()
             billEpochById.clear()
-            database.saleDao().getAllSalesWithLines().forEach { sale ->
+            payload.salesWithLines.forEach { sale ->
                 billEpochById[sale.bill.id] = sale.bill.createdAtEpochMs
                 if (sale.bill.isCreditPaid) paidCreditBillIds.add(sale.bill.id)
                 bills.add(sale.toModel(now))
             }
 
             returns.clear()
-            returns.addAll(database.returnDao().getAllReturns().map { it.toModel(now) })
+            returns.addAll(payload.returns)
 
             expenses.clear()
             expenseEpochById.clear()
-            database.expenseDao().getAllExpenses().forEach { expense ->
+            payload.expenses.forEach { expense ->
                 expenseEpochById[expense.id] = expense.createdAtEpochMs
                 expenses.add(expense.toModel(now))
             }
 
             movements.clear()
-            movements.addAll(database.productDao().getAllMovements().map { it.toModel(now) })
+            movements.addAll(payload.movements)
 
-            val productIds = products.mapTo(HashSet()) { it.id }
-            val loadedCart = database.cartDao().getCartLines().filter { it.productId in productIds }
             cart.clear()
-            cart.addAll(loadedCart.map { DemoCartLine(it.productId, it.quantity) })
+            cart.addAll(payload.cartLines)
 
-            val meta = database.cartDao().getCartMeta() ?: ActiveCartMetaEntity()
-            val subtotal = cartSubtotalPaise()
-            val clampedDiscount = meta.billDiscountPaise.coerceIn(0L, subtotal)
-            _billDiscountPaise = clampedDiscount
-            _sellNotice = meta.sellNotice
-            if (clampedDiscount != meta.billDiscountPaise) {
-                database.cartDao().upsertMeta(meta.copy(billDiscountPaise = clampedDiscount))
-            }
+            _billDiscountPaise = payload.billDiscountPaise
+            _sellNotice = payload.sellNotice
         }
     }
 
     private fun persistProfile(transform: (ShopProfileEntity) -> ShopProfileEntity) {
-        database.runInTransaction {
-            val current = database.shopProfileDao().getProfile() ?: profileEntity
-            val updated = transform(current)
-            database.shopProfileDao().upsert(updated)
-            profileEntity = updated
+        runDb {
+            database.runInTransaction {
+                val current = database.shopProfileDao().getProfile() ?: profileEntity
+                val updated = transform(current)
+                database.shopProfileDao().upsert(updated)
+                profileEntity = updated
+            }
         }
     }
 
@@ -358,11 +434,13 @@ class RoomRetailStore(
 
     override fun archiveProduct(id: String): Boolean {
         var archivedOk = false
-        database.runInTransaction {
-            val existing = database.productDao().getById(id) ?: return@runInTransaction
-            upsertAndQueueProduct(existing.copy(archived = true))
-            database.productDao().deleteBarcodesForProduct(id)
-            archivedOk = true
+        runDb {
+            database.runInTransaction {
+                val existing = database.productDao().getById(id) ?: return@runInTransaction
+                upsertAndQueueProduct(existing.copy(archived = true))
+                database.productDao().deleteBarcodesForProduct(id)
+                archivedOk = true
+            }
         }
         if (archivedOk) {
             val index = products.indexOfFirst { it.id == id }
@@ -393,12 +471,14 @@ class RoomRetailStore(
         val current = cart.firstOrNull { it.productId == productId }?.quantity ?: 0.0
         if (!p.pendingSetup && current + 1.0 > p.stock) return false
         val nextQty = current + 1.0
-        database.runInTransaction {
-            val order = database.cartDao().getCartLines()
-                .firstOrNull { it.productId == productId }?.lineOrder
-                ?: (database.cartDao().maxLineOrder() + 1L)
-            database.cartDao().upsertLine(ActiveCartLineEntity(productId, nextQty, order))
-            rotateCheckoutToken(discount = _billDiscountPaise, notice = _sellNotice)
+        runDb {
+            database.runInTransaction {
+                val order = database.cartDao().getCartLines()
+                    .firstOrNull { it.productId == productId }?.lineOrder
+                    ?: (database.cartDao().maxLineOrder() + 1L)
+                database.cartDao().upsertLine(ActiveCartLineEntity(productId, nextQty, order))
+                rotateCheckoutToken(discount = _billDiscountPaise, notice = _sellNotice)
+            }
         }
         val index = cart.indexOfFirst { it.productId == productId }
         if (index >= 0) cart[index] = cart[index].copy(quantity = nextQty)
@@ -430,12 +510,14 @@ class RoomRetailStore(
         cart[index] = cart[index].copy(quantity = quantity)
         val clamped = _billDiscountPaise.coerceAtMost(cartSubtotalPaise())
         _billDiscountPaise = clamped
-        database.runInTransaction {
-            val order = database.cartDao().getCartLines()
-                .firstOrNull { it.productId == productId }?.lineOrder
-                ?: (database.cartDao().maxLineOrder() + 1L)
-            database.cartDao().upsertLine(ActiveCartLineEntity(productId, quantity, order))
-            rotateCheckoutToken(discount = clamped, notice = _sellNotice)
+        runDb {
+            database.runInTransaction {
+                val order = database.cartDao().getCartLines()
+                    .firstOrNull { it.productId == productId }?.lineOrder
+                    ?: (database.cartDao().maxLineOrder() + 1L)
+                database.cartDao().upsertLine(ActiveCartLineEntity(productId, quantity, order))
+                rotateCheckoutToken(discount = clamped, notice = _sellNotice)
+            }
         }
         return true
     }
@@ -444,19 +526,23 @@ class RoomRetailStore(
         cart.removeAll { it.productId == productId }
         val clamped = _billDiscountPaise.coerceAtMost(cartSubtotalPaise())
         _billDiscountPaise = clamped
-        database.runInTransaction {
-            database.cartDao().deleteLine(productId)
-            rotateCheckoutToken(discount = clamped, notice = _sellNotice)
+        runDb {
+            database.runInTransaction {
+                database.cartDao().deleteLine(productId)
+                rotateCheckoutToken(discount = clamped, notice = _sellNotice)
+            }
         }
     }
 
     override fun clearCart() {
         cart.clear()
         _billDiscountPaise = 0L
-        database.runInTransaction {
-            database.cartDao().clearLines()
-            val meta = database.cartDao().getCartMeta() ?: ActiveCartMetaEntity()
-            database.cartDao().upsertMeta(meta.copy(billDiscountPaise = 0L, pendingCheckoutToken = null))
+        runDb {
+            database.runInTransaction {
+                database.cartDao().clearLines()
+                val meta = database.cartDao().getCartMeta() ?: ActiveCartMetaEntity()
+                database.cartDao().upsertMeta(meta.copy(billDiscountPaise = 0L, pendingCheckoutToken = null))
+            }
         }
     }
 
@@ -468,8 +554,10 @@ class RoomRetailStore(
     override fun setBillDiscountPaise(value: Long): Boolean {
         if (value < 0L || value > cartSubtotalPaise()) return false
         _billDiscountPaise = value
-        database.runInTransaction {
-            rotateCheckoutToken(discount = value, notice = _sellNotice)
+        runDb {
+            database.runInTransaction {
+                rotateCheckoutToken(discount = value, notice = _sellNotice)
+            }
         }
         return true
     }
@@ -477,7 +565,7 @@ class RoomRetailStore(
     override fun cartTotalPaise(): Long = (cartSubtotalPaise() - _billDiscountPaise).coerceAtLeast(0L)
 
     override fun completeDemoSale(method: String, customerId: String?): DemoBill? {
-        val token = database.cartDao().getCartMeta()?.pendingCheckoutToken ?: UUID.randomUUID().toString()
+        val token = runDb { database.cartDao().getCartMeta()?.pendingCheckoutToken } ?: UUID.randomUUID().toString()
         return completeSaleIdempotently(method, customerId, token)
     }
 
@@ -497,126 +585,128 @@ class RoomRetailStore(
         var aborted = false
 
         try {
-            database.runInTransaction {
-                val existing = database.saleDao().findByCheckoutToken(checkoutToken)
-                if (existing != null) {
-                    committedSale = existing
-                    return@runInTransaction
-                }
-                val currentLines = database.cartDao().getCartLines()
-                if (currentLines.isEmpty()) {
-                    throw SaleAbortException()
-                }
-                val udhaarCustomer = if (method == "Udhaar") {
-                    if (customerId == null) throw SaleAbortException()
-                    database.customerDao().getById(customerId) ?: throw SaleAbortException()
-                } else {
-                    null
-                }
-
-                val lineSnapshots = mutableListOf<SaleLineSnapshot>()
-                currentLines.forEach { cartLine ->
-                    val p = database.productDao().getById(cartLine.productId)
-                    if (p == null || (!p.pendingSetup && cartLine.quantity > p.stock)) {
+            runDb {
+                database.runInTransaction {
+                    val existing = database.saleDao().findByCheckoutToken(checkoutToken)
+                    if (existing != null) {
+                        committedSale = existing
+                        return@runInTransaction
+                    }
+                    val currentLines = database.cartDao().getCartLines()
+                    if (currentLines.isEmpty()) {
                         throw SaleAbortException()
                     }
-                    lineSnapshots.add(
-                        SaleLineSnapshot(
-                            productId = p.id,
-                            name = p.name,
-                            quantity = cartLine.quantity,
-                            unit = p.unit,
-                            unitPricePaise = p.sellingPricePaise,
-                            unitCostPaise = p.unitCostPaise,
-                            costKnown = !p.pendingSetup
+                    val udhaarCustomer = if (method == "Udhaar") {
+                        if (customerId == null) throw SaleAbortException()
+                        database.customerDao().getById(customerId) ?: throw SaleAbortException()
+                    } else {
+                        null
+                    }
+
+                    val lineSnapshots = mutableListOf<SaleLineSnapshot>()
+                    currentLines.forEach { cartLine ->
+                        val p = database.productDao().getById(cartLine.productId)
+                        if (p == null || (!p.pendingSetup && cartLine.quantity > p.stock)) {
+                            throw SaleAbortException()
+                        }
+                        lineSnapshots.add(
+                            SaleLineSnapshot(
+                                productId = p.id,
+                                name = p.name,
+                                quantity = cartLine.quantity,
+                                unit = p.unit,
+                                unitPricePaise = p.sellingPricePaise,
+                                unitCostPaise = p.unitCostPaise,
+                                costKnown = !p.pendingSetup
+                            )
+                        )
+                    }
+
+                val meta = database.cartDao().getCartMeta() ?: ActiveCartMetaEntity()
+                val computed = RetailCosting.computeBillTotals(lineSnapshots, meta.billDiscountPaise)
+                val profile = runDb { database.shopProfileDao().getProfile() } ?: profileEntity
+                val billNumber = "INV-${profile.nextBillSeq}"
+                val billId = "b_${UUID.randomUUID()}"
+                val billSort = database.saleDao().maxSortOrder() + 1L
+
+                val billEntity = SaleBillEntity(
+                    id = billId,
+                    clientCheckoutToken = checkoutToken,
+                    number = billNumber,
+                    method = method,
+                    customerId = customerId,
+                    totalPaise = computed.totalPaise,
+                    profitPaise = computed.profitPaise,
+                    discountPaise = computed.discountPaise,
+                    isCreditPaid = false,
+                    createdAtEpochMs = now,
+                    sortOrder = billSort
+                )
+                val billLineEntities = lineSnapshots.mapIndexed { idx, snap ->
+                    SaleBillLineEntity(
+                        id = "${billId}_$idx",
+                        billId = billId,
+                        productId = snap.productId,
+                        nameSnapshot = snap.name,
+                        quantity = snap.quantity,
+                        unitSnapshot = snap.unit,
+                        unitPricePaiseSnapshot = snap.unitPricePaise,
+                        unitCostPaiseSnapshot = snap.unitCostPaise,
+                        costKnown = snap.costKnown,
+                        lineIndex = idx
+                    )
+                }
+
+                var movementSort = database.productDao().maxMovementSortOrder()
+                lineSnapshots.forEach { snap ->
+                    val prod = database.productDao().getById(snap.productId)!!
+                    if (!prod.pendingSetup) {
+                        upsertAndQueueProduct(
+                            prod.copy(stock = (prod.stock - snap.quantity).coerceAtLeast(0.0))
+                        )
+                        movementSort += 1L
+                        insertAndQueueMovement(
+                            StockMovementEntity(
+                                id = "m_${UUID.randomUUID()}",
+                                productId = prod.id,
+                                productName = prod.name,
+                                description = "Sale",
+                                quantityDelta = -snap.quantity,
+                                createdAtEpochMs = now,
+                                sortOrder = movementSort
+                            ),
+                            unitCostPaise = prod.unitCostPaise
+                        )
+                    }
+                }
+
+                if (udhaarCustomer != null && customerId != null) {
+                    upsertAndQueueCustomer(
+                        udhaarCustomer.copy(balancePaise = udhaarCustomer.balancePaise + computed.totalPaise, lastActivity = "Just now")
+                    )
+                    val ledgerSort = database.customerDao().maxLedgerSortOrder() + 1L
+                    insertAndQueueLedgerEntry(
+                        CustomerLedgerEntryEntity(
+                            id = "ce_${UUID.randomUUID()}",
+                            customerId = customerId,
+                            kind = "Credit",
+                            title = "Credit sale · $billNumber",
+                            amountPaise = computed.totalPaise,
+                            billNumber = billNumber,
+                            createdAtEpochMs = now,
+                            sortOrder = ledgerSort
                         )
                     )
                 }
 
-            val meta = database.cartDao().getCartMeta() ?: ActiveCartMetaEntity()
-            val computed = RetailCosting.computeBillTotals(lineSnapshots, meta.billDiscountPaise)
-            val profile = database.shopProfileDao().getProfile() ?: profileEntity
-            val billNumber = "INV-${profile.nextBillSeq}"
-            val billId = "b_${UUID.randomUUID()}"
-            val billSort = database.saleDao().maxSortOrder() + 1L
+                insertAndQueueSale(billEntity, billLineEntities)
+                database.cartDao().clearLines()
+                database.cartDao().upsertMeta(ActiveCartMetaEntity(id = 1, billDiscountPaise = 0L, pendingCheckoutToken = null, sellNotice = null))
+                upsertAndQueueShopProfile(profile.copy(nextBillSeq = profile.nextBillSeq + 1L, lastReceiptId = billId))
 
-            val billEntity = SaleBillEntity(
-                id = billId,
-                clientCheckoutToken = checkoutToken,
-                number = billNumber,
-                method = method,
-                customerId = customerId,
-                totalPaise = computed.totalPaise,
-                profitPaise = computed.profitPaise,
-                discountPaise = computed.discountPaise,
-                isCreditPaid = false,
-                createdAtEpochMs = now,
-                sortOrder = billSort
-            )
-            val billLineEntities = lineSnapshots.mapIndexed { idx, snap ->
-                SaleBillLineEntity(
-                    id = "${billId}_$idx",
-                    billId = billId,
-                    productId = snap.productId,
-                    nameSnapshot = snap.name,
-                    quantity = snap.quantity,
-                    unitSnapshot = snap.unit,
-                    unitPricePaiseSnapshot = snap.unitPricePaise,
-                    unitCostPaiseSnapshot = snap.unitCostPaise,
-                    costKnown = snap.costKnown,
-                    lineIndex = idx
-                )
+                committedSale = SaleWithLines(billEntity, billLineEntities)
             }
-
-            var movementSort = database.productDao().maxMovementSortOrder()
-            lineSnapshots.forEach { snap ->
-                val prod = database.productDao().getById(snap.productId)!!
-                if (!prod.pendingSetup) {
-                    upsertAndQueueProduct(
-                        prod.copy(stock = (prod.stock - snap.quantity).coerceAtLeast(0.0))
-                    )
-                    movementSort += 1L
-                    insertAndQueueMovement(
-                        StockMovementEntity(
-                            id = "m_${UUID.randomUUID()}",
-                            productId = prod.id,
-                            productName = prod.name,
-                            description = "Sale",
-                            quantityDelta = -snap.quantity,
-                            createdAtEpochMs = now,
-                            sortOrder = movementSort
-                        ),
-                        unitCostPaise = prod.unitCostPaise
-                    )
-                }
             }
-
-            if (udhaarCustomer != null && customerId != null) {
-                upsertAndQueueCustomer(
-                    udhaarCustomer.copy(balancePaise = udhaarCustomer.balancePaise + computed.totalPaise, lastActivity = "Just now")
-                )
-                val ledgerSort = database.customerDao().maxLedgerSortOrder() + 1L
-                insertAndQueueLedgerEntry(
-                    CustomerLedgerEntryEntity(
-                        id = "ce_${UUID.randomUUID()}",
-                        customerId = customerId,
-                        kind = "Credit",
-                        title = "Credit sale · $billNumber",
-                        amountPaise = computed.totalPaise,
-                        billNumber = billNumber,
-                        createdAtEpochMs = now,
-                        sortOrder = ledgerSort
-                    )
-                )
-            }
-
-            insertAndQueueSale(billEntity, billLineEntities)
-            database.cartDao().clearLines()
-            database.cartDao().upsertMeta(ActiveCartMetaEntity(id = 1, billDiscountPaise = 0L, pendingCheckoutToken = null, sellNotice = null))
-            upsertAndQueueShopProfile(profile.copy(nextBillSeq = profile.nextBillSeq + 1L, lastReceiptId = billId))
-
-            committedSale = SaleWithLines(billEntity, billLineEntities)
-        }
         } catch (_: SaleAbortException) {
             aborted = true
         }
@@ -629,11 +719,13 @@ class RoomRetailStore(
     override fun updateProductSellingPrice(productId: String, sellingPricePaise: Long): Boolean {
         if (sellingPricePaise <= 0L) return false
         var updated = false
-        database.runInTransaction {
-            val existing = database.productDao().getById(productId) ?: return@runInTransaction
-            if (existing.archived) return@runInTransaction
-            upsertAndQueueProduct(existing.copy(sellingPricePaise = sellingPricePaise))
-            updated = true
+        runDb {
+            database.runInTransaction {
+                val existing = database.productDao().getById(productId) ?: return@runInTransaction
+                if (existing.archived) return@runInTransaction
+                upsertAndQueueProduct(existing.copy(sellingPricePaise = sellingPricePaise))
+                updated = true
+            }
         }
         if (updated) {
             val idx = products.indexOfFirst { it.id == productId }
@@ -646,29 +738,31 @@ class RoomRetailStore(
         val normalized = barcode.trim()
         if (normalized.isBlank()) return null
         products.firstOrNull { !it.archived && !it.pendingSetup && it.barcode == normalized }?.let { return it }
-        val aliasMatch = database.productDao().findActiveByAliasBarcode(normalized) ?: return null
+        val aliasMatch = runDb { database.productDao().findActiveByAliasBarcode(normalized) } ?: return null
         if (aliasMatch.pendingSetup || aliasMatch.archived) return null
         return product(aliasMatch.id) ?: aliasMatch.toModel()
     }
 
     override fun productBarcodes(productId: String): List<String> =
-        database.productDao().getAllBarcodes().filter { it.productId == productId }.map { it.barcode }
+        runDb { database.productDao().getAllBarcodes().filter { it.productId == productId }.map { it.barcode } }
 
     override fun addProductBarcodeAlias(productId: String, barcode: String): Boolean {
         val normalized = barcode.trim()
         if (!RetailUnits.isValidRetailBarcode(normalized)) return false
         var added = false
-        database.runInTransaction {
-            val target = database.productDao().getById(productId) ?: return@runInTransaction
-            if (target.archived) return@runInTransaction
-            val conflicting = database.productDao().findActiveByAliasBarcode(normalized)
-            if (conflicting != null && conflicting.id != productId) return@runInTransaction
-            val existingPrimary = database.productDao().getAllProducts()
-                .any { !it.archived && it.id != productId && it.barcode == normalized }
-            if (existingPrimary) return@runInTransaction
-            database.productDao().upsertBarcode(ProductBarcodeEntity(normalized, productId))
-            outboxWriter.enqueueProductBarcode(normalized, productId)
-            added = true
+        runDb {
+            database.runInTransaction {
+                val target = database.productDao().getById(productId) ?: return@runInTransaction
+                if (target.archived) return@runInTransaction
+                val conflicting = database.productDao().findActiveByAliasBarcode(normalized)
+                if (conflicting != null && conflicting.id != productId) return@runInTransaction
+                val existingPrimary = database.productDao().getAllProducts()
+                    .any { !it.archived && it.id != productId && it.barcode == normalized }
+                if (existingPrimary) return@runInTransaction
+                database.productDao().upsertBarcode(ProductBarcodeEntity(normalized, productId))
+                outboxWriter.enqueueProductBarcode(normalized, productId)
+                added = true
+            }
         }
         return added
     }
@@ -678,29 +772,31 @@ class RoomRetailStore(
         val normalized = barcode.trim()
         if (cleanName.isBlank() || !RetailUnits.isValidRetailBarcode(normalized) || sellingPricePaise <= 0L) return null
         var created: ProductEntity? = null
-        database.runInTransaction {
-            val all = database.productDao().getAllProducts()
-            if (all.any { !it.archived && it.barcode == normalized }) return@runInTransaction
-            if (database.productDao().findActiveByAliasBarcode(normalized) != null) return@runInTransaction
-            val entity = ProductEntity(
-                id = "p_${UUID.randomUUID()}",
-                name = cleanName,
-                brand = "",
-                barcode = normalized,
-                unit = "pc",
-                sellingPricePaise = sellingPricePaise,
-                unitCostPaise = 0L,
-                stock = 0.0,
-                lowStockAt = 0.0,
-                image = "📦",
-                category = "Packaged",
-                pendingSetup = true,
-                isLoose = false,
-                sortOrder = database.productDao().maxSortOrder() + 1L
-            )
-            upsertAndQueueProduct(entity)
-            database.productDao().upsertBarcode(ProductBarcodeEntity(normalized, entity.id))
-            created = entity
+        runDb {
+            database.runInTransaction {
+                val all = database.productDao().getAllProducts()
+                if (all.any { !it.archived && it.barcode == normalized }) return@runInTransaction
+                if (database.productDao().findActiveByAliasBarcode(normalized) != null) return@runInTransaction
+                val entity = ProductEntity(
+                    id = "p_${UUID.randomUUID()}",
+                    name = cleanName,
+                    brand = "",
+                    barcode = normalized,
+                    unit = "pc",
+                    sellingPricePaise = sellingPricePaise,
+                    unitCostPaise = 0L,
+                    stock = 0.0,
+                    lowStockAt = 0.0,
+                    image = "📦",
+                    category = "Packaged",
+                    pendingSetup = true,
+                    isLoose = false,
+                    sortOrder = database.productDao().maxSortOrder() + 1L
+                )
+                upsertAndQueueProduct(entity)
+                database.productDao().upsertBarcode(ProductBarcodeEntity(normalized, entity.id))
+                created = entity
+            }
         }
         val model = created?.toModel() ?: return null
         products.add(0, model)
@@ -719,57 +815,59 @@ class RoomRetailStore(
         if (purchasePricePerPiecePaise < 0L || !RetailUnits.hasValidPrecision("pc", remainingStock) || remainingStock < 0.0) return false
         val now = nowProvider()
         var completed = false
-        database.runInTransaction {
-            val item = database.productDao().getById(productId) ?: return@runInTransaction
-            if (!item.pendingSetup) return@runInTransaction
-            upsertAndQueueProduct(
-                item.copy(
-                    unitCostPaise = purchasePricePerPiecePaise,
-                    stock = remainingStock,
-                    lowStockAt = maxOf(1.0, item.lowStockAt),
-                    pendingSetup = false
-                )
-            )
-            database.saleDao().getAllSalesWithLines().forEach { sale ->
-                var changed = false
-                val updatedSnapshots = sale.lines.sortedBy { it.lineIndex }.map { line ->
-                    val resolvedCostKnown = if (line.productId == productId && !line.costKnown) {
-                        changed = true
-                        database.saleDao().updateLine(
-                            line.copy(unitCostPaiseSnapshot = purchasePricePerPiecePaise, costKnown = true)
-                        )
-                        true
-                    } else line.costKnown
-                    val resolvedUnitCost = if (line.productId == productId && !line.costKnown) {
-                        purchasePricePerPiecePaise
-                    } else line.unitCostPaiseSnapshot
-                    SaleLineSnapshot(
-                        productId = line.productId,
-                        name = line.nameSnapshot,
-                        quantity = line.quantity,
-                        unit = line.unitSnapshot,
-                        unitPricePaise = line.unitPricePaiseSnapshot,
-                        unitCostPaise = resolvedUnitCost,
-                        costKnown = resolvedCostKnown
+        runDb {
+            database.runInTransaction {
+                val item = database.productDao().getById(productId) ?: return@runInTransaction
+                if (!item.pendingSetup) return@runInTransaction
+                upsertAndQueueProduct(
+                    item.copy(
+                        unitCostPaise = purchasePricePerPiecePaise,
+                        stock = remainingStock,
+                        lowStockAt = maxOf(1.0, item.lowStockAt),
+                        pendingSetup = false
                     )
-                }
-                if (changed) {
-                    val recomputed = RetailCosting.computeBillTotals(updatedSnapshots, sale.bill.discountPaise)
-                    database.saleDao().updateBill(sale.bill.copy(profitPaise = recomputed.profitPaise))
-                }
-            }
-            insertAndQueueMovement(
-                StockMovementEntity(
-                    id = "m_${UUID.randomUUID()}",
-                    productId = item.id,
-                    productName = item.name,
-                    description = "Pending item stock completed",
-                    quantityDelta = remainingStock,
-                    createdAtEpochMs = now,
-                    sortOrder = database.productDao().maxMovementSortOrder() + 1L
                 )
-            )
-            completed = true
+                database.saleDao().getAllSalesWithLines().forEach { sale ->
+                    var changed = false
+                    val updatedSnapshots = sale.lines.sortedBy { it.lineIndex }.map { line ->
+                        val resolvedCostKnown = if (line.productId == productId && !line.costKnown) {
+                            changed = true
+                            database.saleDao().updateLine(
+                                line.copy(unitCostPaiseSnapshot = purchasePricePerPiecePaise, costKnown = true)
+                            )
+                            true
+                        } else line.costKnown
+                        val resolvedUnitCost = if (line.productId == productId && !line.costKnown) {
+                            purchasePricePerPiecePaise
+                        } else line.unitCostPaiseSnapshot
+                        SaleLineSnapshot(
+                            productId = line.productId,
+                            name = line.nameSnapshot,
+                            quantity = line.quantity,
+                            unit = line.unitSnapshot,
+                            unitPricePaise = line.unitPricePaiseSnapshot,
+                            unitCostPaise = resolvedUnitCost,
+                            costKnown = resolvedCostKnown
+                        )
+                    }
+                    if (changed) {
+                        val recomputed = RetailCosting.computeBillTotals(updatedSnapshots, sale.bill.discountPaise)
+                        database.saleDao().updateBill(sale.bill.copy(profitPaise = recomputed.profitPaise))
+                    }
+                }
+                insertAndQueueMovement(
+                    StockMovementEntity(
+                        id = "m_${UUID.randomUUID()}",
+                        productId = item.id,
+                        productName = item.name,
+                        description = "Pending item stock completed",
+                        quantityDelta = remainingStock,
+                        createdAtEpochMs = now,
+                        sortOrder = database.productDao().maxMovementSortOrder() + 1L
+                    )
+                )
+                completed = true
+            }
         }
         if (completed) hydrateFromDatabase(applyStartupLock = false)
         return completed
@@ -778,32 +876,34 @@ class RoomRetailStore(
     override fun receiveStockBatch(productId: String, quantity: Double, totalPurchaseCostPaise: Long): Boolean {
         val now = nowProvider()
         var succeeded = false
-        database.runInTransaction {
-            val item = database.productDao().getById(productId) ?: return@runInTransaction
-            if (item.pendingSetup || !RetailUnits.hasValidPrecision(item.unit, quantity) || quantity <= 0.0 || totalPurchaseCostPaise < 0L) {
-                return@runInTransaction
-            }
-            val newStock = item.stock + quantity
-            if (!newStock.isFinite()) return@runInTransaction
-            val averageCost = RetailCosting.movingAverageUnitCostPaise(
-                currentStock = item.stock,
-                currentUnitCostPaise = item.unitCostPaise,
-                addedQuantity = quantity,
-                totalBatchCostPaise = totalPurchaseCostPaise
-            ) ?: return@runInTransaction
-            upsertAndQueueProduct(item.copy(stock = newStock, unitCostPaise = averageCost))
-            insertAndQueueMovement(
-                StockMovementEntity(
-                    id = "m_${UUID.randomUUID()}",
-                    productId = item.id,
-                    productName = item.name,
-                    description = "Stock received",
-                    quantityDelta = quantity,
-                    createdAtEpochMs = now,
-                    sortOrder = database.productDao().maxMovementSortOrder() + 1L
+        runDb {
+            database.runInTransaction {
+                val item = database.productDao().getById(productId) ?: return@runInTransaction
+                if (item.pendingSetup || !RetailUnits.hasValidPrecision(item.unit, quantity) || quantity <= 0.0 || totalPurchaseCostPaise < 0L) {
+                    return@runInTransaction
+                }
+                val newStock = item.stock + quantity
+                if (!newStock.isFinite()) return@runInTransaction
+                val averageCost = RetailCosting.movingAverageUnitCostPaise(
+                    currentStock = item.stock,
+                    currentUnitCostPaise = item.unitCostPaise,
+                    addedQuantity = quantity,
+                    totalBatchCostPaise = totalPurchaseCostPaise
+                ) ?: return@runInTransaction
+                upsertAndQueueProduct(item.copy(stock = newStock, unitCostPaise = averageCost))
+                insertAndQueueMovement(
+                    StockMovementEntity(
+                        id = "m_${UUID.randomUUID()}",
+                        productId = item.id,
+                        productName = item.name,
+                        description = "Stock received",
+                        quantityDelta = quantity,
+                        createdAtEpochMs = now,
+                        sortOrder = database.productDao().maxMovementSortOrder() + 1L
+                    )
                 )
-            )
-            succeeded = true
+                succeeded = true
+            }
         }
         if (succeeded) hydrateFromDatabase(applyStartupLock = false)
         return succeeded
@@ -837,34 +937,36 @@ class RoomRetailStore(
         val unitCost = RetailCosting.movingAverageUnitCostPaise(0.0, 0L, quantity, totalPurchaseCostPaise) ?: return null
         val now = nowProvider()
         val id = "p_${UUID.randomUUID()}"
-        database.runInTransaction {
-            val entity = ProductEntity(
-                id = id,
-                name = name.trim(),
-                brand = "Loose",
-                barcode = "",
-                unit = unit,
-                sellingPricePaise = sellingPricePaise,
-                unitCostPaise = unitCost,
-                stock = quantity,
-                lowStockAt = maxOf(1.0, quantity * 0.1),
-                image = "⚖️",
-                category = "Loose",
-                isLoose = true,
-                sortOrder = database.productDao().maxSortOrder() + 1L
-            )
-            upsertAndQueueProduct(entity)
-            insertAndQueueMovement(
-                StockMovementEntity(
-                    id = "m_${UUID.randomUUID()}",
-                    productId = id,
-                    productName = entity.name,
-                    description = "Opening stock received",
-                    quantityDelta = quantity,
-                    createdAtEpochMs = now,
-                    sortOrder = database.productDao().maxMovementSortOrder() + 1L
+        runDb {
+            database.runInTransaction {
+                val entity = ProductEntity(
+                    id = id,
+                    name = name.trim(),
+                    brand = "Loose",
+                    barcode = "",
+                    unit = unit,
+                    sellingPricePaise = sellingPricePaise,
+                    unitCostPaise = unitCost,
+                    stock = quantity,
+                    lowStockAt = maxOf(1.0, quantity * 0.1),
+                    image = "⚖️",
+                    category = "Loose",
+                    isLoose = true,
+                    sortOrder = database.productDao().maxSortOrder() + 1L
                 )
-            )
+                upsertAndQueueProduct(entity)
+                insertAndQueueMovement(
+                    StockMovementEntity(
+                        id = "m_${UUID.randomUUID()}",
+                        productId = id,
+                        productName = entity.name,
+                        description = "Opening stock received",
+                        quantityDelta = quantity,
+                        createdAtEpochMs = now,
+                        sortOrder = database.productDao().maxMovementSortOrder() + 1L
+                    )
+                )
+            }
         }
         hydrateFromDatabase(applyStartupLock = false)
         return product(id)
@@ -898,70 +1000,72 @@ class RoomRetailStore(
         val targetId = id ?: "p_${UUID.randomUUID()}"
         val now = nowProvider()
         var aborted = false
-        database.runInTransaction {
-            val all = database.productDao().getAllProducts()
-            if (cleanBarcode.isNotEmpty()) {
-                val dupPrimary = all.any { it.barcode == cleanBarcode && it.id != targetId && !it.archived }
-                val dupAlias = database.productDao().findActiveByAliasBarcode(cleanBarcode)?.let { it.id != targetId } ?: false
-                if (dupPrimary || dupAlias) {
-                    aborted = true
-                    return@runInTransaction
+        runDb {
+            database.runInTransaction {
+                val all = database.productDao().getAllProducts()
+                if (cleanBarcode.isNotEmpty()) {
+                    val dupPrimary = all.any { it.barcode == cleanBarcode && it.id != targetId && !it.archived }
+                    val dupAlias = database.productDao().findActiveByAliasBarcode(cleanBarcode)?.let { it.id != targetId } ?: false
+                    if (dupPrimary || dupAlias) {
+                        aborted = true
+                        return@runInTransaction
+                    }
                 }
-            }
-            val previous = id?.let { database.productDao().getById(it) }
-            val sortOrder = previous?.sortOrder ?: (database.productDao().maxSortOrder() + 1L)
-            val saved = ProductEntity(
-                id = targetId,
-                name = name.trim(),
-                brand = brand.trim(),
-                barcode = cleanBarcode,
-                unit = resolvedUnit,
-                sellingPricePaise = sellingPricePaise,
-                unitCostPaise = unitCostPaise,
-                stock = stock,
-                lowStockAt = lowStockAt,
-                image = image.ifBlank { "📦" },
-                category = if (resolvedUnit == "pc") "Packaged" else "Loose",
-                sku = sku.trim(),
-                mrpPaise = mrpPaise,
-                archived = previous?.archived ?: false,
-                pendingSetup = false,
-                isLoose = resolvedUnit != "pc",
-                variant = variant.trim(),
-                sortOrder = sortOrder
-            )
-            upsertAndQueueProduct(saved)
-            database.productDao().deleteBarcodesForProduct(targetId)
-            if (cleanBarcode.isNotEmpty() && !saved.archived) {
-                database.productDao().upsertBarcode(ProductBarcodeEntity(cleanBarcode, targetId))
-            }
-            if (previous != null) {
-                val delta = saved.stock - previous.stock
-                if (abs(delta) > 1e-9) {
+                val previous = id?.let { database.productDao().getById(it) }
+                val sortOrder = previous?.sortOrder ?: (database.productDao().maxSortOrder() + 1L)
+                val saved = ProductEntity(
+                    id = targetId,
+                    name = name.trim(),
+                    brand = brand.trim(),
+                    barcode = cleanBarcode,
+                    unit = resolvedUnit,
+                    sellingPricePaise = sellingPricePaise,
+                    unitCostPaise = unitCostPaise,
+                    stock = stock,
+                    lowStockAt = lowStockAt,
+                    image = image.ifBlank { "📦" },
+                    category = if (resolvedUnit == "pc") "Packaged" else "Loose",
+                    sku = sku.trim(),
+                    mrpPaise = mrpPaise,
+                    archived = previous?.archived ?: false,
+                    pendingSetup = false,
+                    isLoose = resolvedUnit != "pc",
+                    variant = variant.trim(),
+                    sortOrder = sortOrder
+                )
+                upsertAndQueueProduct(saved)
+                database.productDao().deleteBarcodesForProduct(targetId)
+                if (cleanBarcode.isNotEmpty() && !saved.archived) {
+                    database.productDao().upsertBarcode(ProductBarcodeEntity(cleanBarcode, targetId))
+                }
+                if (previous != null) {
+                    val delta = saved.stock - previous.stock
+                    if (abs(delta) > 1e-9) {
+                        insertAndQueueMovement(
+                            StockMovementEntity(
+                                id = "m_${UUID.randomUUID()}",
+                                productId = targetId,
+                                productName = saved.name,
+                                description = "Stock count updated",
+                                quantityDelta = delta,
+                                createdAtEpochMs = now,
+                                sortOrder = database.productDao().maxMovementSortOrder() + 1L
+                            )
+                        )
+                    }
+                } else if (saved.stock > 0.0) {
                     insertAndQueueMovement(
                         StockMovementEntity(
                             id = "m_${UUID.randomUUID()}",
                             productId = targetId,
                             productName = saved.name,
-                            description = "Stock count updated",
-                            quantityDelta = delta,
+                            description = "Opening stock",
+                            quantityDelta = saved.stock,
                             createdAtEpochMs = now,
                             sortOrder = database.productDao().maxMovementSortOrder() + 1L
                         )
                     )
                 }
-            } else if (saved.stock > 0.0) {
-                insertAndQueueMovement(
-                    StockMovementEntity(
-                        id = "m_${UUID.randomUUID()}",
-                        productId = targetId,
-                        productName = saved.name,
-                        description = "Opening stock",
-                        quantityDelta = saved.stock,
-                        createdAtEpochMs = now,
-                        sortOrder = database.productDao().maxMovementSortOrder() + 1L
-                    )
-                )
             }
         }
         if (aborted) return null
@@ -976,24 +1080,26 @@ class RoomRetailStore(
         if (reason.isBlank()) return false
         val now = nowProvider()
         var ok = false
-        database.runInTransaction {
-            val p = database.productDao().getById(productId) ?: return@runInTransaction
-            if (!RetailUnits.hasValidPrecision(p.unit, quantityDelta) || quantityDelta == 0.0) return@runInTransaction
-            val updated = p.stock + quantityDelta
-            if (!updated.isFinite() || updated < 0.0) return@runInTransaction
-            upsertAndQueueProduct(p.copy(stock = updated))
-            insertAndQueueMovement(
-                StockMovementEntity(
-                    id = "m_${UUID.randomUUID()}",
-                    productId = p.id,
-                    productName = p.name,
-                    description = reason,
-                    quantityDelta = quantityDelta,
-                    createdAtEpochMs = now,
-                    sortOrder = database.productDao().maxMovementSortOrder() + 1L
+        runDb {
+            database.runInTransaction {
+                val p = database.productDao().getById(productId) ?: return@runInTransaction
+                if (!RetailUnits.hasValidPrecision(p.unit, quantityDelta) || quantityDelta == 0.0) return@runInTransaction
+                val updated = p.stock + quantityDelta
+                if (!updated.isFinite() || updated < 0.0) return@runInTransaction
+                upsertAndQueueProduct(p.copy(stock = updated))
+                insertAndQueueMovement(
+                    StockMovementEntity(
+                        id = "m_${UUID.randomUUID()}",
+                        productId = p.id,
+                        productName = p.name,
+                        description = reason,
+                        quantityDelta = quantityDelta,
+                        createdAtEpochMs = now,
+                        sortOrder = database.productDao().maxMovementSortOrder() + 1L
+                    )
                 )
-            )
-            ok = true
+                ok = true
+            }
         }
         if (ok) hydrateFromDatabase(applyStartupLock = false)
         return ok
@@ -1014,18 +1120,20 @@ class RoomRetailStore(
         if (name.isBlank()) return null
         val id = "c_${UUID.randomUUID()}"
         var saved: CustomerEntity? = null
-        database.runInTransaction {
-            if (database.customerDao().findByPhone(normalized) != null) return@runInTransaction
-            val entity = CustomerEntity(
-                id = id,
-                name = name.trim(),
-                phone = normalized,
-                balancePaise = 0L,
-                lastActivity = "Just now",
-                sortOrder = database.customerDao().maxSortOrder() + 1L
-            )
-            upsertAndQueueCustomer(entity)
-            saved = entity
+        runDb {
+            database.runInTransaction {
+                if (database.customerDao().findByPhone(normalized) != null) return@runInTransaction
+                val entity = CustomerEntity(
+                    id = id,
+                    name = name.trim(),
+                    phone = normalized,
+                    balancePaise = 0L,
+                    lastActivity = "Just now",
+                    sortOrder = database.customerDao().maxSortOrder() + 1L
+                )
+                upsertAndQueueCustomer(entity)
+                saved = entity
+            }
         }
         val model = saved?.toModel() ?: return null
         customers.add(0, model)
@@ -1035,29 +1143,31 @@ class RoomRetailStore(
     override fun collectPayment(customerId: String, amountPaise: Long): Boolean {
         val now = nowProvider()
         var ok = false
-        database.runInTransaction {
-            val cust = database.customerDao().getById(customerId) ?: return@runInTransaction
-            if (amountPaise <= 0L || amountPaise > cust.balancePaise) return@runInTransaction
-            val newBalance = cust.balancePaise - amountPaise
-            upsertAndQueueCustomer(
-                cust.copy(balancePaise = newBalance, lastActivity = "Payment received just now")
-            )
-            insertAndQueueLedgerEntry(
-                CustomerLedgerEntryEntity(
-                    id = "ce_${UUID.randomUUID()}",
-                    customerId = customerId,
-                    kind = "Collection",
-                    title = "Payment received",
-                    amountPaise = -amountPaise,
-                    billNumber = null,
-                    createdAtEpochMs = now,
-                    sortOrder = database.customerDao().maxLedgerSortOrder() + 1L
+        runDb {
+            database.runInTransaction {
+                val cust = database.customerDao().getById(customerId) ?: return@runInTransaction
+                if (amountPaise <= 0L || amountPaise > cust.balancePaise) return@runInTransaction
+                val newBalance = cust.balancePaise - amountPaise
+                upsertAndQueueCustomer(
+                    cust.copy(balancePaise = newBalance, lastActivity = "Payment received just now")
                 )
-            )
-            if (newBalance == 0L) {
-                database.saleDao().markCustomerCreditBillsPaid(customerId)
+                insertAndQueueLedgerEntry(
+                    CustomerLedgerEntryEntity(
+                        id = "ce_${UUID.randomUUID()}",
+                        customerId = customerId,
+                        kind = "Collection",
+                        title = "Payment received",
+                        amountPaise = -amountPaise,
+                        billNumber = null,
+                        createdAtEpochMs = now,
+                        sortOrder = database.customerDao().maxLedgerSortOrder() + 1L
+                    )
+                )
+                if (newBalance == 0L) {
+                    database.saleDao().markCustomerCreditBillsPaid(customerId)
+                }
+                ok = true
             }
-            ok = true
         }
         if (ok) hydrateFromDatabase(applyStartupLock = false)
         return ok
@@ -1066,18 +1176,20 @@ class RoomRetailStore(
     override fun addExpense(title: String, category: String, amountPaise: Long, paymentMethod: String): Boolean {
         if (title.isBlank() || amountPaise <= 0L || paymentMethod !in listOf("Cash", "UPI", "Bank")) return false
         val now = nowProvider()
-        database.runInTransaction {
-            insertAndQueueExpense(
-                ExpenseEntity(
-                    id = "e_${UUID.randomUUID()}",
-                    title = title.trim(),
-                    category = category,
-                    amountPaise = amountPaise,
-                    paymentMethod = paymentMethod,
-                    createdAtEpochMs = now,
-                    sortOrder = database.expenseDao().maxSortOrder() + 1L
+        runDb {
+            database.runInTransaction {
+                insertAndQueueExpense(
+                    ExpenseEntity(
+                        id = "e_${UUID.randomUUID()}",
+                        title = title.trim(),
+                        category = category,
+                        amountPaise = amountPaise,
+                        paymentMethod = paymentMethod,
+                        createdAtEpochMs = now,
+                        sortOrder = database.expenseDao().maxSortOrder() + 1L
+                    )
                 )
-            )
+            }
         }
         hydrateFromDatabase(applyStartupLock = false)
         return true
@@ -1097,31 +1209,33 @@ class RoomRetailStore(
     override fun markCreditBillPaid(billId: String): Boolean {
         val now = nowProvider()
         var ok = false
-        database.runInTransaction {
-            val sale = database.saleDao().findById(billId)?.bill ?: return@runInTransaction
-            if (sale.isCreditPaid || sale.method != "Udhaar" || sale.customerId == null) return@runInTransaction
-            val cust = database.customerDao().getById(sale.customerId) ?: return@runInTransaction
-            val amount = sale.totalPaise.coerceAtMost(cust.balancePaise)
-            if (amount <= 0L) return@runInTransaction
-            val newBalance = cust.balancePaise - amount
-            upsertAndQueueCustomer(cust.copy(balancePaise = newBalance, lastActivity = "Payment received just now"))
-            insertAndQueueLedgerEntry(
-                CustomerLedgerEntryEntity(
-                    id = "ce_${UUID.randomUUID()}",
-                    customerId = sale.customerId,
-                    kind = "Collection",
-                    title = "Paid · ${sale.number}",
-                    amountPaise = -amount,
-                    billNumber = sale.number,
-                    createdAtEpochMs = now,
-                    sortOrder = database.customerDao().maxLedgerSortOrder() + 1L
+        runDb {
+            database.runInTransaction {
+                val sale = database.saleDao().findById(billId)?.bill ?: return@runInTransaction
+                if (sale.isCreditPaid || sale.method != "Udhaar" || sale.customerId == null) return@runInTransaction
+                val cust = database.customerDao().getById(sale.customerId) ?: return@runInTransaction
+                val amount = sale.totalPaise.coerceAtMost(cust.balancePaise)
+                if (amount <= 0L) return@runInTransaction
+                val newBalance = cust.balancePaise - amount
+                upsertAndQueueCustomer(cust.copy(balancePaise = newBalance, lastActivity = "Payment received just now"))
+                insertAndQueueLedgerEntry(
+                    CustomerLedgerEntryEntity(
+                        id = "ce_${UUID.randomUUID()}",
+                        customerId = sale.customerId,
+                        kind = "Collection",
+                        title = "Paid · ${sale.number}",
+                        amountPaise = -amount,
+                        billNumber = sale.number,
+                        createdAtEpochMs = now,
+                        sortOrder = database.customerDao().maxLedgerSortOrder() + 1L
+                    )
                 )
-            )
-            database.saleDao().markBillPaid(billId)
-            if (newBalance == 0L) {
-                database.saleDao().markCustomerCreditBillsPaid(sale.customerId)
+                database.saleDao().markBillPaid(billId)
+                if (newBalance == 0L) {
+                    database.saleDao().markCustomerCreditBillsPaid(sale.customerId)
+                }
+                ok = true
             }
-            ok = true
         }
         if (ok) hydrateFromDatabase(applyStartupLock = false)
         return ok
@@ -1159,77 +1273,79 @@ class RoomRetailStore(
         if (quantity <= 0.0 || reason.isBlank()) return false
         val now = nowProvider()
         var ok = false
-        database.runInTransaction {
-            val saleWithLines = database.saleDao().findById(billId) ?: return@runInTransaction
-            val sale = saleWithLines.bill
-            val line = saleWithLines.lines.firstOrNull { it.productId == productId } ?: return@runInTransaction
-            val isUnpaidCredit = sale.method == "Udhaar" && sale.customerId != null && !sale.isCreditPaid
-            val allowed = if (isUnpaidCredit) listOf("Udhaar reduction") else listOf("Cash", "UPI")
-            if (refundMethod !in allowed) return@runInTransaction
-            val alreadyReturned = database.returnDao().returnedQuantity(billId, productId)
-            val remaining = (line.quantity - alreadyReturned).coerceAtLeast(0.0)
-            if (quantity > remaining + 1e-9) return@runInTransaction
-            val refund = RetailCosting.previewReturnRefundPaise(
-                lines = saleWithLines.lines.map { it.toSnapshot() },
-                billDiscountPaise = sale.discountPaise,
-                targetProductId = productId,
-                returnQuantity = quantity
-            )
-            insertAndQueueReturn(
-                ReturnEntity(
-                    id = "r_${UUID.randomUUID()}",
-                    billId = billId,
-                    billNumber = sale.number,
-                    productId = productId,
-                    productName = line.nameSnapshot,
-                    quantity = quantity,
-                    unit = line.unitSnapshot,
-                    refundPaise = refund,
-                    reason = reason.trim(),
-                    refundMethod = refundMethod,
-                    createdAtEpochMs = now,
-                    sortOrder = database.returnDao().maxSortOrder() + 1L
+        runDb {
+            database.runInTransaction {
+                val saleWithLines = database.saleDao().findById(billId) ?: return@runInTransaction
+                val sale = saleWithLines.bill
+                val line = saleWithLines.lines.firstOrNull { it.productId == productId } ?: return@runInTransaction
+                val isUnpaidCredit = sale.method == "Udhaar" && sale.customerId != null && !sale.isCreditPaid
+                val allowed = if (isUnpaidCredit) listOf("Udhaar reduction") else listOf("Cash", "UPI")
+                if (refundMethod !in allowed) return@runInTransaction
+                val alreadyReturned = database.returnDao().returnedQuantity(billId, productId)
+                val remaining = (line.quantity - alreadyReturned).coerceAtLeast(0.0)
+                if (quantity > remaining + 1e-9) return@runInTransaction
+                val refund = RetailCosting.previewReturnRefundPaise(
+                    lines = saleWithLines.lines.map { it.toSnapshot() },
+                    billDiscountPaise = sale.discountPaise,
+                    targetProductId = productId,
+                    returnQuantity = quantity
                 )
-            )
-            val product = database.productDao().getById(productId)
-            if (product != null && !product.pendingSetup) {
-                upsertAndQueueProduct(product.copy(stock = product.stock + quantity))
-                insertAndQueueMovement(
-                    StockMovementEntity(
-                        id = "m_${UUID.randomUUID()}",
+                insertAndQueueReturn(
+                    ReturnEntity(
+                        id = "r_${UUID.randomUUID()}",
+                        billId = billId,
+                        billNumber = sale.number,
                         productId = productId,
                         productName = line.nameSnapshot,
-                        description = "Customer return",
-                        quantityDelta = quantity,
+                        quantity = quantity,
+                        unit = line.unitSnapshot,
+                        refundPaise = refund,
+                        reason = reason.trim(),
+                        refundMethod = refundMethod,
                         createdAtEpochMs = now,
-                        sortOrder = database.productDao().maxMovementSortOrder() + 1L
+                        sortOrder = database.returnDao().maxSortOrder() + 1L
                     )
                 )
-            }
-            if (sale.customerId != null && refundMethod == "Udhaar reduction") {
-                val cust = database.customerDao().getById(sale.customerId)
-                var updatedBal: Long? = null
-                if (cust != null) {
-                    updatedBal = (cust.balancePaise - refund).coerceAtLeast(0L)
-                    upsertAndQueueCustomer(cust.copy(balancePaise = updatedBal, lastActivity = "Return recorded just now"))
-                }
-                insertAndQueueLedgerEntry(
-                    CustomerLedgerEntryEntity(
-                        id = "ce_${UUID.randomUUID()}",
-                        customerId = sale.customerId,
-                        kind = "Return",
-                        title = "Credit return · ${sale.number}",
-                        amountPaise = -refund,
-                        billNumber = sale.number,
-                        createdAtEpochMs = now,
-                        sortOrder = database.customerDao().maxLedgerSortOrder() + 1L
+                val product = database.productDao().getById(productId)
+                if (product != null && !product.pendingSetup) {
+                    upsertAndQueueProduct(product.copy(stock = product.stock + quantity))
+                    insertAndQueueMovement(
+                        StockMovementEntity(
+                            id = "m_${UUID.randomUUID()}",
+                            productId = productId,
+                            productName = line.nameSnapshot,
+                            description = "Customer return",
+                            quantityDelta = quantity,
+                            createdAtEpochMs = now,
+                            sortOrder = database.productDao().maxMovementSortOrder() + 1L
+                        )
                     )
-                )
-                if (updatedBal == 0L) {
-                    database.saleDao().markCustomerCreditBillsPaid(sale.customerId)
                 }
+                if (sale.customerId != null && refundMethod == "Udhaar reduction") {
+                    val cust = database.customerDao().getById(sale.customerId)
+                    var updatedBal: Long? = null
+                    if (cust != null) {
+                        updatedBal = (cust.balancePaise - refund).coerceAtLeast(0L)
+                        upsertAndQueueCustomer(cust.copy(balancePaise = updatedBal, lastActivity = "Return recorded just now"))
+                    }
+                    insertAndQueueLedgerEntry(
+                        CustomerLedgerEntryEntity(
+                            id = "ce_${UUID.randomUUID()}",
+                            customerId = sale.customerId,
+                            kind = "Return",
+                            title = "Credit return · ${sale.number}",
+                            amountPaise = -refund,
+                            billNumber = sale.number,
+                            createdAtEpochMs = now,
+                            sortOrder = database.customerDao().maxLedgerSortOrder() + 1L
+                        )
+                    )
+                    if (updatedBal == 0L) {
+                        database.saleDao().markCustomerCreditBillsPaid(sale.customerId)
+                    }
+                }
+                ok = true
             }
-            ok = true
         }
         if (ok) hydrateFromDatabase(applyStartupLock = false)
         return ok
@@ -1372,7 +1488,7 @@ class RoomRetailStore(
     }
 
     override fun setAppLockEnabled(enabled: Boolean, verificationPin: String): Boolean {
-        val profile = database.shopProfileDao().getProfile() ?: profileEntity
+        val profile = runDb { database.shopProfileDao().getProfile() } ?: profileEntity
         if (!profile.pinConfigured) return false
         if (!PinHasher.verifyPin(verificationPin, profile.pinSaltBase64, profile.pinHashBase64)) return false
         persistProfile { it.copy(appLockEnabled = enabled) }
@@ -1382,7 +1498,7 @@ class RoomRetailStore(
     }
 
     override fun changeOwnerPin(currentPin: String, newPin: String): Boolean {
-        val profile = database.shopProfileDao().getProfile() ?: profileEntity
+        val profile = runDb { database.shopProfileDao().getProfile() } ?: profileEntity
         if (!profile.pinConfigured || !PinHasher.verifyPin(currentPin, profile.pinSaltBase64, profile.pinHashBase64)) {
             return false
         }
@@ -1397,7 +1513,7 @@ class RoomRetailStore(
     override fun verifyAppLockPin(pin: String): Boolean {
         val now = nowProvider()
         if (now < cooldownUntilMs) return false
-        val profile = database.shopProfileDao().getProfile() ?: profileEntity
+        val profile = runDb { database.shopProfileDao().getProfile() } ?: profileEntity
         val valid = PinHasher.verifyPin(pin, profile.pinSaltBase64, profile.pinHashBase64)
         if (valid) {
             failedPinAttempts = 0
@@ -1451,14 +1567,16 @@ class RoomRetailStore(
     }
 
     private fun rotateCheckoutToken(discount: Long, notice: String?) {
-        val meta = database.cartDao().getCartMeta() ?: ActiveCartMetaEntity()
-        database.cartDao().upsertMeta(
-            meta.copy(
-                billDiscountPaise = discount,
-                pendingCheckoutToken = UUID.randomUUID().toString(),
-                sellNotice = notice
+        runDb {
+            val meta = database.cartDao().getCartMeta() ?: ActiveCartMetaEntity()
+            database.cartDao().upsertMeta(
+                meta.copy(
+                    billDiscountPaise = discount,
+                    pendingCheckoutToken = UUID.randomUUID().toString(),
+                    sellNotice = notice
+                )
             )
-        )
+        }
     }
 
     private fun ProductEntity.toModel() = DemoProduct(

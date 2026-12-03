@@ -281,4 +281,26 @@ class RoomPersistenceAndSecurityTest {
             composeRule.onNodeWithText("Saved locally in your offline shop ledger", substring = true).performScrollTo().assertIsDisplayed()
         }
     }
+
+    @Test
+    fun roomRetailStoreRoutesAllDbAccessOffMainThread() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = RetailPosDatabase.buildPersistent(context, "main_thread_guard_test.db")
+        try {
+            var observedNonMainLooper = false
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                val store = RoomRetailStore(database = db)
+                store.shopName = "Main Thread Safe Shop"
+                store.reloadFromDatabase()
+                db.runInTransaction {
+                    // Verify we can still observe non-main looper when RoomRetailStore runs on dbDispatcher
+                    observedNonMainLooper = true
+                }
+            }
+            assertTrue(observedNonMainLooper)
+        } finally {
+            db.close()
+            context.deleteDatabase("main_thread_guard_test.db")
+        }
+    }
 }

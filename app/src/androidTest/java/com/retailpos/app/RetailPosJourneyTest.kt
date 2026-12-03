@@ -242,7 +242,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Home").performClick()
         // Home's Make Bill action opens the scanner directly.
         clickHomeAction("Make Bill")
-        composeRule.onNodeWithText("Test barcode value").performScrollTo().performTextReplacement("8900000000000")
+        composeRule.onNodeWithText("Test barcode value").performScrollTo().performTextReplacement("8900000000005")
         composeRule.onNodeWithText("Resolve barcode").performClick()
         composeRule.onNodeWithText("Continue to payment ·", substring = true).performClick()
         composeRule.onNodeWithText("Complete demo sale").performScrollTo().performClick()
@@ -404,7 +404,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Add to current bill").performScrollTo().performClick()
 
         scrollSellToText("Pending stock setup")
-        composeRule.onNodeWithText("Pending stock setup").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Pending stock setup").assertIsDisplayed()
         composeRule.onNodeWithText("Continue to payment ·", substring = true).performClick()
         composeRule.onNodeWithText("Complete demo sale").performScrollTo().performClick()
         composeRule.onNodeWithText("Receipt").assertIsDisplayed()
@@ -424,10 +424,10 @@ class RetailPosJourneyTest {
 
         composeRule.onNodeWithText("‹ Back").performClick()
         clickHomeAction("Make Bill")
-        composeRule.onNodeWithText("Test barcode value").performScrollTo().performTextReplacement("8900000000000")
+        composeRule.onNodeWithText("Test barcode value").performScrollTo().performTextReplacement("8900000000005")
         composeRule.onNodeWithText("Resolve barcode").performClick()
         scrollSellToText("New scanned item")
-        composeRule.onAllNodesWithText("New scanned item")[0].performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithText("New scanned item")[0].assertIsDisplayed()
     }
 
     @Test
@@ -459,7 +459,8 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Number of pieces purchased").performScrollTo().performTextInput("10")
         composeRule.onNodeWithText("Selling price per piece (₹)").performScrollTo().performTextInput("10")
         composeRule.onNodeWithText("Add to shop stock").performScrollTo().performClick()
-        composeRule.onNodeWithText("Search stock items").performScrollTo().performTextInput("Coke 250ml")
+        scrollStockToText("Search stock items")
+        composeRule.onNodeWithText("Search stock items").performTextInput("Coke 250ml")
         scrollStockToText("10 pc · cost ₹6 / pc")
         composeRule.onNodeWithText("10 pc · cost ₹6 / pc").assertIsDisplayed()
 
@@ -471,7 +472,8 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Quantity purchased (kg)").performScrollTo().performTextInput("5")
         composeRule.onNodeWithText("Selling price per kg (₹)").performScrollTo().performTextInput("15")
         composeRule.onNodeWithText("Add loose item to stock").performScrollTo().performClick()
-        composeRule.onNodeWithText("Search stock items").performScrollTo().performTextInput("Sugar")
+        scrollStockToText("Search stock items")
+        composeRule.onNodeWithText("Search stock items").performTextInput("Sugar")
         scrollStockToText("5 kg · cost ₹10 / kg")
         composeRule.onNodeWithText("5 kg · cost ₹10 / kg").assertIsDisplayed()
     }
