@@ -59,6 +59,9 @@ object ReceiptPrintHelper {
     ) : PrintDocumentAdapter() {
         private var pdfDocument: PrintedPdfDocument? = null
 
+        private val linesPerPage = 25
+        private var totalPages = 1
+
         override fun onLayout(
             oldAttributes: PrintAttributes?,
             newAttributes: PrintAttributes,
@@ -66,14 +69,18 @@ object ReceiptPrintHelper {
             callback: LayoutResultCallback,
             extras: Bundle?,
         ) {
+            pdfDocument?.close()
             pdfDocument = PrintedPdfDocument(context, newAttributes)
             if (cancellationSignal?.isCanceled == true) {
+                pdfDocument?.close()
+                pdfDocument = null
                 callback.onLayoutCancelled()
                 return
             }
+            totalPages = ((bill.lines.size - 1).coerceAtLeast(0) / linesPerPage) + 1
             val info = PrintDocumentInfo.Builder("receipt_${bill.number}.pdf")
                 .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
-                .setPageCount(1)
+                .setPageCount(totalPages)
                 .build()
             callback.onLayoutFinished(info, true)
         }
@@ -88,15 +95,17 @@ object ReceiptPrintHelper {
                 callback.onWriteFailed("Print document unavailable")
                 return
             }
-            val page = doc.startPage(0)
-            if (cancellationSignal?.isCanceled == true) {
-                doc.close()
-                pdfDocument = null
-                callback.onWriteCancelled()
-                return
+            for (pageIndex in 0 until totalPages) {
+                if (cancellationSignal?.isCanceled == true) {
+                    doc.close()
+                    pdfDocument = null
+                    callback.onWriteCancelled()
+                    return
+                }
+                val page = doc.startPage(pageIndex)
+                drawReceipt(page, pageIndex)
+                doc.finishPage(page)
             }
-            drawReceipt(page)
-            doc.finishPage(page)
 
             try {
                 FileOutputStream(destination.fileDescriptor).use { out ->
@@ -111,7 +120,7 @@ object ReceiptPrintHelper {
             }
         }
 
-        private fun drawReceipt(page: PdfDocument.Page) {
+        private fun drawReceipt(page: PdfDocument.Page, pageIndex: Int = 0) {
             val canvas = page.canvas
             val left = 36f
             val right = (page.info.pageWidth - 36).toFloat()

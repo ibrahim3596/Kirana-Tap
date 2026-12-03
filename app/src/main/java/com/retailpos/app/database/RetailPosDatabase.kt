@@ -86,7 +86,6 @@ abstract class RetailPosDatabase : RoomDatabase() {
             Room.databaseBuilder(context.applicationContext, RetailPosDatabase::class.java, dbName)
                 .addMigrations(MIGRATION_1_2)
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                .allowMainThreadQueries()
                 .build()
 
         fun buildInMemory(context: Context): RetailPosDatabase =

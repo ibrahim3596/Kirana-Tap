@@ -1,10 +1,9 @@
 package com.retailpos.app.domain
 
-import java.text.SimpleDateFormat
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.util.Date
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 data class SaleLineSnapshot(
@@ -15,7 +14,14 @@ data class SaleLineSnapshot(
     val unitPricePaise: Long,
     val unitCostPaise: Long,
     val costKnown: Boolean = true
-)
+) {
+    init {
+        require(productId.isNotBlank()) { "productId must not be blank" }
+        require(quantity.isFinite() && quantity > 0.0) { "quantity must be positive and finite" }
+        require(unitPricePaise >= 0L) { "unitPricePaise must be non-negative" }
+        require(unitCostPaise >= 0L) { "unitCostPaise must be non-negative" }
+    }
+}
 
 data class ComputedBillTotals(
     val subtotalPaise: Long,
@@ -23,7 +29,14 @@ data class ComputedBillTotals(
     val totalPaise: Long,
     val profitPaise: Long,
     val costCoveragePercent: Int
-)
+) {
+    init {
+        require(subtotalPaise >= 0L) { "subtotalPaise must be non-negative" }
+        require(discountPaise >= 0L) { "discountPaise must be non-negative" }
+        require(totalPaise >= 0L) { "totalPaise must be non-negative" }
+        require(costCoveragePercent in 0..100) { "costCoveragePercent must be in 0..100" }
+    }
+}
 
 enum class ReportPeriod(val label: String) {
     Today("Today"),
@@ -31,37 +44,42 @@ enum class ReportPeriod(val label: String) {
     AllTime("All time");
 
     companion object {
-        fun fromLabel(label: String): ReportPeriod = when (label) {
-            "Today" -> Today
-            "Week" -> Week
-            else -> AllTime
+        fun fromLabel(label: String): ReportPeriod {
+            val trimmed = label.trim()
+            return entries.firstOrNull { it.label.equals(trimmed, ignoreCase = true) } ?: AllTime
         }
     }
 }
 
 object RetailTime {
+    private val DATE_FORMATTER = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
+    private val TIME_FORMATTER = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
+
     fun dateBucketLabel(
         epochMs: Long,
         zoneId: ZoneId = ZoneId.systemDefault(),
         nowEpochMs: Long = System.currentTimeMillis()
     ): String {
-        val targetDate = Instant.ofEpochMilli(epochMs).atZone(zoneId).toLocalDate()
+        val zoned = Instant.ofEpochMilli(epochMs).atZone(zoneId)
+        val targetDate = zoned.toLocalDate()
         val today = Instant.ofEpochMilli(nowEpochMs).atZone(zoneId).toLocalDate()
         return when (targetDate) {
             today -> "Today"
             today.minusDays(1) -> "Yesterday"
-            else -> SimpleDateFormat("d MMM", Locale.ENGLISH).format(Date(epochMs))
+            else -> DATE_FORMATTER.format(zoned)
         }
     }
 
-    fun timeOfDayLabel(epochMs: Long): String =
-        SimpleDateFormat("h:mm a", Locale.ENGLISH).format(Date(epochMs))
+    fun timeOfDayLabel(
+        epochMs: Long,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): String = TIME_FORMATTER.format(Instant.ofEpochMilli(epochMs).atZone(zoneId))
 
     fun dateTimeLabel(
         epochMs: Long,
         zoneId: ZoneId = ZoneId.systemDefault(),
         nowEpochMs: Long = System.currentTimeMillis()
-    ): String = "${dateBucketLabel(epochMs, zoneId, nowEpochMs)} · ${timeOfDayLabel(epochMs)}"
+    ): String = "${dateBucketLabel(epochMs, zoneId, nowEpochMs)} · ${timeOfDayLabel(epochMs, zoneId)}"
 
     fun isInPeriod(
         epochMs: Long,

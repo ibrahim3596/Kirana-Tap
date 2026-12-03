@@ -1,6 +1,8 @@
 package com.retailpos.app.cloud
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -27,6 +29,8 @@ interface SupabaseTransport {
 class HttpSupabaseTransport(
     private val connectTimeoutMs: Int = 12_000,
     private val readTimeoutMs: Int = 15_000,
+    private val maxRetries: Int = 2,
+    private val onUnauthorizedRefresh: (suspend () -> String?)? = null,
 ) : SupabaseTransport {
     override suspend fun request(
         method: String,
@@ -34,33 +38,70 @@ class HttpSupabaseTransport(
         headers: Map<String, String>,
         body: String?,
     ): HttpResponse = withContext(Dispatchers.IO) {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = method
-            connectTimeout = connectTimeoutMs
-            readTimeout = readTimeoutMs
-            doInput = true
-            headers.forEach { (k, v) -> setRequestProperty(k, v) }
-            if (body != null) {
-                doOutput = true
-                if (!headers.containsKey("Content-Type")) {
-                    setRequestProperty("Content-Type", "application/json")
-                }
-                OutputStreamWriter(outputStream, Charsets.UTF_8).use { writer ->
-                    writer.write(body)
+        var currentHeaders = headers
+        var refreshedOnce = false
+        var attempt = 0
+        while (true) {
+            val response = executeOnce(method, url, currentHeaders, body)
+            if (response.statusCode == 401 && !refreshedOnce && onUnauthorizedRefresh != null) {
+                refreshedOnce = true
+                val newToken = onUnauthorizedRefresh.invoke()
+                if (!newToken.isNullOrBlank()) {
+                    currentHeaders = currentHeaders.toMutableMap().apply {
+                        keys.removeAll { it.equals("Authorization", ignoreCase = true) }
+                        put("Authorization", "Bearer $newToken")
+                    }
+                    continue
                 }
             }
+            val isTransient = response.statusCode == 0 || response.statusCode in 500..599
+            if (!isTransient || attempt >= maxRetries) {
+                return@withContext response
+            }
+            val backoffMs = 250L * (1L shl attempt)
+            attempt += 1
+            delay(backoffMs)
         }
-        try {
+        @Suppress("UNREACHABLE_CODE")
+        HttpResponse(0, "Unreachable")
+    }
+
+    private fun executeOnce(
+        method: String,
+        url: String,
+        headers: Map<String, String>,
+        body: String?,
+    ): HttpResponse {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = method
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
+                doInput = true
+                headers.forEach { (k, v) -> setRequestProperty(k, v) }
+                if (body != null) {
+                    doOutput = true
+                    if (headers.keys.none { it.equals("Content-Type", ignoreCase = true) }) {
+                        setRequestProperty("Content-Type", "application/json")
+                    }
+                    OutputStreamWriter(outputStream, Charsets.UTF_8).use { writer ->
+                        writer.write(body)
+                    }
+                }
+            }
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val text = stream?.let {
                 BufferedReader(InputStreamReader(it, Charsets.UTF_8)).use { reader -> reader.readText() }
             }.orEmpty()
             HttpResponse(code, text)
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
             HttpResponse(0, e.message ?: "Network error")
         } finally {
-            conn.disconnect()
+            conn?.disconnect()
         }
     }
 }

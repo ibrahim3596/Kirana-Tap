@@ -58,7 +58,12 @@ object RetailMoney {
     fun formatPaise(value: Long): String {
         val prefix = if (value < 0L) "−₹" else "₹"
         val absValue = if (value == Long.MIN_VALUE) Long.MAX_VALUE else abs(value)
-        return prefix + String.format(inLocale, "%,.2f", absValue / 100.0).removeSuffix(".00")
+        val rupees = BigDecimal.valueOf(absValue, 2)
+        val nf = java.text.NumberFormat.getNumberInstance(inLocale).apply {
+            minimumFractionDigits = if (absValue % 100L == 0L) 0 else 2
+            maximumFractionDigits = 2
+        }
+        return prefix + nf.format(rupees)
     }
 
     /** Formats paise for editable numeric input fields without thousands separators. */
@@ -80,12 +85,22 @@ object RetailUnits {
         if (!value.isFinite()) return "0"
         val roundedInt = value.roundToLong()
         if (abs(value - roundedInt.toDouble()) < 1e-6) return roundedInt.toString()
-        return String.format(Locale.ROOT, "%.2f", value).trimEnd('0').trimEnd('.')
+        return String.format(Locale.ROOT, "%.3f", value).trimEnd('0').trimEnd('.')
     }
 
     fun isValidRetailBarcode(value: String): Boolean {
         val barcode = value.trim()
-        return barcode.length in validBarcodeLengths && barcode.all { it in '0'..'9' }
+        if (barcode.length !in validBarcodeLengths || !barcode.all { it in '0'..'9' }) return false
+        val digits = barcode.map { it - '0' }
+        val checkDigit = digits.last()
+        var sum = 0
+        for (i in 0 until digits.size - 1) {
+            val fromRight = digits.size - 1 - i
+            val weight = if (fromRight % 2 == 1) 3 else 1
+            sum += digits[i] * weight
+        }
+        val expectedCheck = (10 - (sum % 10)) % 10
+        return checkDigit == expectedCheck
     }
 
     fun normalizePhone10Digits(raw: String): String? {

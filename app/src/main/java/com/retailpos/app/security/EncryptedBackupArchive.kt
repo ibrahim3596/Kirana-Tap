@@ -181,9 +181,11 @@ class BackupFormatException(message: String, cause: Throwable? = null) : Excepti
 
 object BackupCryptoCodec {
     private val magic = byteArrayOf('R'.code.toByte(), 'P'.code.toByte(), 'O'.code.toByte(), 'S'.code.toByte(), '1'.code.toByte())
+    private val magicV2 = byteArrayOf('R'.code.toByte(), 'P'.code.toByte(), 'O'.code.toByte(), 'S'.code.toByte(), '2'.code.toByte())
     private const val KDF_ALGORITHM = "PBKDF2WithHmacSHA256"
     private const val CIPHER_ALGORITHM = "AES/GCM/NoPadding"
-    private const val PBKDF2_ITERATIONS = 15_000
+    private const val PBKDF2_ITERATIONS_LEGACY = 15_000
+    private const val PBKDF2_ITERATIONS_V2 = 120_000
     private const val AES_KEY_BITS = 256
     private const val SALT_BYTES = 16
     private const val IV_BYTES = 12
@@ -204,11 +206,11 @@ object BackupCryptoCodec {
         }
         val salt = ByteArray(SALT_BYTES).also { random.nextBytes(it) }
         val iv = ByteArray(IV_BYTES).also { random.nextBytes(it) }
-        val key = deriveAesKey(passphrase, salt)
+        val key = deriveAesKey(passphrase, salt, PBKDF2_ITERATIONS_V2)
         val payloadBytes = json.encodeToString(BackupSnapshot.serializer(), snapshot).encodeToByteArray()
 
         val cipher = Cipher.getInstance(CIPHER_ALGORITHM)
-        val header = buildHeader(snapshot.schemaVersion, salt, iv)
+        val header = buildHeader(magicV2, snapshot.schemaVersion, salt, iv)
         cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
         cipher.updateAAD(header)
         val ciphertext = cipher.doFinal(payloadBytes)
@@ -230,8 +232,10 @@ object BackupCryptoCodec {
         }
         val input = DataInputStream(ByteArrayInputStream(encryptedBytes))
         val fileMagic = ByteArray(magic.size).also { input.readFully(it) }
-        if (!fileMagic.contentEquals(magic)) {
-            throw BackupFormatException("Unrecognized backup file format.")
+        val iterations = when {
+            fileMagic.contentEquals(magicV2) -> PBKDF2_ITERATIONS_V2
+            fileMagic.contentEquals(magic) -> PBKDF2_ITERATIONS_LEGACY
+            else -> throw BackupFormatException("Unrecognized backup file format.")
         }
         val schemaVersion = input.readInt()
         if (schemaVersion <= 0 || schemaVersion > SUPPORTED_SCHEMA_VERSION) {
@@ -243,7 +247,7 @@ object BackupCryptoCodec {
         val header = encryptedBytes.copyOfRange(0, headerSize)
         val ciphertext = encryptedBytes.copyOfRange(headerSize, encryptedBytes.size)
 
-        val key = deriveAesKey(passphrase, salt)
+        val key = deriveAesKey(passphrase, salt, iterations)
         val plainBytes = try {
             val cipher = Cipher.getInstance(CIPHER_ALGORITHM)
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
@@ -284,10 +288,10 @@ object BackupCryptoCodec {
         }
     }
 
-    private fun buildHeader(schemaVersion: Int, salt: ByteArray, iv: ByteArray): ByteArray {
-        val out = ByteArrayOutputStream(magic.size + Int.SIZE_BYTES + SALT_BYTES + IV_BYTES)
+    private fun buildHeader(fileMagic: ByteArray, schemaVersion: Int, salt: ByteArray, iv: ByteArray): ByteArray {
+        val out = ByteArrayOutputStream(fileMagic.size + Int.SIZE_BYTES + SALT_BYTES + IV_BYTES)
         DataOutputStream(out).use { stream ->
-            stream.write(magic)
+            stream.write(fileMagic)
             stream.writeInt(schemaVersion)
             stream.write(salt)
             stream.write(iv)
@@ -295,8 +299,8 @@ object BackupCryptoCodec {
         return out.toByteArray()
     }
 
-    private fun deriveAesKey(passphrase: String, salt: ByteArray): SecretKeySpec {
-        val spec = PBEKeySpec(passphrase.toCharArray(), salt, PBKDF2_ITERATIONS, AES_KEY_BITS)
+    private fun deriveAesKey(passphrase: String, salt: ByteArray, iterations: Int): SecretKeySpec {
+        val spec = PBEKeySpec(passphrase.toCharArray(), salt, iterations, AES_KEY_BITS)
         return try {
             val encoded = SecretKeyFactory.getInstance(KDF_ALGORITHM).generateSecret(spec).encoded
             SecretKeySpec(encoded, "AES")

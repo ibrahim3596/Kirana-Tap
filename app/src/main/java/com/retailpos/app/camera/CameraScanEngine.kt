@@ -143,6 +143,35 @@ fun LiveBarcodeScannerCard(
         }
     }
 
+    var previewView by remember { mutableStateOf<PreviewView?>(null) }
+
+    LaunchedEffect(previewView, lifecycleOwner) {
+        val pv = previewView ?: return@LaunchedEffect
+        bindCameraAnalysis(
+            context = context,
+            lifecycleOwner = lifecycleOwner,
+            previewView = pv,
+            executor = executor,
+            onCameraBound = { camera -> boundCamera = camera },
+            onCameraFailed = { cameraUnavailable = true }
+        ) { imageProxy ->
+            analyzeBarcodeFrame(imageProxy, barcodeClient) { detected ->
+                val now = SystemClock.elapsedRealtime()
+                if (detected != lastCode || now - lastScanAtMs >= DUPLICATE_SCAN_COOLDOWN_MS) {
+                    lastCode = detected
+                    lastScanAtMs = now
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    runCatching { toneGenerator?.startTone(ToneGenerator.TONE_PROP_BEEP, 90) }
+                    latestCallback(detected)
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(boundCamera, torchEnabled) {
+        boundCamera?.cameraControl?.enableTorch(torchEnabled)
+    }
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -158,38 +187,13 @@ fun LiveBarcodeScannerCard(
                         ViewGroup.LayoutParams.MATCH_PARENT
                     )
                     scaleType = PreviewView.ScaleType.FILL_CENTER
-                }
-            },
-            update = { previewView ->
-                bindCameraAnalysis(
-                    context = context,
-                    lifecycleOwner = lifecycleOwner,
-                    previewView = previewView,
-                    executor = executor,
-                    onCameraBound = { camera -> boundCamera = camera },
-                    onCameraFailed = { cameraUnavailable = true }
-                ) { imageProxy ->
-                    analyzeBarcodeFrame(imageProxy, barcodeClient) { detected ->
-                        val now = SystemClock.elapsedRealtime()
-                        if (detected != lastCode || now - lastScanAtMs >= DUPLICATE_SCAN_COOLDOWN_MS) {
-                            lastCode = detected
-                            lastScanAtMs = now
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            runCatching { toneGenerator?.startTone(ToneGenerator.TONE_PROP_BEEP, 90) }
-                            latestCallback(detected)
-                        }
-                    }
-                }
+                }.also { previewView = it }
             }
         )
 
         if (boundCamera?.cameraInfo?.hasFlashUnit() == true) {
             IconButton(
-                onClick = {
-                    val next = !torchEnabled
-                    torchEnabled = next
-                    boundCamera?.cameraControl?.enableTorch(next)
-                },
+                onClick = { torchEnabled = !torchEnabled },
                 colors = IconButtonDefaults.iconButtonColors(
                     containerColor = Color.Black.copy(alpha = 0.55f),
                     contentColor = Color.White
@@ -280,6 +284,26 @@ fun LiveProductCaptureCard(
         }
     }
 
+    var previewView by remember { mutableStateOf<PreviewView?>(null) }
+
+    LaunchedEffect(previewView, lifecycleOwner) {
+        val pv = previewView ?: return@LaunchedEffect
+        bindCameraAnalysis(
+            context = context,
+            lifecycleOwner = lifecycleOwner,
+            previewView = pv,
+            executor = executor,
+            onCameraBound = {},
+            onCameraFailed = { cameraUnavailable = true }
+        ) { imageProxy ->
+            if (!pendingCapture.compareAndSet(true, false)) {
+                imageProxy.close()
+                return@bindCameraAnalysis
+            }
+            analyzeProductPackFrame(imageProxy, barcodeClient, textClient, latestOnResult)
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -295,23 +319,7 @@ fun LiveProductCaptureCard(
                         ViewGroup.LayoutParams.MATCH_PARENT
                     )
                     scaleType = PreviewView.ScaleType.FILL_CENTER
-                }
-            },
-            update = { previewView ->
-                bindCameraAnalysis(
-                    context = context,
-                    lifecycleOwner = lifecycleOwner,
-                    previewView = previewView,
-                    executor = executor,
-                    onCameraBound = {},
-                    onCameraFailed = { cameraUnavailable = true }
-                ) { imageProxy ->
-                    if (!pendingCapture.compareAndSet(true, false)) {
-                        imageProxy.close()
-                        return@bindCameraAnalysis
-                    }
-                    analyzeProductPackFrame(imageProxy, barcodeClient, textClient, latestOnResult)
-                }
+                }.also { previewView = it }
             }
         )
     }
@@ -353,9 +361,21 @@ private fun CameraFallbackCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             if (showGrantButton) {
+                val ctx = LocalContext.current
                 Row(horizontalArrangement = Arrangement.Center) {
                     TextButton(onClick = onGrantCamera) {
                         Text("Enable camera")
+                    }
+                    TextButton(onClick = {
+                        val intent = android.content.Intent(
+                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.fromParts("package", ctx.packageName, null)
+                        ).apply {
+                            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        ctx.startActivity(intent)
+                    }) {
+                        Text("Open Settings")
                     }
                 }
             }

@@ -2,14 +2,26 @@ package com.retailpos.app.cloud
 
 import android.content.Context
 import android.net.Uri
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 import com.retailpos.app.database.CustomerLedgerEntryEntity
 import com.retailpos.app.database.RetailPosDatabase
 import com.retailpos.app.database.StockMovementEntity
 import com.retailpos.app.database.SyncOutboxEntity
 import com.retailpos.app.database.SyncStateEntity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -44,26 +56,35 @@ class CloudSyncCoordinator(
     private val json = Json { ignoreUnknownKeys = true }
     private val outboxWriter = SyncOutboxWriter(db)
 
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _state = MutableStateFlow(loadInitialState())
     val state: StateFlow<CloudUiState> = _state.asStateFlow()
+
+    init {
+        ioScope.launch {
+            val lastSync = db.syncDao().getState(STATE_LAST_SYNC_MS)?.toLongOrNull() ?: 0L
+            val pending = db.syncDao().pendingCount()
+            _state.value = _state.value.copy(
+                pendingOutboxCount = pending,
+                lastSyncEpochMs = lastSync,
+            )
+        }
+    }
 
     val deviceId: String get() = outboxWriter.deviceId()
 
     private fun loadInitialState(): CloudUiState {
         val session = prefs.getString(KEY_SESSION, null)?.let { raw ->
-            runCatching { json.decodeFromString<SupabaseSession>(raw) }.getOrNull()
+            val decrypted = decryptToken(raw) ?: raw
+            runCatching { json.decodeFromString<SupabaseSession>(decrypted) }.getOrNull()
         }
         val shop = prefs.getString(KEY_SHOP, null)?.let { raw ->
             runCatching { json.decodeFromString<CloudShopInfo>(raw) }.getOrNull()
         }
-        val lastSync = db.syncDao().getState(STATE_LAST_SYNC_MS)?.toLongOrNull() ?: 0L
-        val pending = db.syncDao().pendingCount()
         return CloudUiState(
             isConfigured = client.isConfigured,
             session = session,
             linkedShop = shop,
-            pendingOutboxCount = pending,
-            lastSyncEpochMs = lastSync,
         )
     }
 
@@ -71,9 +92,56 @@ class CloudSyncCoordinator(
         if (session == null) {
             prefs.edit().remove(KEY_SESSION).apply()
         } else {
-            prefs.edit().putString(KEY_SESSION, json.encodeToString(session)).apply()
+            val encoded = json.encodeToString(session)
+            val encrypted = encryptToken(encoded)
+            prefs.edit().putString(KEY_SESSION, encrypted).apply()
         }
         _state.value = _state.value.copy(session = session)
+    }
+
+    private fun getOrCreateKeystoreKey(): SecretKey? = runCatching {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey(KEYSTORE_ALIAS, null) as? SecretKey) ?: run {
+            val kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+            kg.init(
+                KeyGenParameterSpec.Builder(
+                    KEYSTORE_ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                )
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .build()
+            )
+            kg.generateKey()
+        }
+    }.getOrNull()
+
+    private fun encryptToken(plaintext: String): String {
+        val key = getOrCreateKeystoreKey() ?: return plaintext
+        return runCatching {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, key)
+            val iv = cipher.iv
+            val ct = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
+            val combined = ByteArray(iv.size + ct.size)
+            System.arraycopy(iv, 0, combined, 0, iv.size)
+            System.arraycopy(ct, 0, combined, iv.size, ct.size)
+            ENC_PREFIX + Base64.encodeToString(combined, Base64.NO_WRAP)
+        }.getOrDefault(plaintext)
+    }
+
+    private fun decryptToken(stored: String): String? {
+        if (!stored.startsWith(ENC_PREFIX)) return stored
+        val key = getOrCreateKeystoreKey() ?: return null
+        return runCatching {
+            val combined = Base64.decode(stored.removePrefix(ENC_PREFIX), Base64.NO_WRAP)
+            val iv = combined.copyOfRange(0, 12)
+            val ct = combined.copyOfRange(12, combined.size)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
+            String(cipher.doFinal(ct), Charsets.UTF_8)
+        }.getOrNull()
     }
 
     private fun saveLinkedShop(shop: CloudShopInfo?) {
@@ -161,9 +229,11 @@ class CloudSyncCoordinator(
         when (res) {
             is CloudResult.Success -> {
                 saveLinkedShop(res.value)
+                SyncOutboxWriter(db).enqueueInitialSnapshotBackfill()
                 refreshMembersInternal(session, res.value.id)
                 _state.value = _state.value.copy(
                     isBusy = false,
+                    pendingOutboxCount = db.syncDao().pendingCount(),
                     statusMessage = "Cloud shop '${res.value.name}' linked for multi-device sync.",
                 )
             }
@@ -247,11 +317,16 @@ class CloudSyncCoordinator(
         }
         _state.value = _state.value.copy(isBusy = true, statusMessage = null, errorMessage = null)
 
-        val pending = db.syncDao().pending(limit = 200)
         var pushedCount = 0
-        if (pending.isNotEmpty()) {
+        while (true) {
+            val pending = db.syncDao().pending(limit = 200)
+            if (pending.isEmpty()) break
             val grouped = pending.groupBy { it.entityType }
-            for ((table, items) in grouped) {
+            val orderedTables = PUSH_ORDER.filter { grouped.containsKey(it) } +
+                grouped.keys.filterNot { it in PUSH_ORDER }
+            for (table in orderedTables) {
+                val items = grouped[table].orEmpty()
+                if (items.isEmpty()) continue
                 val rows: JsonArray = buildJsonArray {
                     items.forEach { item ->
                         runCatching { json.parseToJsonElement(item.payloadJson).jsonObject }
@@ -260,6 +335,7 @@ class CloudSyncCoordinator(
                     }
                 }
                 val conflictKey = when (table) {
+                    "shops" -> "id"
                     "product_barcodes" -> "shop_id,barcode"
                     "sale_bill_lines" -> "shop_id,bill_id,line_index"
                     else -> "shop_id,id"
@@ -282,30 +358,40 @@ class CloudSyncCoordinator(
             }
         }
 
-        val lastSync = db.syncDao().getState(STATE_LAST_SYNC_MS)?.toLongOrNull() ?: 0L
-        val stockPull = client.pullTableSince(session, "stock_movements", shop.id, "created_at_ms", lastSync)
-        val ledgerPull = client.pullTableSince(session, "customer_ledger_entries", shop.id, "created_at_ms", lastSync)
-        if (stockPull is CloudResult.Error) {
-            _state.value = _state.value.copy(isBusy = false, errorMessage = stockPull.message)
-            return stockPull
-        }
-        if (ledgerPull is CloudResult.Error) {
-            _state.value = _state.value.copy(isBusy = false, errorMessage = ledgerPull.message)
-            return ledgerPull
+        val pulledByTable = mutableMapOf<String, JsonArray>()
+        var maxServerCursorMs = db.syncDao().getState(STATE_LAST_SYNC_MS)?.toLongOrNull() ?: 0L
+        for ((table, timeCol) in PULL_TABLES) {
+            val cursorKey = "last_pull_$table"
+            val sinceMs = db.syncDao().getState(cursorKey)?.toLongOrNull() ?: 0L
+            val pullRes = client.pullTableSince(session, table, shop.id, timeCol, sinceMs)
+            if (pullRes is CloudResult.Error) {
+                _state.value = _state.value.copy(isBusy = false, errorMessage = pullRes.message)
+                return pullRes
+            }
+            val rows = (pullRes as CloudResult.Success<JsonArray>).value
+            pulledByTable[table] = rows
+            val tableMaxMs = rows.mapNotNull { el ->
+                (el as? JsonObject)?.get(timeCol)?.jsonPrimitive?.longOrNull
+            }.maxOrNull()
+            if (tableMaxMs != null && tableMaxMs > sinceMs) {
+                db.syncDao().putState(SyncStateEntity(cursorKey, tableMaxMs.toString()))
+                if (tableMaxMs > maxServerCursorMs) maxServerCursorMs = tableMaxMs
+            }
         }
 
-        val nowMs = System.currentTimeMillis()
-        val pulledStock = (stockPull as CloudResult.Success<JsonArray>).value
-        val pulledLedger = (ledgerPull as CloudResult.Success<JsonArray>).value
+        val pulledStock = pulledByTable["stock_movements"] ?: JsonArray(emptyList())
+        val pulledLedger = pulledByTable["customer_ledger_entries"] ?: JsonArray(emptyList())
         val appliedCounts = applyRemoteDeltas(pulledStock, pulledLedger)
-        db.syncDao().putState(SyncStateEntity(STATE_LAST_SYNC_MS, nowMs.toString()))
+        if (maxServerCursorMs > 0L) {
+            db.syncDao().putState(SyncStateEntity(STATE_LAST_SYNC_MS, maxServerCursorMs.toString()))
+        }
         refreshMembersInternal(session, shop.id)
 
         val summary = "Synced: pushed $pushedCount changes, applied ${appliedCounts.first} stock & ${appliedCounts.second} ledger deltas."
         _state.value = _state.value.copy(
             isBusy = false,
             pendingOutboxCount = db.syncDao().pendingCount(),
-            lastSyncEpochMs = nowMs,
+            lastSyncEpochMs = maxServerCursorMs,
             statusMessage = summary,
         )
         return CloudResult.Success(summary)
@@ -398,5 +484,31 @@ class CloudSyncCoordinator(
         private const val KEY_SHOP = "linked_shop"
         private const val KEY_DEVICE_ID = "device_id"
         private const val STATE_LAST_SYNC_MS = "last_sync_epoch_ms"
+        private const val KEYSTORE_ALIAS = "retailpos_cloud_token_key"
+        private const val ENC_PREFIX = "v1_gcm:"
+
+        val PUSH_ORDER = listOf(
+            "shops",
+            "products",
+            "product_barcodes",
+            "customers",
+            "sale_bills",
+            "sale_bill_lines",
+            "stock_movements",
+            "customer_ledger_entries",
+            "returns",
+            "expenses",
+        )
+
+        val PULL_TABLES = listOf(
+            "products" to "updated_at_ms",
+            "product_barcodes" to "updated_at_ms",
+            "customers" to "updated_at_ms",
+            "sale_bills" to "created_at_ms",
+            "stock_movements" to "created_at_ms",
+            "customer_ledger_entries" to "created_at_ms",
+            "returns" to "created_at_ms",
+            "expenses" to "created_at_ms",
+        )
     }
 }

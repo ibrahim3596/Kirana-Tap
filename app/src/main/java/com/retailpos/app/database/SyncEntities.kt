@@ -50,4 +50,10 @@ interface SyncDao {
 
     @Query("DELETE FROM sync_state WHERE key = :key")
     fun clearState(key: String)
+
+    @Query("DELETE FROM sync_outbox")
+    fun clearOutbox()
+
+    @Query("DELETE FROM sync_state")
+    fun clearAllState()
 }

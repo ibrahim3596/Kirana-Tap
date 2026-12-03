@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.dp
 import java.util.Locale
 
 object UpiPaymentHelper {
-    private val VPA_REGEX = Regex("^[a-zA-Z0-9._-]{2,256}@[a-zA-Z]{2,64}$")
+    private val VPA_REGEX = Regex("^[a-zA-Z0-9._-]{2,256}@[a-zA-Z0-9]{2,64}$")
 
     fun isValidVpa(vpa: String): Boolean = VPA_REGEX.matches(vpa.trim())
 
@@ -32,15 +32,20 @@ object UpiPaymentHelper {
         transactionRef: String = "",
     ): String {
         val cleanVpa = vpa.trim()
-        val rupees = String.format(Locale.US, "%.2f", amountPaise.coerceAtLeast(0L) / 100.0)
+        require(isValidVpa(cleanVpa)) { "Invalid UPI VPA: $cleanVpa" }
         val builder = Uri.Builder()
             .scheme("upi")
             .authority("pay")
             .appendQueryParameter("pa", cleanVpa)
             .appendQueryParameter("pn", payeeName.ifBlank { "Shop" })
-            .appendQueryParameter("am", rupees)
             .appendQueryParameter("cu", "INR")
-            .appendQueryParameter("tn", transactionNote)
+        if (amountPaise > 0L) {
+            val rupees = String.format(Locale.US, "%.2f", amountPaise / 100.0)
+            builder.appendQueryParameter("am", rupees)
+        }
+        if (transactionNote.isNotBlank()) {
+            builder.appendQueryParameter("tn", transactionNote)
+        }
         if (transactionRef.isNotBlank()) {
             builder.appendQueryParameter("tr", transactionRef)
         }
@@ -70,10 +75,10 @@ object UpiPaymentHelper {
  * so dynamic UPI QR codes render offline without external library dependencies.
  */
 object QrCodeMatrix {
-    private val CAPACITY_M = intArrayOf(0, 14, 26, 42, 62, 84, 106)
-    private val TOTAL_CODEWORDS = intArrayOf(0, 26, 44, 70, 100, 134, 172)
-    private val ECC_PER_BLOCK_M = intArrayOf(0, 10, 16, 26, 18, 24, 16)
-    private val NUM_BLOCKS_M = intArrayOf(0, 1, 1, 1, 2, 2, 4)
+    private val CAPACITY_M = intArrayOf(0, 14, 26, 42, 62, 84, 106, 122, 152, 180, 213, 251, 287)
+    private val TOTAL_CODEWORDS = intArrayOf(0, 26, 44, 70, 100, 134, 172, 196, 242, 292, 346, 404, 466)
+    private val ECC_PER_BLOCK_M = intArrayOf(0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22)
+    private val NUM_BLOCKS_M = intArrayOf(0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8)
 
     private val ALIGNMENT_POS = arrayOf(
         intArrayOf(),
@@ -83,12 +88,19 @@ object QrCodeMatrix {
         intArrayOf(6, 26),
         intArrayOf(6, 30),
         intArrayOf(6, 34),
+        intArrayOf(6, 22, 38),
+        intArrayOf(6, 24, 42),
+        intArrayOf(6, 26, 46),
+        intArrayOf(6, 28, 50),
+        intArrayOf(6, 30, 54),
+        intArrayOf(6, 32, 58),
     )
 
     fun encode(text: String): Array<BooleanArray> {
         val data = text.toByteArray(Charsets.UTF_8)
-        val version = (1..6).firstOrNull { data.size <= CAPACITY_M[it] } ?: 6
-        val payload = data.take(CAPACITY_M[version]).toByteArray()
+        val version = (1..12).firstOrNull { data.size <= CAPACITY_M[it] }
+            ?: throw IllegalArgumentException("QR payload exceeds maximum capacity (${CAPACITY_M[12]} bytes): ${data.size} bytes")
+        val payload = data
         val size = version * 4 + 17
 
         val totalCw = TOTAL_CODEWORDS[version]
@@ -101,7 +113,7 @@ object QrCodeMatrix {
             for (i in count - 1 downTo 0) bits.add((value ushr i) and 1)
         }
         pushBits(0b0100, 4) // Byte mode
-        pushBits(payload.size, 8)
+        pushBits(payload.size, if (version >= 10) 16 else 8)
         payload.forEach { b -> pushBits(b.toInt() and 0xFF, 8) }
 
         val dataBitsCap = dataCwTotal * 8

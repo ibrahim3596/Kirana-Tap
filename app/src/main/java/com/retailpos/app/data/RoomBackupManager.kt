@@ -184,6 +184,8 @@ object RoomBackupManager {
             database.productDao().clearAllBarcodes()
             database.productDao().clearAllProducts()
             database.shopProfileDao().clearAll()
+            database.syncDao().clearOutbox()
+            database.syncDao().clearAllState()
 
             val p = snapshot.shopProfile
             database.shopProfileDao().upsert(

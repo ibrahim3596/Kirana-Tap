@@ -95,10 +95,32 @@ class SupabaseClient(
         return parseSessionResponse(res, "OTP verification failed")
     }
 
+    @Volatile private var pendingPkceVerifier: String? = null
+    @Volatile private var pendingOAuthState: String? = null
+
     fun buildGoogleOAuthUrl(redirectTo: String = REDIRECT_URI): String? {
         if (!config.isConfigured) return null
+        val rng = java.security.SecureRandom()
+        val verifierBytes = ByteArray(32).also { rng.nextBytes(it) }
+        val stateBytes = ByteArray(16).also { rng.nextBytes(it) }
+        val verifier = android.util.Base64.encodeToString(
+            verifierBytes,
+            android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP
+        )
+        val state = android.util.Base64.encodeToString(
+            stateBytes,
+            android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP
+        )
+        val challengeBytes = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(verifier.toByteArray(Charsets.US_ASCII))
+        val challenge = android.util.Base64.encodeToString(
+            challengeBytes,
+            android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP
+        )
+        pendingPkceVerifier = verifier
+        pendingOAuthState = state
         val encodedRedirect = URLEncoder.encode(redirectTo, "UTF-8")
-        return "${config.normalizedUrl}/auth/v1/authorize?provider=google&redirect_to=$encodedRedirect"
+        return "${config.normalizedUrl}/auth/v1/authorize?provider=google&redirect_to=$encodedRedirect&code_challenge=$challenge&code_challenge_method=s256&state=$state"
     }
 
     suspend fun handleOAuthCallbackUri(uri: Uri): CloudResult<SupabaseSession> {
@@ -107,17 +129,36 @@ class SupabaseClient(
         val queryParams = parseQueryParams(uri.encodedQuery.orEmpty())
         val merged = queryParams + fragmentParams
 
+        val expectedState = pendingOAuthState
+        val verifier = pendingPkceVerifier
+        pendingOAuthState = null
+        pendingPkceVerifier = null
+
         merged["error_description"]?.let { err ->
             return CloudResult.Error(Uri.decode(err))
         }
 
-        val accessToken = merged["access_token"].orEmpty()
-        val refreshToken = merged["refresh_token"].orEmpty()
-        if (accessToken.isBlank()) {
-            return CloudResult.Error("Google sign-in did not return an access token.")
+        val returnedState = merged["state"].orEmpty()
+        if (expectedState.isNullOrBlank() || returnedState != expectedState) {
+            return CloudResult.Error("OAuth state validation failed. Please try signing in again.")
         }
 
-        return fetchUserSession(accessToken, refreshToken)
+        val authCode = merged["code"].orEmpty()
+        if (authCode.isBlank() || verifier.isNullOrBlank()) {
+            return CloudResult.Error("Google sign-in did not return an authorization code.")
+        }
+
+        val body = buildJsonObject {
+            put("auth_code", authCode)
+            put("code_verifier", verifier)
+        }.toString()
+        val res = transport.request(
+            method = "POST",
+            url = "${config.normalizedUrl}/auth/v1/token?grant_type=pkce",
+            headers = baseHeaders(),
+            body = body,
+        )
+        return parseSessionResponse(res, "Google sign-in failed")
     }
 
     suspend fun fetchUserSession(
