@@ -131,7 +131,7 @@ class CloudSyncCoordinator(
     }.getOrNull()
 
     private suspend fun refreshAccessToken(): String? {
-        val current = loadSession() ?: return null
+        val current = _state.value.session ?: return null
         return when (val res = client.refreshSession(current.refreshToken)) {
             is CloudResult.Success -> {
                 saveSession(res.value)
@@ -503,7 +503,7 @@ class CloudSyncCoordinator(
                         name = name,
                         phone = obj["phone"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                         balancePaise = obj["balance_paise"]?.jsonPrimitive?.longOrNull ?: (existing?.balancePaise ?: 0L),
-                        lastActivityLabel = obj["last_activity_label"]?.jsonPrimitive?.contentOrNull ?: "Synced",
+                        lastActivity = obj["last_activity"]?.jsonPrimitive?.contentOrNull ?: "Synced",
                         sortOrder = sortOrder,
                     )
                 )
@@ -515,25 +515,25 @@ class CloudSyncCoordinator(
             billRows.forEach { el ->
                 val obj = el as? JsonObject ?: return@forEach
                 val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return@forEach
-                val billNumber = obj["bill_number"]?.jsonPrimitive?.contentOrNull ?: id
+                val billNumber = obj["number"]?.jsonPrimitive?.contentOrNull
+                    ?: obj["bill_number"]?.jsonPrimitive?.contentOrNull
+                    ?: id
                 val existing = saleDao.findById(id)
                 val sortOrder = existing?.bill?.sortOrder ?: (++nextBillOrder)
                 saleDao.insertBill(
                     SaleBillEntity(
                         id = id,
-                        billNumber = billNumber,
-                        dateLabel = obj["date_label"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                        timeLabel = obj["time_label"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                        paymentMode = obj["payment_mode"]?.jsonPrimitive?.contentOrNull ?: "Cash",
+                        clientCheckoutToken = obj["client_checkout_token"]?.jsonPrimitive?.contentOrNull ?: id,
+                        number = billNumber,
+                        method = obj["method"]?.jsonPrimitive?.contentOrNull
+                            ?: obj["payment_mode"]?.jsonPrimitive?.contentOrNull
+                            ?: "Cash",
                         customerId = obj["customer_id"]?.jsonPrimitive?.contentOrNull,
-                        customerName = obj["customer_name"]?.jsonPrimitive?.contentOrNull ?: "Walk-in",
-                        subtotalPaise = obj["subtotal_paise"]?.jsonPrimitive?.longOrNull ?: 0L,
-                        discountPaise = obj["discount_paise"]?.jsonPrimitive?.longOrNull ?: 0L,
                         totalPaise = obj["total_paise"]?.jsonPrimitive?.longOrNull ?: 0L,
-                        cogsPaise = obj["cogs_paise"]?.jsonPrimitive?.longOrNull ?: 0L,
-                        itemSummary = obj["item_summary"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                        createdAtEpochMs = obj["created_at_ms"]?.jsonPrimitive?.longOrNull ?: System.currentTimeMillis(),
+                        profitPaise = obj["profit_paise"]?.jsonPrimitive?.longOrNull ?: 0L,
+                        discountPaise = obj["discount_paise"]?.jsonPrimitive?.longOrNull ?: 0L,
                         isCreditPaid = obj["is_credit_paid"]?.jsonPrimitive?.booleanOrNull ?: false,
+                        createdAtEpochMs = obj["created_at_ms"]?.jsonPrimitive?.longOrNull ?: System.currentTimeMillis(),
                         sortOrder = sortOrder,
                     )
                 )
@@ -544,16 +544,26 @@ class CloudSyncCoordinator(
                 val obj = el as? JsonObject ?: return@mapNotNull null
                 val billId = obj["bill_id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
                 val productId = obj["product_id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                val lineIndex = obj["line_index"]?.jsonPrimitive?.intOrNull ?: 0
+                val lineId = obj["id"]?.jsonPrimitive?.contentOrNull ?: "${billId}_$lineIndex"
                 SaleBillLineEntity(
+                    id = lineId,
                     billId = billId,
-                    lineIndex = obj["line_index"]?.jsonPrimitive?.intOrNull ?: 0,
                     productId = productId,
-                    productName = obj["product_name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                    unit = obj["unit"]?.jsonPrimitive?.contentOrNull ?: "pcs",
+                    nameSnapshot = obj["name_snapshot"]?.jsonPrimitive?.contentOrNull
+                        ?: obj["product_name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                     quantity = obj["quantity"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
-                    unitPricePaise = obj["unit_price_paise"]?.jsonPrimitive?.longOrNull ?: 0L,
-                    unitCostPaise = obj["unit_cost_paise"]?.jsonPrimitive?.longOrNull ?: 0L,
-                    lineTotalPaise = obj["line_total_paise"]?.jsonPrimitive?.longOrNull ?: 0L,
+                    unitSnapshot = obj["unit_snapshot"]?.jsonPrimitive?.contentOrNull
+                        ?: obj["unit"]?.jsonPrimitive?.contentOrNull
+                        ?: "pcs",
+                    unitPricePaiseSnapshot = obj["unit_price_paise_snapshot"]?.jsonPrimitive?.longOrNull
+                        ?: obj["unit_price_paise"]?.jsonPrimitive?.longOrNull
+                        ?: 0L,
+                    unitCostPaiseSnapshot = obj["unit_cost_paise_snapshot"]?.jsonPrimitive?.longOrNull
+                        ?: obj["unit_cost_paise"]?.jsonPrimitive?.longOrNull
+                        ?: 0L,
+                    costKnown = obj["cost_known"]?.jsonPrimitive?.booleanOrNull ?: true,
+                    lineIndex = lineIndex,
                 )
             }
             if (linesToInsert.isNotEmpty()) {

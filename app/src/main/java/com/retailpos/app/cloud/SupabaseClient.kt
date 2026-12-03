@@ -197,7 +197,7 @@ class SupabaseClient(
         }.toString()
         val res = transport.request(
             method = "POST",
-            url = "${config.supabaseUrl}/auth/v1/token?grant_type=refresh_token",
+            url = "${config.normalizedUrl}/auth/v1/token?grant_type=refresh_token",
             headers = baseHeaders(),
             body = payload,
         )
