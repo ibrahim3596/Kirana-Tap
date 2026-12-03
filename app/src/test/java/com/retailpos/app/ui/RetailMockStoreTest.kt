@@ -48,7 +48,7 @@ class RetailMockStoreTest {
         val item = requireNotNull(
             store.createPendingBarcodeProduct(
                 name = "Good Day Biscuits",
-                barcode = "8900000009876",
+                barcode = "8900000009879",
                 sellingPricePaise = 3_000L
             )
         )
@@ -424,7 +424,7 @@ class RetailMockStoreTest {
 
         assertFalse(isValidRetailBarcode(paymentPayload))
         assertFalse(isValidRetailBarcode("1234567"))
-        assertTrue(isValidRetailBarcode("8901058001234"))
+        assertTrue(isValidRetailBarcode("8901058001235"))
 
         assertNull(
             store.createPendingBarcodeProduct(

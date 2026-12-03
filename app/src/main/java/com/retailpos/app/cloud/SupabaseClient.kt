@@ -103,20 +103,12 @@ class SupabaseClient(
         val rng = java.security.SecureRandom()
         val verifierBytes = ByteArray(32).also { rng.nextBytes(it) }
         val stateBytes = ByteArray(16).also { rng.nextBytes(it) }
-        val verifier = android.util.Base64.encodeToString(
-            verifierBytes,
-            android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP
-        )
-        val state = android.util.Base64.encodeToString(
-            stateBytes,
-            android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP
-        )
+        val urlEncoder = java.util.Base64.getUrlEncoder().withoutPadding()
+        val verifier = urlEncoder.encodeToString(verifierBytes)
+        val state = urlEncoder.encodeToString(stateBytes)
         val challengeBytes = java.security.MessageDigest.getInstance("SHA-256")
             .digest(verifier.toByteArray(Charsets.US_ASCII))
-        val challenge = android.util.Base64.encodeToString(
-            challengeBytes,
-            android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP
-        )
+        val challenge = urlEncoder.encodeToString(challengeBytes)
         pendingPkceVerifier = verifier
         pendingOAuthState = state
         val encodedRedirect = URLEncoder.encode(redirectTo, "UTF-8")

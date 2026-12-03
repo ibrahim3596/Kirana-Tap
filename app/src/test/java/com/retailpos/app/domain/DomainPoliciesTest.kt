@@ -35,8 +35,9 @@ class DomainPoliciesTest {
         assertTrue(RetailUnits.hasValidPrecision("kg", 1.25))
         assertFalse(RetailUnits.hasValidPrecision("kg", Double.NaN))
 
-        assertTrue(RetailUnits.isValidRetailBarcode("8901058001234"))
-        assertTrue(RetailUnits.isValidRetailBarcode("12345678"))
+        assertTrue(RetailUnits.isValidRetailBarcode("8901058001235"))
+        assertTrue(RetailUnits.isValidRetailBarcode("12345670"))
+        assertFalse(RetailUnits.isValidRetailBarcode("8901058001234"))
         assertFalse(RetailUnits.isValidRetailBarcode("upi://pay?pa=shop@upi"))
         assertFalse(RetailUnits.isValidRetailBarcode("12345"))
         assertEquals("9876543210", RetailUnits.normalizePhone10Digits("+91 98765-43210"))
