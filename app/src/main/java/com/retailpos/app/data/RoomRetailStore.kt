@@ -331,7 +331,7 @@ class RoomRetailStore(
                 val meta = database.cartDao().getCartMeta() ?: ActiveCartMetaEntity()
                 val subtotal = loadedCart.sumOf { line ->
                     val product = productById[line.productId]
-                    if (product == null) 0L else RetailMoney.lineTotalPaise(product.sellPricePaise, line.quantity)
+                    if (product == null) 0L else RetailMoney.lineTotalPaise(product.sellingPricePaise, line.quantity)
                 }
                 val clampedDiscount = meta.billDiscountPaise.coerceIn(0L, subtotal)
                 if (clampedDiscount != meta.billDiscountPaise) {
