@@ -326,6 +326,7 @@ class SyncOutboxWriter(
         val products = db.productDao().getAllProducts()
         val costByProductId = products.associate { it.id to it.unitCostPaise }
         products.forEach { enqueueProduct(it, now) }
+        db.productDao().getAllBarcodes().forEach { enqueueProductBarcode(it.barcode, it.productId, now) }
         db.customerDao().getAllCustomers().forEach { enqueueCustomer(it, now) }
         db.saleDao().getAllSalesWithLines().forEach { swl ->
             enqueueSaleBill(swl.bill)

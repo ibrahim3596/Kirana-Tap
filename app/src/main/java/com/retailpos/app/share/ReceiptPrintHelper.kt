@@ -147,22 +147,33 @@ object ReceiptPrintHelper {
                 strokeWidth = 1f
             }
 
-            canvas.drawText(shopName, left, y, titlePaint)
-            y += 18f
-            if (shopPhone.isNotBlank()) {
-                canvas.drawText("Phone: $shopPhone", left, y, bodyPaint)
+            if (pageIndex == 0) {
+                canvas.drawText(shopName, left, y, titlePaint)
+                y += 18f
+                if (shopPhone.isNotBlank()) {
+                    canvas.drawText("Phone: $shopPhone", left, y, bodyPaint)
+                    y += 16f
+                }
+                if (receiptHeader.isNotBlank()) {
+                    canvas.drawText(receiptHeader, left, y, bodyPaint)
+                    y += 16f
+                }
+                canvas.drawText("Receipt: ${bill.number}  |  ${bill.dateLabel} ${bill.timeLabel}", left, y, bodyPaint)
+                y += 14f
+            } else {
+                canvas.drawText(
+                    "$shopName — Receipt: ${bill.number} (Page ${pageIndex + 1}/$totalPages)",
+                    left,
+                    y,
+                    boldPaint,
+                )
                 y += 16f
             }
-            if (receiptHeader.isNotBlank()) {
-                canvas.drawText(receiptHeader, left, y, bodyPaint)
-                y += 16f
-            }
-            canvas.drawText("Receipt: ${bill.number}  |  ${bill.dateLabel} ${bill.timeLabel}", left, y, bodyPaint)
-            y += 14f
             canvas.drawLine(left, y, right, y, rulePaint)
             y += 18f
 
-            bill.lines.forEach { line ->
+            val pageLines = bill.lines.drop(pageIndex * linesPerPage).take(linesPerPage)
+            pageLines.forEach { line ->
                 val lineTotal = (line.unitPricePaise * line.quantity).roundToLong()
                 canvas.drawText(line.name, left, y, boldPaint)
                 canvas.drawText(moneyPaise(lineTotal), right, y, rightBoldPaint)
@@ -176,28 +187,30 @@ object ReceiptPrintHelper {
                 y += 18f
             }
 
-            canvas.drawLine(left, y, right, y, rulePaint)
-            y += 18f
+            if (pageIndex == totalPages - 1) {
+                canvas.drawLine(left, y, right, y, rulePaint)
+                y += 18f
 
-            if (bill.discountPaise > 0L) {
-                canvas.drawText("Bill discount", left, y, bodyPaint)
-                canvas.drawText("-${moneyPaise(bill.discountPaise)}", right, y, rightBodyPaint)
+                if (bill.discountPaise > 0L) {
+                    canvas.drawText("Bill discount", left, y, bodyPaint)
+                    canvas.drawText("-${moneyPaise(bill.discountPaise)}", right, y, rightBodyPaint)
+                    y += 16f
+                }
+
+                canvas.drawText("Total", left, y, boldPaint)
+                canvas.drawText(moneyPaise(bill.totalPaise), right, y, rightBoldPaint)
+                y += 18f
+                canvas.drawText("Payment: ${bill.method}", left, y, bodyPaint)
                 y += 16f
-            }
 
-            canvas.drawText("Total", left, y, boldPaint)
-            canvas.drawText(moneyPaise(bill.totalPaise), right, y, rightBoldPaint)
-            y += 18f
-            canvas.drawText("Payment: ${bill.method}", left, y, bodyPaint)
-            y += 16f
-
-            if (customer != null) {
-                canvas.drawText("Customer: ${customer.name} (${customer.phone})", left, y, bodyPaint)
-                y += 16f
-            }
-            if (receiptFooter.isNotBlank()) {
-                y += 8f
-                canvas.drawText(receiptFooter, left, y, bodyPaint)
+                if (customer != null) {
+                    canvas.drawText("Customer: ${customer.name} (${customer.phone})", left, y, bodyPaint)
+                    y += 16f
+                }
+                if (receiptFooter.isNotBlank()) {
+                    y += 8f
+                    canvas.drawText(receiptFooter, left, y, bodyPaint)
+                }
             }
         }
     }

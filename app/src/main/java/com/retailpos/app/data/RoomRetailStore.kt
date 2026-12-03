@@ -1,5 +1,6 @@
 package com.retailpos.app.data
 
+import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,7 +50,8 @@ import kotlin.math.abs
  */
 class RoomRetailStore(
     private val database: RetailPosDatabase,
-    private val nowProvider: () -> Long = { System.currentTimeMillis() }
+    private val nowProvider: () -> Long = { System.currentTimeMillis() },
+    private val pinLockoutPrefs: SharedPreferences? = null,
 ) : RetailStoreContract {
     override val isPrototypePreview: Boolean = false
 
@@ -76,12 +78,14 @@ class RoomRetailStore(
 
     private var _appLockEnabled by mutableStateOf(false)
     private var _isAppLocked by mutableStateOf(false)
-    private var failedPinAttempts = database.syncDao().getState("pin_failed_attempts")?.toIntOrNull() ?: 0
-    private var cooldownUntilMs = database.syncDao().getState("pin_cooldown_until_ms")?.toLongOrNull() ?: 0L
+    private var failedPinAttempts = pinLockoutPrefs?.getInt("pin_failed_attempts", 0) ?: 0
+    private var cooldownUntilMs = pinLockoutPrefs?.getLong("pin_cooldown_until_ms", 0L) ?: 0L
 
     private fun persistPinLockoutState() {
-        database.syncDao().putState(com.retailpos.app.database.SyncStateEntity("pin_failed_attempts", failedPinAttempts.toString()))
-        database.syncDao().putState(com.retailpos.app.database.SyncStateEntity("pin_cooldown_until_ms", cooldownUntilMs.toString()))
+        pinLockoutPrefs?.edit()
+            ?.putInt("pin_failed_attempts", failedPinAttempts)
+            ?.putLong("pin_cooldown_until_ms", cooldownUntilMs)
+            ?.apply()
     }
 
     override var shopName: String
@@ -663,6 +667,7 @@ class RoomRetailStore(
                 .any { !it.archived && it.id != productId && it.barcode == normalized }
             if (existingPrimary) return@runInTransaction
             database.productDao().upsertBarcode(ProductBarcodeEntity(normalized, productId))
+            outboxWriter.enqueueProductBarcode(normalized, productId)
             added = true
         }
         return added

@@ -16,6 +16,9 @@ object RetailStoreProvider {
 
     fun provide(context: Context): RetailStoreContract = when (testOverrideMode) {
         RetailStoreMode.PrototypeFixture -> RetailMockStore()
-        RetailStoreMode.PersistentRoom, null -> RoomRetailStore(RetailPosDatabase.getInstance(context.applicationContext))
+        RetailStoreMode.PersistentRoom, null -> RoomRetailStore(
+            database = RetailPosDatabase.getInstance(context.applicationContext),
+            pinLockoutPrefs = context.applicationContext.getSharedPreferences("retailpos_pin_lockout", Context.MODE_PRIVATE),
+        )
     }
 }

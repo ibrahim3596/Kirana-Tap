@@ -50,8 +50,11 @@ data class CloudUiState(
 class CloudSyncCoordinator(
     context: Context,
     private val db: RetailPosDatabase,
-    private val client: SupabaseClient = SupabaseClient(),
+    clientOverride: SupabaseClient? = null,
 ) {
+    private val client: SupabaseClient = clientOverride ?: SupabaseClient(
+        transport = HttpSupabaseTransport(onUnauthorizedRefresh = { refreshAccessToken() }),
+    )
     private val prefs = context.applicationContext.getSharedPreferences("retailpos_cloud_prefs", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
     private val outboxWriter = SyncOutboxWriter(db)
@@ -117,18 +120,29 @@ class CloudSyncCoordinator(
         }
     }.getOrNull()
 
+    private suspend fun refreshAccessToken(): String? {
+        val current = loadSession() ?: return null
+        return when (val res = client.refreshSession(current.refreshToken)) {
+            is CloudResult.Success -> {
+                saveSession(res.value)
+                _state.value = _state.value.copy(session = res.value)
+                res.value.accessToken
+            }
+            is CloudResult.Error -> null
+        }
+    }
+
     private fun encryptToken(plaintext: String): String {
-        val key = getOrCreateKeystoreKey() ?: return plaintext
-        return runCatching {
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, key)
-            val iv = cipher.iv
-            val ct = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
-            val combined = ByteArray(iv.size + ct.size)
-            System.arraycopy(iv, 0, combined, 0, iv.size)
-            System.arraycopy(ct, 0, combined, iv.size, ct.size)
-            ENC_PREFIX + Base64.encodeToString(combined, Base64.NO_WRAP)
-        }.getOrDefault(plaintext)
+        val key = getOrCreateKeystoreKey()
+            ?: throw IllegalStateException("Keystore encryption unavailable")
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        val iv = cipher.iv
+        val ct = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
+        val combined = ByteArray(iv.size + ct.size)
+        System.arraycopy(iv, 0, combined, 0, iv.size)
+        System.arraycopy(ct, 0, combined, iv.size, ct.size)
+        return ENC_PREFIX + Base64.encodeToString(combined, Base64.NO_WRAP)
     }
 
     private fun decryptToken(stored: String): String? {
@@ -359,6 +373,7 @@ class CloudSyncCoordinator(
         }
 
         val pulledByTable = mutableMapOf<String, JsonArray>()
+        val pendingCursors = mutableListOf<Pair<String, Long>>()
         var maxServerCursorMs = db.syncDao().getState(STATE_LAST_SYNC_MS)?.toLongOrNull() ?: 0L
         for ((table, timeCol) in PULL_TABLES) {
             val cursorKey = "last_pull_$table"
@@ -374,14 +389,15 @@ class CloudSyncCoordinator(
                 (el as? JsonObject)?.get(timeCol)?.jsonPrimitive?.longOrNull
             }.maxOrNull()
             if (tableMaxMs != null && tableMaxMs > sinceMs) {
-                db.syncDao().putState(SyncStateEntity(cursorKey, tableMaxMs.toString()))
+                pendingCursors += cursorKey to tableMaxMs
                 if (tableMaxMs > maxServerCursorMs) maxServerCursorMs = tableMaxMs
             }
         }
 
-        val pulledStock = pulledByTable["stock_movements"] ?: JsonArray(emptyList())
-        val pulledLedger = pulledByTable["customer_ledger_entries"] ?: JsonArray(emptyList())
-        val appliedCounts = applyRemoteDeltas(pulledStock, pulledLedger)
+        val appliedCounts = applyRemoteDeltas(pulledByTable)
+        pendingCursors.forEach { (cursorKey, tableMaxMs) ->
+            db.syncDao().putState(SyncStateEntity(cursorKey, tableMaxMs.toString()))
+        }
         if (maxServerCursorMs > 0L) {
             db.syncDao().putState(SyncStateEntity(STATE_LAST_SYNC_MS, maxServerCursorMs.toString()))
         }
@@ -398,15 +414,141 @@ class CloudSyncCoordinator(
     }
 
     private fun applyRemoteDeltas(
-        stockRows: JsonArray,
-        ledgerRows: JsonArray,
+        pulledByTable: Map<String, JsonArray>,
     ): Pair<Int, Int> {
         var appliedStock = 0
         var appliedLedger = 0
         val localDevice = deviceId
 
         db.runInTransaction {
+            val shopRows = pulledByTable["shops"] ?: JsonArray(emptyList())
+            val shopDao = db.shopProfileDao()
+            shopRows.forEach { el ->
+                val obj = el as? JsonObject ?: return@forEach
+                val existing = shopDao.getProfile() ?: ShopProfileEntity()
+                val name = obj["name"]?.jsonPrimitive?.contentOrNull
+                val phone = obj["phone"]?.jsonPrimitive?.contentOrNull
+                val header = obj["receipt_header"]?.jsonPrimitive?.contentOrNull
+                val footer = obj["receipt_footer"]?.jsonPrimitive?.contentOrNull
+                shopDao.upsert(
+                    existing.copy(
+                        shopName = name ?: existing.shopName,
+                        shopPhone = phone ?: existing.shopPhone,
+                        receiptHeader = header ?: existing.receiptHeader,
+                        receiptFooter = footer ?: existing.receiptFooter,
+                    )
+                )
+            }
+
             val productDao = db.productDao()
+            val productRows = pulledByTable["products"] ?: JsonArray(emptyList())
+            var nextProdOrder = productDao.getAllProducts().maxOfOrNull { it.sortOrder } ?: 0L
+            productRows.forEach { el ->
+                val obj = el as? JsonObject ?: return@forEach
+                val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return@forEach
+                val name = obj["name"]?.jsonPrimitive?.contentOrNull ?: return@forEach
+                val existing = productDao.getById(id)
+                val sortOrder = existing?.sortOrder ?: (++nextProdOrder)
+                productDao.upsertProduct(
+                    ProductEntity(
+                        id = id,
+                        name = name,
+                        barcode = obj["barcode"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        category = obj["category"]?.jsonPrimitive?.contentOrNull ?: "General",
+                        unit = obj["unit"]?.jsonPrimitive?.contentOrNull ?: "pcs",
+                        sellingPricePaise = obj["selling_price_paise"]?.jsonPrimitive?.longOrNull ?: 0L,
+                        unitCostPaise = obj["unit_cost_paise"]?.jsonPrimitive?.longOrNull ?: 0L,
+                        stock = obj["stock"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
+                        lowStockThreshold = obj["low_stock_threshold"]?.jsonPrimitive?.doubleOrNull ?: 5.0,
+                        archived = obj["archived"]?.jsonPrimitive?.booleanOrNull ?: false,
+                        sortOrder = sortOrder,
+                    )
+                )
+            }
+
+            val barcodeRows = pulledByTable["product_barcodes"] ?: JsonArray(emptyList())
+            barcodeRows.forEach { el ->
+                val obj = el as? JsonObject ?: return@forEach
+                val barcode = obj["barcode"]?.jsonPrimitive?.contentOrNull ?: return@forEach
+                val productId = obj["product_id"]?.jsonPrimitive?.contentOrNull ?: return@forEach
+                if (productDao.getById(productId) != null) {
+                    productDao.upsertBarcode(ProductBarcodeEntity(barcode = barcode, productId = productId))
+                }
+            }
+
+            val customerDao = db.customerDao()
+            val customerRows = pulledByTable["customers"] ?: JsonArray(emptyList())
+            var nextCustOrder = customerDao.getAllCustomers().maxOfOrNull { it.sortOrder } ?: 0L
+            customerRows.forEach { el ->
+                val obj = el as? JsonObject ?: return@forEach
+                val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return@forEach
+                val name = obj["name"]?.jsonPrimitive?.contentOrNull ?: return@forEach
+                val existing = customerDao.getById(id)
+                val sortOrder = existing?.sortOrder ?: (++nextCustOrder)
+                customerDao.upsert(
+                    CustomerEntity(
+                        id = id,
+                        name = name,
+                        phone = obj["phone"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        balancePaise = obj["balance_paise"]?.jsonPrimitive?.longOrNull ?: (existing?.balancePaise ?: 0L),
+                        lastActivityLabel = obj["last_activity_label"]?.jsonPrimitive?.contentOrNull ?: "Synced",
+                        sortOrder = sortOrder,
+                    )
+                )
+            }
+
+            val saleDao = db.saleDao()
+            val billRows = pulledByTable["sale_bills"] ?: JsonArray(emptyList())
+            var nextBillOrder = saleDao.getAllSalesWithLines().maxOfOrNull { it.bill.sortOrder } ?: 0L
+            billRows.forEach { el ->
+                val obj = el as? JsonObject ?: return@forEach
+                val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return@forEach
+                val billNumber = obj["bill_number"]?.jsonPrimitive?.contentOrNull ?: id
+                val existing = saleDao.getSaleById(id)
+                val sortOrder = existing?.bill?.sortOrder ?: (++nextBillOrder)
+                saleDao.insertBill(
+                    SaleBillEntity(
+                        id = id,
+                        billNumber = billNumber,
+                        dateLabel = obj["date_label"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        timeLabel = obj["time_label"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        paymentMode = obj["payment_mode"]?.jsonPrimitive?.contentOrNull ?: "Cash",
+                        customerId = obj["customer_id"]?.jsonPrimitive?.contentOrNull,
+                        customerName = obj["customer_name"]?.jsonPrimitive?.contentOrNull ?: "Walk-in",
+                        subtotalPaise = obj["subtotal_paise"]?.jsonPrimitive?.longOrNull ?: 0L,
+                        discountPaise = obj["discount_paise"]?.jsonPrimitive?.longOrNull ?: 0L,
+                        totalPaise = obj["total_paise"]?.jsonPrimitive?.longOrNull ?: 0L,
+                        cogsPaise = obj["cogs_paise"]?.jsonPrimitive?.longOrNull ?: 0L,
+                        itemSummary = obj["item_summary"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        createdAtEpochMs = obj["created_at_ms"]?.jsonPrimitive?.longOrNull ?: System.currentTimeMillis(),
+                        isCreditPaid = obj["is_credit_paid"]?.jsonPrimitive?.booleanOrNull ?: false,
+                        sortOrder = sortOrder,
+                    )
+                )
+            }
+
+            val lineRows = pulledByTable["sale_bill_lines"] ?: JsonArray(emptyList())
+            val linesToInsert = lineRows.mapNotNull { el ->
+                val obj = el as? JsonObject ?: return@mapNotNull null
+                val billId = obj["bill_id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                val productId = obj["product_id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                SaleBillLineEntity(
+                    billId = billId,
+                    lineIndex = obj["line_index"]?.jsonPrimitive?.intOrNull ?: 0,
+                    productId = productId,
+                    productName = obj["product_name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                    unit = obj["unit"]?.jsonPrimitive?.contentOrNull ?: "pcs",
+                    quantity = obj["quantity"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
+                    unitPricePaise = obj["unit_price_paise"]?.jsonPrimitive?.longOrNull ?: 0L,
+                    unitCostPaise = obj["unit_cost_paise"]?.jsonPrimitive?.longOrNull ?: 0L,
+                    lineTotalPaise = obj["line_total_paise"]?.jsonPrimitive?.longOrNull ?: 0L,
+                )
+            }
+            if (linesToInsert.isNotEmpty()) {
+                saleDao.insertLines(linesToInsert)
+            }
+
+            val stockRows = pulledByTable["stock_movements"] ?: JsonArray(emptyList())
             var nextMovOrder = productDao.maxMovementSortOrder()
             stockRows.forEach { el ->
                 val obj = el as? JsonObject ?: return@forEach
@@ -436,7 +578,7 @@ class CloudSyncCoordinator(
                 }
             }
 
-            val customerDao = db.customerDao()
+            val ledgerRows = pulledByTable["customer_ledger_entries"] ?: JsonArray(emptyList())
             var nextLedgerOrder = customerDao.maxLedgerSortOrder()
             ledgerRows.forEach { el ->
                 val obj = el as? JsonObject ?: return@forEach
@@ -467,6 +609,47 @@ class CloudSyncCoordinator(
                     )
                     appliedLedger += 1
                 }
+            }
+
+            val returnDao = db.returnDao()
+            val returnRows = pulledByTable["returns"] ?: JsonArray(emptyList())
+            var nextReturnOrder = returnDao.getAllReturns().maxOfOrNull { it.sortOrder } ?: 0L
+            returnRows.forEach { el ->
+                val obj = el as? JsonObject ?: return@forEach
+                val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return@forEach
+                val productId = obj["product_id"]?.jsonPrimitive?.contentOrNull ?: return@forEach
+                returnDao.insert(
+                    ReturnEntity(
+                        id = id,
+                        productId = productId,
+                        productName = obj["product_name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        quantity = obj["quantity"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
+                        refundPaise = obj["refund_paise"]?.jsonPrimitive?.longOrNull ?: 0L,
+                        restocked = obj["restocked"]?.jsonPrimitive?.booleanOrNull ?: true,
+                        reason = obj["reason"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        dateLabel = obj["date_label"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        sortOrder = ++nextReturnOrder,
+                    )
+                )
+            }
+
+            val expenseDao = db.expenseDao()
+            val expenseRows = pulledByTable["expenses"] ?: JsonArray(emptyList())
+            var nextExpenseOrder = expenseDao.getAllExpenses().maxOfOrNull { it.sortOrder } ?: 0L
+            expenseRows.forEach { el ->
+                val obj = el as? JsonObject ?: return@forEach
+                val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return@forEach
+                expenseDao.insert(
+                    ExpenseEntity(
+                        id = id,
+                        title = obj["title"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        category = obj["category"]?.jsonPrimitive?.contentOrNull ?: "Other",
+                        amountPaise = obj["amount_paise"]?.jsonPrimitive?.longOrNull ?: 0L,
+                        dateLabel = obj["date_label"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        createdAtEpochMs = obj["created_at_ms"]?.jsonPrimitive?.longOrNull ?: System.currentTimeMillis(),
+                        sortOrder = ++nextExpenseOrder,
+                    )
+                )
             }
         }
         return appliedStock to appliedLedger
@@ -501,10 +684,12 @@ class CloudSyncCoordinator(
         )
 
         val PULL_TABLES = listOf(
+            "shops" to "updated_at_ms",
             "products" to "updated_at_ms",
             "product_barcodes" to "updated_at_ms",
             "customers" to "updated_at_ms",
             "sale_bills" to "created_at_ms",
+            "sale_bill_lines" to "created_at_ms",
             "stock_movements" to "created_at_ms",
             "customer_ledger_entries" to "created_at_ms",
             "returns" to "created_at_ms",
