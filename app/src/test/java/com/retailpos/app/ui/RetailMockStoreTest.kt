@@ -137,7 +137,7 @@ class RetailMockStoreTest {
                 id = null,
                 name = "Test Biscuits",
                 brand = "Test",
-                barcode = "999000000001",
+                barcode = "999000000007",
                 unit = "pc",
                 sellingPricePaise = 1_400L,
                 unitCostPaise = 1_050L,
@@ -231,7 +231,7 @@ class RetailMockStoreTest {
                 id = null,
                 name = "Tea Biscuits",
                 brand = "Test Brand",
-                barcode = "9990001234567",
+                barcode = "9990001234560",
                 unit = "pc",
                 sellingPricePaise = 2_000L,
                 unitCostPaise = 1_200L,
@@ -284,7 +284,7 @@ class RetailMockStoreTest {
                 id = null,
                 name = "Out of stock tea",
                 brand = "Sample",
-                barcode = "9990000000001",
+                barcode = "9990000000005",
                 unit = "pc",
                 sellingPricePaise = 1_500L,
                 unitCostPaise = 1_000L,
@@ -381,7 +381,7 @@ class RetailMockStoreTest {
                 id = null,
                 name = "Credit test item",
                 brand = "Sample",
-                barcode = "9990000000002",
+                barcode = "9990000000005",
                 unit = "pc",
                 sellingPricePaise = 10_000L,
                 unitCostPaise = 5_000L,
@@ -461,7 +461,7 @@ class RetailMockStoreTest {
         val pending = requireNotNull(
             store.createPendingBarcodeProduct(
                 name = "Pending tea",
-                barcode = "8900000012345",
+                barcode = "8900000012343",
                 sellingPricePaise = 2_000L
             )
         )
@@ -540,7 +540,7 @@ class RetailMockStoreTest {
                 id = null,
                 name = "Cream Biscuits",
                 brand = "Sunfeast",
-                barcode = "9990000000010",
+                barcode = "9990000000012",
                 unit = "pc",
                 sellingPricePaise = 3_000L,
                 unitCostPaise = 2_200L,
