@@ -219,11 +219,7 @@ object QrCodeMatrix {
 
         // Format info for ECC M (00) + Mask 0 (000) -> 0x5412 masked with 0x5412 -> 0x5412
         val formatBits = formatInfoBits(eccLevelM = 0, mask = 0)
-        for (i in 0..5) setFormatBit(modules, size, i, (formatBits ushr i) and 1 == 1)
-        setFormatBit(modules, size, 6, (formatBits ushr 6) and 1 == 1)
-        setFormatBit(modules, size, 7, (formatBits ushr 7) and 1 == 1)
-        setFormatBit(modules, size, 8, (formatBits ushr 8) and 1 == 1)
-        for (i in 9..14) setFormatBit(modules, size, i, (formatBits ushr i) and 1 == 1)
+        for (i in 0..14) setFormatBit(modules, size, i, (formatBits ushr (14 - i)) and 1 == 1)
 
         return modules
     }

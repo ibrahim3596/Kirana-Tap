@@ -40,6 +40,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import com.retailpos.app.camera.LiveBarcodeScannerCard
 import com.retailpos.app.camera.LiveProductCaptureCard
+import com.retailpos.app.camera.ParsedProductSuggestion
+import com.retailpos.app.camera.ProductOcrParser
+import com.retailpos.app.data.CollectiveCatalogRepository
 import com.retailpos.app.cloud.CloudAccountSyncCard
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -1127,6 +1130,10 @@ fun CaptureReviewPage(
     var selling by remember { mutableStateOf("30") }
     var cost by remember { mutableStateOf("22") }
     var confidence by remember { mutableStateOf("Medium confidence · review required") }
+    val context = LocalContext.current
+    val collectiveCatalog = remember { CollectiveCatalogRepository(context) }
+    var mergedSuggestion by remember { mutableStateOf<ParsedProductSuggestion?>(null) }
+    var capturedIconPath by remember { mutableStateOf<String?>(null) }
     var recognitionRunning by remember { mutableStateOf(false) }
     var recognitionReady by remember { mutableStateOf(false) }
     var captureTriggerSeq by remember { mutableIntStateOf(0) }
@@ -1142,15 +1149,31 @@ fun CaptureReviewPage(
                 title = "Camera preview placeholder",
                 subtitle = "Point at a product pack and tap Capture & recognize.",
                 captureTriggerSeq = captureTriggerSeq,
-                onResult = { suggestion ->
-                    name = suggestion.name
-                    if (suggestion.brand.isNotBlank()) brand = suggestion.brand
-                    if (suggestion.packVariant.isNotBlank()) pack = suggestion.packVariant
-                    if (suggestion.barcode.isNotBlank()) barcode = suggestion.barcode
-                    if (suggestion.mrpPaise != null && suggestion.mrpPaise > 0L) {
-                        selling = formatRupeesInput(suggestion.mrpPaise)
+                accumulatedSuggestion = mergedSuggestion,
+                onThumbnailCaptured = { path -> capturedIconPath = path },
+                onResult = { incoming ->
+                    val merged = ProductOcrParser.merge(mergedSuggestion, incoming)
+                    mergedSuggestion = merged
+                    val catalogHit = merged.barcode.takeIf { it.isNotBlank() }?.let { collectiveCatalog.lookupByBarcode(it) }
+                    name = catalogHit?.name?.takeIf { it.isNotBlank() } ?: merged.name
+                    if (catalogHit?.brand?.isNotBlank() == true) brand = catalogHit.brand
+                    else if (merged.brand.isNotBlank()) brand = merged.brand
+                    if (catalogHit?.packVariant?.isNotBlank() == true) pack = catalogHit.packVariant
+                    else if (merged.packVariant.isNotBlank()) pack = merged.packVariant
+                    if (merged.barcode.isNotBlank()) barcode = merged.barcode
+                    val resolvedMrp = catalogHit?.mrpPaise ?: merged.mrpPaise
+                    if (resolvedMrp != null && resolvedMrp > 0L) {
+                        selling = formatRupeesInput(resolvedMrp)
                     }
-                    confidence = suggestion.confidenceLabel
+                    if (capturedIconPath == null && catalogHit?.iconPath != null) {
+                        capturedIconPath = catalogHit.iconPath
+                    }
+                    collectiveCatalog.upsertFromScan(merged, capturedIconPath)
+                    confidence = if (catalogHit != null) {
+                        "${merged.confidenceLabel} · matched in collective catalog"
+                    } else {
+                        merged.confidenceLabel
+                    }
                     recognitionRunning = false
                     recognitionReady = true
                 },
@@ -1162,6 +1185,25 @@ fun CaptureReviewPage(
             PrimaryAction("Capture & recognize pack", Modifier.fillMaxWidth(), enabled = !recognitionRunning) {
                 recognitionReady = false
                 captureTriggerSeq += 1
+            }
+            if (capturedIconPath != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Product icon captured ✓",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    OutlinedButton(onClick = {
+                        capturedIconPath = null
+                        captureTriggerSeq += 1
+                    }) {
+                        Text("Retake photo")
+                    }
+                }
             }
             Text("Try a sample result", style = MaterialTheme.typography.labelLarge)
             Column(verticalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
@@ -1398,11 +1440,6 @@ fun PaymentPage(
                         ) {
                             UpiQrCodeView(upiUri = upiUri)
                             Text("Scan with GPay / PhonePe / Paytm for ${moneyPaise(total)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        SecondaryAction("Open UPI app", Modifier.fillMaxWidth()) {
-                            if (!UpiPaymentHelper.launchUpiApp(context, upiUri)) {
-                                notice = "No UPI app is installed on this phone. Ask the customer to scan the QR above."
-                            }
                         }
                     } else {
                         FormField("Shop UPI ID (VPA)", upiInput, { upiInput = it }, "e.g. sharmakirana@okaxis")

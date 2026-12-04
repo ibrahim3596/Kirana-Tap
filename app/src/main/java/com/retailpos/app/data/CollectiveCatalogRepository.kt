@@ -1,0 +1,132 @@
+package com.retailpos.app.data
+
+import android.content.Context
+import com.retailpos.app.camera.ParsedProductSuggestion
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/**
+ * Shared global product metadata keyed by barcode, separated from shop-local
+ * pricing, stock, and expiry fields.
+ */
+data class CollectiveProductEntry(
+    val barcode: String,
+    val name: String,
+    val brand: String,
+    val packVariant: String,
+    val unit: String,
+    val category: String,
+    val mrpPaise: Long?,
+    val iconPath: String? = null,
+    val contributorShopCount: Int = 1,
+    val updatedAtMillis: Long = System.currentTimeMillis(),
+)
+
+/**
+ * Pluggable cloud sync contract for sharing [CollectiveProductEntry] across kirana shops
+ * (e.g. Firebase Firestore/Storage or Supabase).
+ */
+interface CloudCatalogSync {
+    suspend fun fetchByBarcode(barcode: String): CollectiveProductEntry?
+    suspend fun pushEntry(entry: CollectiveProductEntry): Boolean
+}
+
+/**
+ * Offline-first collective product catalog cache.
+ * Stores shared barcode -> product metadata locally and provides a sync hook
+ * for a lightweight cloud backend (e.g. Firebase Firestore/Storage or Supabase).
+ */
+class CollectiveCatalogRepository(
+    private val context: Context,
+    private val cloudSync: CloudCatalogSync? = null,
+) {
+    private val cacheFile = File(context.filesDir, "collective_catalog.json")
+    private val entries = linkedMapOf<String, CollectiveProductEntry>()
+
+    init {
+        loadFromDisk()
+    }
+
+    fun lookupByBarcode(barcode: String): CollectiveProductEntry? {
+        val clean = barcode.trim()
+        if (clean.isBlank()) return null
+        return entries[clean]
+    }
+
+    fun allEntries(): List<CollectiveProductEntry> = entries.values.toList()
+
+    fun upsertFromScan(
+        suggestion: ParsedProductSuggestion,
+        iconPath: String? = null,
+    ): CollectiveProductEntry? {
+        val cleanBarcode = suggestion.barcode.trim()
+        if (cleanBarcode.isBlank()) return null
+
+        val existing = entries[cleanBarcode]
+        val merged = CollectiveProductEntry(
+            barcode = cleanBarcode,
+            name = suggestion.name.takeIf { it.isNotBlank() && it != "Possible product name" }
+                ?: existing?.name.orEmpty(),
+            brand = suggestion.brand.ifBlank { existing?.brand.orEmpty() },
+            packVariant = suggestion.packVariant.ifBlank { existing?.packVariant.orEmpty() },
+            unit = suggestion.unit.ifBlank { existing?.unit ?: "pc" },
+            category = suggestion.category.ifBlank { existing?.category.orEmpty() },
+            mrpPaise = suggestion.mrpPaise ?: existing?.mrpPaise,
+            iconPath = iconPath ?: existing?.iconPath,
+            contributorShopCount = (existing?.contributorShopCount ?: 0) + 1,
+            updatedAtMillis = System.currentTimeMillis(),
+        )
+        entries[cleanBarcode] = merged
+        saveToDisk()
+        return merged
+    }
+
+    private fun loadFromDisk() {
+        if (!cacheFile.exists()) return
+        runCatching {
+            val arr = JSONArray(cacheFile.readText())
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                val barcode = obj.optString("barcode").trim()
+                if (barcode.isNotBlank()) {
+                    entries[barcode] = CollectiveProductEntry(
+                        barcode = barcode,
+                        name = obj.optString("name"),
+                        brand = obj.optString("brand"),
+                        packVariant = obj.optString("packVariant"),
+                        unit = obj.optString("unit", "pc"),
+                        category = obj.optString("category"),
+                        mrpPaise = if (obj.has("mrpPaise") && !obj.isNull("mrpPaise")) obj.getLong("mrpPaise") else null,
+                        iconPath = obj.optString("iconPath").takeIf { it.isNotBlank() },
+                        contributorShopCount = obj.optInt("contributorShopCount", 1),
+                        updatedAtMillis = obj.optLong("updatedAtMillis", 0L),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun saveToDisk() {
+        runCatching {
+            val arr = JSONArray()
+            entries.values.forEach { entry ->
+                arr.put(
+                    JSONObject().apply {
+                        put("barcode", entry.barcode)
+                        put("name", entry.name)
+                        put("brand", entry.brand)
+                        put("packVariant", entry.packVariant)
+                        put("unit", entry.unit)
+                        put("category", entry.category)
+                        put("mrpPaise", entry.mrpPaise)
+                        put("iconPath", entry.iconPath.orEmpty())
+                        put("contributorShopCount", entry.contributorShopCount)
+                        put("updatedAtMillis", entry.updatedAtMillis)
+                    }
+                )
+            }
+            cacheFile.writeText(arr.toString())
+        }
+    }
+}

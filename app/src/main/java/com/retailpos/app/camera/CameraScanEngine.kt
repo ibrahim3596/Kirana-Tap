@@ -16,6 +16,8 @@ import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FlashlightOff
@@ -37,6 +40,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -191,7 +195,6 @@ fun LiveBarcodeScannerCard(
                 }.also { previewView = it }
             }
         )
-
         if (boundCamera?.cameraInfo?.hasFlashUnit() == true) {
             IconButton(
                 onClick = { torchEnabled = !torchEnabled },
@@ -218,12 +221,15 @@ fun LiveProductCaptureCard(
     subtitle: String,
     captureTriggerSeq: Int,
     onResult: (ParsedProductSuggestion) -> Unit,
-    onCaptureUnavailable: () -> Unit
+    onCaptureUnavailable: () -> Unit,
+    accumulatedSuggestion: ParsedProductSuggestion? = null,
+    onThumbnailCaptured: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val latestOnResult by rememberUpdatedState(onResult)
     val latestOnUnavailable by rememberUpdatedState(onCaptureUnavailable)
+    val latestOnThumbnail by rememberUpdatedState(onThumbnailCaptured)
 
     var hasCameraPermission by remember {
         mutableStateOf(
@@ -301,7 +307,14 @@ fun LiveProductCaptureCard(
                 imageProxy.close()
                 return@bindCameraAnalysis
             }
-            analyzeProductPackFrame(imageProxy, barcodeClient, textClient, latestOnResult)
+            analyzeProductPackFrame(
+                context = context,
+                imageProxy = imageProxy,
+                barcodeClient = barcodeClient,
+                textClient = textClient,
+                onResult = latestOnResult,
+                onThumbnailCaptured = latestOnThumbnail,
+            )
         }
     }
 
@@ -323,6 +336,43 @@ fun LiveProductCaptureCard(
                 }.also { previewView = it }
             }
         )
+        if (accumulatedSuggestion != null) {
+            val chips = listOf(
+                "Name" to (accumulatedSuggestion.fieldConfidence["name"] ?: 0f),
+                "Brand" to (accumulatedSuggestion.fieldConfidence["brand"] ?: 0f),
+                "MRP" to (accumulatedSuggestion.fieldConfidence["mrp"] ?: 0f),
+                "Pack" to (accumulatedSuggestion.fieldConfidence["packVariant"] ?: 0f),
+                "Barcode" to (accumulatedSuggestion.fieldConfidence["barcode"] ?: 0f),
+                "Category" to (accumulatedSuggestion.fieldConfidence["category"] ?: 0f),
+                "Expiry" to (accumulatedSuggestion.fieldConfidence["expiryDate"] ?: 0f),
+            ).filter { it.second > 0f }
+            if (chips.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    chips.forEach { (label, score) ->
+                        val isHigh = score >= 0.8f
+                        Surface(
+                            color = if (isHigh) Color(0xFF1B5E20) else Color(0xFFE65100),
+                            shape = RoundedCornerShape(8.dp),
+                        ) {
+                            Text(
+                                text = if (isHigh) "✓ $label" else "~ $label",
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -451,10 +501,12 @@ private fun analyzeBarcodeFrame(
 
 @androidx.annotation.OptIn(androidx.camera.core.ExperimentalGetImage::class)
 private fun analyzeProductPackFrame(
+    context: android.content.Context,
     imageProxy: ImageProxy,
     barcodeClient: com.google.mlkit.vision.barcode.BarcodeScanner,
     textClient: com.google.mlkit.vision.text.TextRecognizer,
-    onResult: (ParsedProductSuggestion) -> Unit
+    onResult: (ParsedProductSuggestion) -> Unit,
+    onThumbnailCaptured: (String) -> Unit = {},
 ) {
     val mediaImage = imageProxy.image
     if (mediaImage == null) {
@@ -471,6 +523,8 @@ private fun analyzeProductPackFrame(
             }
         }
         .addOnCompleteListener {
+            val savedThumb = ProductThumbnailHelper.saveSquareThumbnail(context, imageProxy, detectedBarcode)
+            if (savedThumb != null) onThumbnailCaptured(savedThumb)
             textClient.process(inputImage)
                 .addOnSuccessListener { visionText ->
                     val lines = visionText.textBlocks.flatMap { block ->

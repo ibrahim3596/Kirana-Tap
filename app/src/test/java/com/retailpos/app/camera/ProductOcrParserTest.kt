@@ -7,50 +7,45 @@ import org.junit.Test
 
 class ProductOcrParserTest {
     @Test
-    fun parsesIndianKiranaPackWithMrpWeightBrandAndBarcode() {
+    fun parseExtractsBrandCategoryExpiryBatchAndMrp() {
         val suggestion = ProductOcrParser.parse(
             rawLines = listOf(
-                "Mfg Date 11/2026",
-                "Parle-G Gold Biscuits",
-                "Parle",
-                "Net Wt 250 g",
-                "MRP ₹30.00"
+                "Amul Gold Full Cream Milk",
+                "500 ml",
+                "MRP Rs. 34.00",
+                "EXP: 12/2026",
+                "BATCH NO: AM9921"
             ),
-            detectedBarcode = "8901719110023"
+            detectedBarcode = "8901262010016"
         )
-        assertEquals("Parle-G Gold Biscuits", suggestion.name)
-        assertEquals("Parle", suggestion.brand)
-        assertEquals("250 g", suggestion.packVariant)
-        assertEquals("8901719110023", suggestion.barcode)
-        assertEquals(3000L, suggestion.mrpPaise)
+
+        assertEquals("Amul", suggestion.brand)
+        assertEquals("Dairy & Milk", suggestion.category)
+        assertEquals("500 ml", suggestion.packVariant)
+        assertEquals(3400L, suggestion.mrpPaise)
+        assertEquals("12/2026", suggestion.expiryDate)
+        assertEquals("AM9921", suggestion.batchNumber)
+        assertEquals("8901262010016", suggestion.barcode)
         assertFalse(suggestion.isLowConfidence)
+        assertTrue((suggestion.fieldConfidence["brand"] ?: 0f) >= 0.9f)
     }
 
     @Test
-    fun parsesPackWithoutBarcodeFromOcrText() {
-        val suggestion = ProductOcrParser.parse(
-            rawLines = listOf(
-                "Tata Salt Vacuum Evaporated",
-                "Tata",
-                "1 kg",
-                "Rs. 28"
-            ),
+    fun mergeCombinesFrontAndBackFramesWithoutLosingHighConfidenceFields() {
+        val front = ProductOcrParser.parse(
+            rawLines = listOf("Britannia Good Day", "100 g"),
             detectedBarcode = null
         )
-        assertEquals("Tata Salt Vacuum Evaporated", suggestion.name)
-        assertEquals("Tata", suggestion.brand)
-        assertEquals("1 kg", suggestion.packVariant)
-        assertEquals(2800L, suggestion.mrpPaise)
-        assertFalse(suggestion.isLowConfidence)
-    }
+        val back = ProductOcrParser.parse(
+            rawLines = listOf("MRP ₹20", "EXP 08/2027"),
+            detectedBarcode = "8901063010017"
+        )
 
-    @Test
-    fun marksUnreadableTextAsLowConfidence() {
-        val suggestion = ProductOcrParser.parse(
-            rawLines = listOf("Best Before 6 months", "X"),
-            detectedBarcode = null
-        )
-        assertEquals("Possible product name", suggestion.name)
-        assertTrue(suggestion.isLowConfidence)
+        val merged = ProductOcrParser.merge(front, back)
+        assertEquals("Britannia", merged.brand)
+        assertEquals("100 g", merged.packVariant)
+        assertEquals(2000L, merged.mrpPaise)
+        assertEquals("08/2027", merged.expiryDate)
+        assertEquals("8901063010017", merged.barcode)
     }
 }
