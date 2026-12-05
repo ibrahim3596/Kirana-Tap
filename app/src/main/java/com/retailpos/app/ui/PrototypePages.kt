@@ -152,7 +152,6 @@ fun ShopChoicePage(onSetupShop: () -> Unit, onJoinShop: () -> Unit) {
             Text("Enter a joining code shared by the shop owner. Partners and shop colleagues can use the same shop on another phone.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             SecondaryAction("Join a shop", Modifier.fillMaxWidth(), onJoinShop)
         }
-        InfoBanner("Shop joining is a UI preview. Shared stock and sales sync require the later multi-device backend.")
     }
 }
 
@@ -709,7 +708,9 @@ fun ProductDetailPage(
                     }
                 }
             }
-            InfoBanner("This is a UI preview backed by sample data. Production stock history will come from the inventory movement ledger.")
+            if (store.isPrototypePreview) {
+                InfoBanner("This is a UI preview backed by sample data. Production stock history will come from the inventory movement ledger.")
+            }
         }
     }
 }
@@ -802,7 +803,9 @@ fun ProductEditorPage(
                 else onSaved(result)
             }
         }
-        InfoBanner("Demo only: edits affect temporary sample data. Old bills keep their saved sale price and cost snapshot.")
+        if (store.isPrototypePreview) {
+            InfoBanner("Demo only: edits affect temporary sample data. Old bills keep their saved sale price and cost snapshot.")
+        }
         if (showArchiveDialog && original != null) {
             AlertDialog(
                 onDismissRequest = { showArchiveDialog = false },
@@ -844,11 +847,13 @@ fun BarcodeStockEntryPage(
     val context = LocalContext.current
     val globalCatalog = remember(context) { com.retailpos.app.data.GlobalCatalogRepository.getInstance(context) }
     var catalogHitSource by remember { mutableStateOf<String?>(null) }
+    var isLookingUp by remember { mutableStateOf(false) }
 
     LaunchedEffect(barcode) {
         val match = store.productByBarcode(barcode)
         val pendingMatch = store.pendingProductByBarcode(barcode)
         catalogHitSource = null
+        isLookingUp = false
         when {
             match != null -> {
                 name = match.name
@@ -861,8 +866,10 @@ fun BarcodeStockEntryPage(
                 autoFilledFromMatch = true
             }
             isValidRetailBarcode(barcode) -> {
+                isLookingUp = true
                 val globalMatch = globalCatalog.findByBarcode(barcode)
                     ?: globalCatalog.fetchFromOpenFoodFacts(barcode)
+                isLookingUp = false
                 if (globalMatch != null) {
                     name = listOf(globalMatch.productName, globalMatch.packSize)
                         .filter { it.isNotBlank() }
@@ -898,6 +905,11 @@ fun BarcodeStockEntryPage(
                 error = null
             }
             FormField("Barcode", barcode, { barcode = it }, "Scan or enter barcode")
+            when {
+                isLookingUp -> StatusTag("Looking up barcode…", TagTone.Neutral)
+                catalogHitSource == "OPEN_FOOD_FACTS_LIVE" -> StatusTag("Matched online (Open Food Facts)", TagTone.Success)
+                catalogHitSource != null -> StatusTag("Matched in Kirana Catalog", TagTone.Success)
+            }
             SecondaryAction("Simulate scan · Unknown item", Modifier.fillMaxWidth()) {
                 barcode = "8900000000005"
             }
@@ -1259,6 +1271,7 @@ fun CaptureReviewPage(
     var confidence by remember { mutableStateOf(if (store.isPrototypePreview) "Medium confidence · review required" else "Point camera at barcode or product pack") }
     val context = LocalContext.current
     val collectiveCatalog = remember { CollectiveCatalogRepository(context) }
+    val globalCatalog = remember(context) { com.retailpos.app.data.GlobalCatalogRepository.getInstance(context) }
     var mergedSuggestion by remember { mutableStateOf<ParsedProductSuggestion?>(null) }
     var capturedIconPath by remember { mutableStateOf<String?>(null) }
     var recognitionRunning by remember { mutableStateOf(false) }
@@ -1267,6 +1280,38 @@ fun CaptureReviewPage(
     var notice by remember { mutableStateOf<String?>(null) }
     val existingBarcodeProduct = store.products.firstOrNull {
         barcode.isNotBlank() && it.barcode == barcode.trim() && !it.archived
+    }
+
+    LaunchedEffect(barcode) {
+        val clean = barcode.trim()
+        if (isValidRetailBarcode(clean)) {
+            val globalHit = globalCatalog.findByBarcode(clean) ?: globalCatalog.fetchFromOpenFoodFacts(clean)
+            val collectiveHit = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                collectiveCatalog.lookupByBarcode(clean)
+            }
+            if (globalHit != null) {
+                if (name.isBlank()) name = globalHit.productName
+                if (brand.isBlank()) brand = globalHit.brand
+                if (pack.isBlank()) pack = globalHit.packSize
+                val pricePaise = globalHit.sellingPricePaise ?: globalHit.mrpPaise
+                if (selling.isBlank() && pricePaise != null && pricePaise > 0L) {
+                    selling = formatRupeesInput(pricePaise)
+                }
+                confidence = if (globalHit.source == "OPEN_FOOD_FACTS_LIVE") {
+                    "Matched online (Open Food Facts)"
+                } else {
+                    "Matched in Kirana Catalog"
+                }
+            } else if (collectiveHit != null) {
+                if (name.isBlank() && collectiveHit.name.isNotBlank()) name = collectiveHit.name
+                if (brand.isBlank() && collectiveHit.brand.isNotBlank()) brand = collectiveHit.brand
+                if (pack.isBlank() && collectiveHit.packVariant.isNotBlank()) pack = collectiveHit.packVariant
+                if (selling.isBlank() && collectiveHit.mrpPaise != null && collectiveHit.mrpPaise > 0L) {
+                    selling = formatRupeesInput(collectiveHit.mrpPaise)
+                }
+                confidence = "Matched in collective catalog"
+            }
+        }
     }
 
     OverlayFrame("Product capture", "Camera barcode & on-device pack recognition", onBack) {
