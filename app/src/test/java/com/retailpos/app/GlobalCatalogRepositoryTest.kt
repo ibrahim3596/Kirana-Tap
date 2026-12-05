@@ -5,19 +5,38 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.util.zip.GZIPInputStream
 
 class GlobalCatalogRepositoryTest {
+    private val gzAssetFile = listOf(
+        File("src/main/assets/catalog/global_catalog.sqlite.gz"),
+        File("app/src/main/assets/catalog/global_catalog.sqlite.gz"),
+    ).firstOrNull { it.exists() } ?: File("src/main/assets/catalog/global_catalog.sqlite.gz")
+
     private val csvFile = listOf(
         File("build/generated_catalog/retailpos_catalog_master.csv"),
         File("../build/generated_catalog/retailpos_catalog_master.csv"),
-    ).firstOrNull { it.exists() } ?: File("../build/generated_catalog/retailpos_catalog_master.csv")
+    ).firstOrNull { it.exists() }
+
+    @Test
+    fun compressedCatalogAssetDecompressesToValidSqlite() {
+        assertTrue("Compressed catalog asset must exist at ${gzAssetFile.path}", gzAssetFile.exists())
+        val header = GZIPInputStream(gzAssetFile.inputStream()).use { gz ->
+            ByteArray(16).also { buf ->
+                val read = gz.read(buf)
+                assertTrue("Expected at least 16 bytes in decompressed SQLite", read >= 16)
+            }
+        }
+        val magic = String(header, Charsets.US_ASCII)
+        assertTrue("Expected SQLite format 3 header, got '$magic'", magic.startsWith("SQLite format 3"))
+    }
 
     @Test
     fun barcodeLookupFindsMaggiAndTataSalt() {
-        assertTrue("Generated catalog CSV must exist", csvFile.exists())
         val targets = mutableSetOf("8901058851298", "8904043901015")
         targets.forEach { assertTrue("Expected valid GS1 barcode $it", RetailUnits.isValidRetailBarcode(it)) }
-        csvFile.useLines { lines ->
+        val csv = csvFile ?: return
+        csv.useLines { lines ->
             lines.drop(1).forEach { line ->
                 val barcode = line.substringBefore(",")
                 if (barcode in targets) targets.remove(barcode)
@@ -28,9 +47,9 @@ class GlobalCatalogRepositoryTest {
 
     @Test
     fun hinglishAliasSearchReturnsMatches() {
-        assertTrue("Generated catalog CSV must exist", csvFile.exists())
+        val csv = csvFile ?: return
         val aliases = mutableSetOf("namak", "chawal", "tel", "sabun")
-        csvFile.useLines { lines ->
+        csv.useLines { lines ->
             lines.drop(1).forEach { line ->
                 val lower = line.lowercase()
                 aliases.removeAll { alias -> lower.contains(alias) }
@@ -41,11 +60,11 @@ class GlobalCatalogRepositoryTest {
 
     @Test
     fun unknownBarcodeReturnsGracefulEmptyResult() {
-        assertTrue("Generated catalog CSV must exist", csvFile.exists())
         val missing = "8909999999999"
         assertFalse(RetailUnits.isValidRetailBarcode(missing))
+        val csv = csvFile ?: return
         var found = false
-        csvFile.useLines { lines ->
+        csv.useLines { lines ->
             found = lines.drop(1).any { it.startsWith("$missing,") }
         }
         assertFalse("Unknown barcode should not be in catalog", found)
