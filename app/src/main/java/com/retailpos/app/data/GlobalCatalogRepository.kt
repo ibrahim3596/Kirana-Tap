@@ -3,6 +3,7 @@ package com.retailpos.app.data
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.os.Looper
+import android.util.Log
 import com.retailpos.app.domain.RetailUnits
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -73,25 +74,45 @@ class GlobalCatalogRepository(
                     if (tmpFile.exists() && tmpFile.length() > 0L) {
                         tmpFile.renameTo(targetFile)
                     }
-                }.onFailure {
+                }.onFailure { e ->
+                    Log.e(TAG, "Failed to decompress $ASSET_PATH to ${targetFile.absolutePath}", e)
                     tmpFile.delete()
                 }
             }
             if (!targetFile.exists() || targetFile.length() == 0L) {
+                Log.e(TAG, "Global catalog DB missing or empty at ${targetFile.absolutePath}")
                 return@withLock null
             }
             SQLiteDatabase.openDatabase(
                 targetFile.absolutePath,
                 null,
                 SQLiteDatabase.OPEN_READONLY,
-            ).also { db = it }
+            ).also { opened ->
+                db = opened
+                runCatching {
+                    opened.rawQuery("SELECT COUNT(*) FROM global_catalog", null).use { c ->
+                        if (c.moveToFirst()) {
+                            Log.d(TAG, "Opened global_catalog (${c.getLong(0)} SKUs)")
+                        }
+                    }
+                }
+            }
         }
     }
 
     suspend fun findByBarcode(barcode: String): GlobalCatalogEntry? = withContext(Dispatchers.IO) {
         val clean = barcode.trim()
-        if (!RetailUnits.isValidRetailBarcode(clean)) return@withContext null
+        if (!RetailUnits.isValidRetailBarcode(clean)) {
+            Log.d(TAG, "Rejected invalid barcode '$clean'")
+            return@withContext null
+        }
         val database = ensureOpen() ?: return@withContext null
+        val candidates = linkedSetOf(clean).apply {
+            val trimmed = clean.trimStart('0')
+            if (trimmed.isNotEmpty()) add(trimmed)
+            if (clean.length < 13) add(clean.padStart(13, '0'))
+        }.toList()
+        val placeholders = candidates.joinToString(",") { "?" }
         database.rawQuery(
             """
             SELECT id, barcode, barcode_verified, product_name, brand, category, sub_category,
@@ -99,12 +120,17 @@ class GlobalCatalogRepository(
                    mrp_paise, selling_price_paise, estimated_purchase_cost_paise,
                    is_cost_estimated, gst_slab_pct, hsn_code, search_aliases_en_hi, source
             FROM global_catalog
-            WHERE barcode = ?
+            WHERE barcode IN ($placeholders)
             LIMIT 1
             """.trimIndent(),
-            arrayOf(clean),
+            candidates.toTypedArray(),
         ).use { cursor ->
-            if (cursor.moveToFirst()) cursor.toEntry() else null
+            if (cursor.moveToFirst()) {
+                cursor.toEntry().also { Log.d(TAG, "Barcode hit '$clean' -> ${it.productName}") }
+            } else {
+                Log.d(TAG, "Barcode miss '$clean'")
+                null
+            }
         }
     }
 
@@ -193,8 +219,8 @@ class GlobalCatalogRepository(
         runCatching {
             val url = URL("https://world.openfoodfacts.org/api/v2/product/$clean.json?fields=product_name,brands,quantity,categories")
             val conn = (url.openConnection() as HttpURLConnection).apply {
-                connectTimeout = 1500
-                readTimeout = 1500
+                connectTimeout = 3500
+                readTimeout = 3500
                 requestMethod = "GET"
                 setRequestProperty("User-Agent", "RetailPOS-Android/3.0")
             }
@@ -262,7 +288,17 @@ class GlobalCatalogRepository(
     }
 
     companion object {
+        private const val TAG = "GlobalCatalogRepo"
         const val DB_NAME = "global_catalog.db"
         const val ASSET_PATH = "catalog/global_catalog.sqlite.gz"
+
+        @Volatile
+        private var instance: GlobalCatalogRepository? = null
+
+        fun getInstance(context: Context): GlobalCatalogRepository {
+            return instance ?: synchronized(this) {
+                instance ?: GlobalCatalogRepository(context.applicationContext).also { instance = it }
+            }
+        }
     }
 }

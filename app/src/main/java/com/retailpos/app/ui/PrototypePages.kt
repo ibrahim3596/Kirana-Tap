@@ -736,6 +736,26 @@ fun ProductEditorPage(
     var low by remember { mutableStateOf(original?.lowStockAt?.let { quantityLabel(it) } ?: "5") }
     var error by remember { mutableStateOf<String?>(null) }
     var showArchiveDialog by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val globalCatalog = remember(context) { com.retailpos.app.data.GlobalCatalogRepository.getInstance(context) }
+
+    LaunchedEffect(barcode) {
+        if (original == null && isValidRetailBarcode(barcode)) {
+            val hit = globalCatalog.findByBarcode(barcode) ?: globalCatalog.fetchFromOpenFoodFacts(barcode)
+            if (hit != null) {
+                if (name.isBlank()) name = hit.productName
+                if (brand.isBlank()) brand = hit.brand
+                if (variant.isBlank()) variant = hit.packSize
+                if (mrp.isBlank() && hit.mrpPaise != null && hit.mrpPaise > 0L) {
+                    mrp = formatRupeesInput(hit.mrpPaise)
+                }
+                if (selling.isBlank()) {
+                    val p = hit.sellingPricePaise ?: hit.mrpPaise
+                    if (p != null && p > 0L) selling = formatRupeesInput(p)
+                }
+            }
+        }
+    }
 
     OverlayFrame(if (original == null) "Add product" else "Product details", "Selling price is managed here, not in checkout", onBack) {
         SurfaceCard {
@@ -822,7 +842,7 @@ fun BarcodeStockEntryPage(
     val pending = store.pendingProductByBarcode(barcode)
 
     val context = LocalContext.current
-    val globalCatalog = remember(context) { com.retailpos.app.data.GlobalCatalogRepository(context) }
+    val globalCatalog = remember(context) { com.retailpos.app.data.GlobalCatalogRepository.getInstance(context) }
     var catalogHitSource by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(barcode) {
@@ -883,6 +903,14 @@ fun BarcodeStockEntryPage(
             }
             FormField("Product name", name, { name = it }, "Name printed on the pack")
             if (existing != null) StatusTag("Existing product · stock will be added", TagTone.Success)
+            else if (catalogHitSource != null) {
+                val label = if (catalogHitSource == "OPEN_FOOD_FACTS_LIVE") {
+                    "Matched online (Open Food Facts)"
+                } else {
+                    "Matched in Kirana Catalog"
+                }
+                StatusTag(label, TagTone.Success)
+            }
             if (pending != null) {
                 StatusTag("Already in Pending Items", TagTone.Warning)
                 Text("This barcode has already been sold before stock setup. Complete its cost and remaining quantity from Pending Items.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -931,7 +959,7 @@ fun BarcodeStockEntryPage(
 @Composable
 fun LooseStockEntryPage(store: RetailStoreContract, onBack: () -> Unit, onSaved: () -> Unit) {
     val context = LocalContext.current
-    val globalCatalog = remember(context) { com.retailpos.app.data.GlobalCatalogRepository(context) }
+    val globalCatalog = remember(context) { com.retailpos.app.data.GlobalCatalogRepository.getInstance(context) }
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf("") }
     var unit by remember { mutableStateOf("kg") }
@@ -1024,12 +1052,15 @@ fun LooseStockEntryPage(store: RetailStoreContract, onBack: () -> Unit, onSaved:
 @Composable
 fun UnknownBarcodeSalePage(store: RetailStoreContract, barcode: String, onBack: () -> Unit, onAdded: (String) -> Unit) {
     val context = LocalContext.current
-    val globalCatalog = remember(context) { com.retailpos.app.data.GlobalCatalogRepository(context) }
+    val globalCatalog = remember(context) { com.retailpos.app.data.GlobalCatalogRepository.getInstance(context) }
     var name by remember(barcode) { mutableStateOf("New scanned item") }
     var price by remember(barcode) { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    var lookupLoading by remember(barcode) { mutableStateOf(false) }
+    var lookupSource by remember(barcode) { mutableStateOf<String?>(null) }
     LaunchedEffect(barcode) {
         if (isValidRetailBarcode(barcode)) {
+            lookupLoading = true
             val match = globalCatalog.findByBarcode(barcode)
                 ?: globalCatalog.fetchFromOpenFoodFacts(barcode)
             if (match != null) {
@@ -1038,12 +1069,19 @@ fun UnknownBarcodeSalePage(store: RetailStoreContract, barcode: String, onBack: 
                     .joinToString(" · ")
                 val p = match.sellingPricePaise ?: match.mrpPaise
                 if (p != null && p > 0L) price = formatRupeesInput(p)
+                lookupSource = match.source
             }
+            lookupLoading = false
         }
     }
     OverlayFrame("Unknown barcode", "Sell it now and complete stock details later", onBack) {
         SurfaceCard {
-            StatusTag("Not yet in shop stock", TagTone.Warning)
+            when {
+                lookupLoading -> StatusTag("Looking up barcode…", TagTone.Neutral)
+                lookupSource == "OPEN_FOOD_FACTS_LIVE" -> StatusTag("Online match (Open Food Facts)", TagTone.Success)
+                lookupSource != null -> StatusTag("Catalog match", TagTone.Success)
+                else -> StatusTag("Not yet in shop stock", TagTone.Warning)
+            }
             Text("Barcode: $barcode", fontWeight = FontWeight.SemiBold)
             FormField("Product name", name, { name = it }, "Optional product name")
             FormField("Selling price per piece (₹)", price, { price = it }, "Enter selling price", numeric = true)

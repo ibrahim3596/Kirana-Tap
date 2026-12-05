@@ -371,7 +371,9 @@ fun SellTab(
                 }
             }
         }
-        item { InfoBanner("Prototype mode: adding items and completing a demo sale only changes temporary in-memory sample data.") }
+        if (store.isPrototypePreview) {
+            item { InfoBanner("Prototype mode: adding items and completing a demo sale only changes temporary in-memory sample data.") }
+        }
         item { Spacer(Modifier.height(14.dp)) }
         }
         val editingProduct = quantityEditorProductId?.let { store.product(it) }
@@ -385,6 +387,22 @@ fun SellTab(
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(editingProduct.name, fontWeight = FontWeight.SemiBold)
+                        if (editingProduct.unit == "kg" || editingProduct.unit == "L") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf("0.25", "0.5", "1", "2").forEach { preset ->
+                                    OutlinedButton(
+                                        onClick = { quantityEditorValue = preset },
+                                        modifier = Modifier.weight(1f),
+                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 6.dp)
+                                    ) {
+                                        Text("$preset${editingProduct.unit}", maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
                         OutlinedTextField(
                             value = quantityEditorValue,
                             onValueChange = { quantityEditorValue = it },
@@ -462,7 +480,7 @@ fun ProductsTab(
     onEditProduct: (String) -> Unit
 ) {
     val context = LocalContext.current
-    val globalCatalog = remember(context) { com.retailpos.app.data.GlobalCatalogRepository(context) }
+    val globalCatalog = remember(context) { com.retailpos.app.data.GlobalCatalogRepository.getInstance(context) }
     var globalMatches by remember { mutableStateOf<List<com.retailpos.app.data.GlobalCatalogEntry>>(emptyList()) }
     LaunchedEffect(store.searchQuery) {
         val q = store.searchQuery.trim()
