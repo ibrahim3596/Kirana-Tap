@@ -131,16 +131,23 @@ object QrCodeMatrix {
             v
         }
 
-        val blockSize = dataCwTotal / blocks
+        val shortSize = dataCwTotal / blocks
+        val remainder = dataCwTotal % blocks
+        val shortBlocks = blocks - remainder
+        var offset = 0
         val dataBlocks = Array(blocks) { b ->
-            dataBytes.copyOfRange(b * blockSize, (b + 1) * blockSize)
+            val len = if (b < shortBlocks) shortSize else shortSize + 1
+            dataBytes.copyOfRange(offset, offset + len).also { offset += len }
         }
         val eccBlocks = Array(blocks) { b ->
             reedSolomonEcc(dataBlocks[b], eccPerBlock)
         }
 
         val interleaved = mutableListOf<Int>()
-        for (i in 0 until blockSize) for (b in 0 until blocks) interleaved.add(dataBlocks[b][i])
+        for (i in 0 until shortSize) for (b in 0 until blocks) interleaved.add(dataBlocks[b][i])
+        if (remainder > 0) {
+            for (b in shortBlocks until blocks) interleaved.add(dataBlocks[b][shortSize])
+        }
         for (i in 0 until eccPerBlock) for (b in 0 until blocks) interleaved.add(eccBlocks[b][i])
 
         val modules = Array(size) { BooleanArray(size) }
@@ -287,7 +294,10 @@ fun UpiQrCodeView(
     modifier: Modifier = Modifier,
     size: Dp = 180.dp,
 ) {
-    val matrix = remember(upiUri) { QrCodeMatrix.encode(upiUri) }
+    val matrix = remember(upiUri) {
+        runCatching { QrCodeMatrix.encode(upiUri) }.getOrNull()
+    }
+    if (matrix == null) return
     Canvas(
         modifier = modifier
             .size(size)

@@ -8,3 +8,5 @@ ui-screenshots/
 .DS_Store
 captures/
 *.hprof
+
+build/generated_catalog/

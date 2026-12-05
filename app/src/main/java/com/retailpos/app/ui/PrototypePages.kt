@@ -247,7 +247,7 @@ internal fun FormField(
             visualTransformation = if (secure) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(
                 keyboardType = when {
-                    secure -> KeyboardType.NumberPassword
+                    secure -> KeyboardType.Password
                     phoneInput -> KeyboardType.Phone
                     wholeNumber -> KeyboardType.Number
                     numeric -> KeyboardType.Decimal
@@ -449,12 +449,12 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
         }
         SurfaceCard {
             SectionTitle("About")
-            Text(if (store.isPrototypePreview) "RetailPOS · V3 UI prototype" else "RetailPOS · V3 Offline")
+            Text(if (store.isPrototypePreview) "RetailPOS · V3 UI prototype" else "RetailPOS · V3")
             Text(
                 if (store.isPrototypePreview) {
                     "This build uses temporary in-memory sample data."
                 } else {
-                    "Data is saved locally in an offline Room database on this device."
+                    "Local-first execution. Auto-syncs to cloud database when online."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -821,9 +821,14 @@ fun BarcodeStockEntryPage(
     val existing = store.productByBarcode(barcode)
     val pending = store.pendingProductByBarcode(barcode)
 
+    val context = LocalContext.current
+    val globalCatalog = remember(context) { com.retailpos.app.data.GlobalCatalogRepository(context) }
+    var catalogHitSource by remember { mutableStateOf<String?>(null) }
+
     LaunchedEffect(barcode) {
         val match = store.productByBarcode(barcode)
         val pendingMatch = store.pendingProductByBarcode(barcode)
+        catalogHitSource = null
         when {
             match != null -> {
                 name = match.name
@@ -834,6 +839,25 @@ fun BarcodeStockEntryPage(
                 name = pendingMatch.name
                 sellingPrice = formatRupeesInput(pendingMatch.sellingPricePaise)
                 autoFilledFromMatch = true
+            }
+            isValidRetailBarcode(barcode) -> {
+                val globalMatch = globalCatalog.findByBarcode(barcode)
+                    ?: globalCatalog.fetchFromOpenFoodFacts(barcode)
+                if (globalMatch != null) {
+                    name = listOf(globalMatch.productName, globalMatch.packSize)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" · ")
+                    val pricePaise = globalMatch.sellingPricePaise ?: globalMatch.mrpPaise
+                    if (pricePaise != null && pricePaise > 0L) {
+                        sellingPrice = formatRupeesInput(pricePaise)
+                    }
+                    catalogHitSource = globalMatch.source
+                    autoFilledFromMatch = true
+                } else if (autoFilledFromMatch) {
+                    name = ""
+                    sellingPrice = ""
+                    autoFilledFromMatch = false
+                }
             }
             autoFilledFromMatch -> {
                 name = ""
@@ -906,16 +930,66 @@ fun BarcodeStockEntryPage(
 
 @Composable
 fun LooseStockEntryPage(store: RetailStoreContract, onBack: () -> Unit, onSaved: () -> Unit) {
+    val context = LocalContext.current
+    val globalCatalog = remember(context) { com.retailpos.app.data.GlobalCatalogRepository(context) }
+    val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf("") }
     var unit by remember { mutableStateOf("kg") }
     var totalCost by remember { mutableStateOf("") }
     var quantity by remember { mutableStateOf("") }
     var sellingPrice by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    var staplesNotice by remember { mutableStateOf<String?>(null) }
+    var suggestions by remember { mutableStateOf<List<com.retailpos.app.data.GlobalCatalogEntry>>(emptyList()) }
+    LaunchedEffect(name) {
+        suggestions = if (name.trim().length >= 2) {
+            globalCatalog.search(name, itemType = "LOOSE", limit = 6)
+        } else {
+            emptyList()
+        }
+    }
     val existingLoose = store.findLooseProduct(name, unit)
     OverlayFrame("Stock Loose Items", "Add goods sold by weight or volume", onBack) {
         SurfaceCard {
-            FormField("Item name", name, { name = it }, "e.g. Sugar, Toor Dal, Rice")
+            SecondaryAction("Add Common Loose Staples", Modifier.fillMaxWidth()) {
+                scope.launch {
+                    val staples = globalCatalog.getLooseStaples()
+                    var added = 0
+                    staples.forEach { s ->
+                        if (store.findLooseProduct(s.productName, s.billingUnit) == null) {
+                            val sell = s.sellingPricePaise ?: s.mrpPaise ?: 0L
+                            val cost = s.estimatedPurchaseCostPaise ?: (sell * 85L / 100L)
+                            if (sell > 0L) {
+                                store.addLooseProduct(s.productName, s.billingUnit, 0.0, cost, sell)
+                                added += 1
+                            }
+                        }
+                    }
+                    staplesNotice = if (added > 0) "Added $added common loose staples to your shop." else "All common loose staples are already in your shop."
+                }
+            }
+            if (staplesNotice != null) {
+                Text(staplesNotice.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
+            FormField("Item name", name, { name = it }, "e.g. Sugar, Toor Dal, Rice, Chawal")
+            if (suggestions.isNotEmpty() && existingLoose == null) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    suggestions.forEach { s ->
+                        OutlinedButton(
+                            onClick = {
+                                name = s.productName
+                                unit = s.billingUnit
+                                val p = s.sellingPricePaise ?: s.mrpPaise
+                                if (p != null && p > 0L) sellingPrice = formatRupeesInput(p)
+                                suggestions = emptyList()
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("${s.productName} (${s.billingUnit})", modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
             Text("Unit", style = MaterialTheme.typography.labelLarge)
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
                 listOf("kg", "g", "L", "ml").forEach { option ->
@@ -949,9 +1023,24 @@ fun LooseStockEntryPage(store: RetailStoreContract, onBack: () -> Unit, onSaved:
 
 @Composable
 fun UnknownBarcodeSalePage(store: RetailStoreContract, barcode: String, onBack: () -> Unit, onAdded: (String) -> Unit) {
+    val context = LocalContext.current
+    val globalCatalog = remember(context) { com.retailpos.app.data.GlobalCatalogRepository(context) }
     var name by remember(barcode) { mutableStateOf("New scanned item") }
-    var price by remember { mutableStateOf("") }
+    var price by remember(barcode) { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(barcode) {
+        if (isValidRetailBarcode(barcode)) {
+            val match = globalCatalog.findByBarcode(barcode)
+                ?: globalCatalog.fetchFromOpenFoodFacts(barcode)
+            if (match != null) {
+                name = listOf(match.productName, match.packSize)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" · ")
+                val p = match.sellingPricePaise ?: match.mrpPaise
+                if (p != null && p > 0L) price = formatRupeesInput(p)
+            }
+        }
+    }
     OverlayFrame("Unknown barcode", "Sell it now and complete stock details later", onBack) {
         SurfaceCard {
             StatusTag("Not yet in shop stock", TagTone.Warning)
@@ -1121,15 +1210,15 @@ fun CaptureReviewPage(
     onAddToBill: (String) -> Unit
 ) {
     var scenario by remember(initialBarcode) { mutableStateOf(if (initialBarcode.isNullOrBlank()) "Unknown barcode" else "Scanned barcode") }
-    var name by remember { mutableStateOf("Chocolate Cream Biscuits") }
-    var brand by remember { mutableStateOf("Sunfeast") }
-    var pack by remember { mutableStateOf("120 g") }
-    var barcode by remember(initialBarcode) { mutableStateOf(initialBarcode ?: "8900000000005") }
+    var name by remember { mutableStateOf(if (store.isPrototypePreview) "Chocolate Cream Biscuits" else "") }
+    var brand by remember { mutableStateOf(if (store.isPrototypePreview) "Sunfeast" else "") }
+    var pack by remember { mutableStateOf(if (store.isPrototypePreview) "120 g" else "") }
+    var barcode by remember(initialBarcode) { mutableStateOf(initialBarcode ?: if (store.isPrototypePreview) "8900000000005" else "") }
     var unit by remember { mutableStateOf("pc") }
     var openingStock by remember { mutableStateOf("0") }
-    var selling by remember { mutableStateOf("30") }
-    var cost by remember { mutableStateOf("22") }
-    var confidence by remember { mutableStateOf("Medium confidence · review required") }
+    var selling by remember { mutableStateOf(if (store.isPrototypePreview) "30" else "") }
+    var cost by remember { mutableStateOf(if (store.isPrototypePreview) "22" else "") }
+    var confidence by remember { mutableStateOf(if (store.isPrototypePreview) "Medium confidence · review required" else "Point camera at barcode or product pack") }
     val context = LocalContext.current
     val collectiveCatalog = remember { CollectiveCatalogRepository(context) }
     var mergedSuggestion by remember { mutableStateOf<ParsedProductSuggestion?>(null) }
@@ -1187,41 +1276,31 @@ fun CaptureReviewPage(
                 captureTriggerSeq += 1
             }
             if (capturedIconPath != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "Product icon captured ✓",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    OutlinedButton(onClick = {
-                        capturedIconPath = null
-                        captureTriggerSeq += 1
-                    }) {
-                        Text("Retake photo")
-                    }
-                }
+                Text(
+                    text = "Product image captured ✓",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
             }
-            Text("Try a sample result", style = MaterialTheme.typography.labelLarge)
-            Column(verticalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
-                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
-                    listOf("Known", "Unknown barcode").forEach { item ->
-                        if (scenario == item) Button(onClick = { scenario = item; recognitionReady = false }) { Text(item) }
-                        else OutlinedButton(onClick = { scenario = item; recognitionReady = false }) { Text(item) }
+            if (store.isPrototypePreview) {
+                Text("Try a sample result", style = MaterialTheme.typography.labelLarge)
+                Column(verticalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
+                        listOf("Known", "Unknown barcode").forEach { item ->
+                            if (scenario == item) Button(onClick = { scenario = item; recognitionReady = false }) { Text(item) }
+                            else OutlinedButton(onClick = { scenario = item; recognitionReady = false }) { Text(item) }
+                        }
                     }
-                }
                 Row {
                     val item = "Low confidence"
                     if (scenario == item) Button(onClick = { scenario = item; recognitionReady = false }) { Text(item) }
                     else OutlinedButton(onClick = { scenario = item; recognitionReady = false }) { Text(item) }
                 }
             }
-            PrimaryAction("Run sample recognition", Modifier.fillMaxWidth(), enabled = !recognitionRunning) {
-                recognitionReady = false
-                recognitionRunning = true
+                PrimaryAction("Run sample recognition", Modifier.fillMaxWidth(), enabled = !recognitionRunning) {
+                    recognitionReady = false
+                    recognitionRunning = true
+                }
             }
             LaunchedEffect(scenario, recognitionRunning) {
                 if (recognitionRunning) {
@@ -1455,8 +1534,7 @@ fun PaymentPage(
                 }
             }
         }
-        InfoBanner("Demo checkout only. No real payment or permanent sale record will be created.")
-        PrimaryAction("Complete demo sale", Modifier.fillMaxWidth(), enabled = total > 0L && (method != "Udhaar" || customerId != null) && (method != "Cash" || (cashAmountPaise != null && receivedPaise >= total))) {
+        PrimaryAction("Complete sale", Modifier.fillMaxWidth(), enabled = total > 0L && (method != "Udhaar" || customerId != null) && (method != "Cash" || (cashAmountPaise != null && receivedPaise >= total))) {
             onComplete(method, customerId)
         }
         if (notice != null) Text(notice.orEmpty(), color = MaterialTheme.colorScheme.error)
@@ -1573,6 +1651,9 @@ fun ReceiptPage(store: RetailStoreContract, billId: String, onBack: () -> Unit, 
             text = { Text(notice.orEmpty()) },
             confirmButton = { TextButton(onClick = { notice = null }) { Text("OK") } }
         )
+        PrimaryAction("Done / New Sale", Modifier.fillMaxWidth()) {
+            onBack()
+        }
     }
 }
 

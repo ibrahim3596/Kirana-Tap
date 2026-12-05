@@ -6,6 +6,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
+import androidx.room.Upsert
 
 @Dao
 interface ShopProfileDao {
@@ -36,10 +37,10 @@ interface ProductDao {
     @Query("SELECT COALESCE(MAX(sortOrder), 0) FROM products")
     fun maxSortOrder(): Long
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     fun upsertProduct(product: ProductEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     fun insertAllProducts(products: List<ProductEntity>)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -90,10 +91,10 @@ interface CustomerDao {
     @Query("SELECT COALESCE(MAX(sortOrder), 0) FROM customers")
     fun maxSortOrder(): Long
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     fun upsert(customer: CustomerEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     fun insertAll(customers: List<CustomerEntity>)
 
     @Query("SELECT * FROM customer_ledger_entries ORDER BY sortOrder DESC")
@@ -141,7 +142,7 @@ interface SaleDao {
     @Update
     fun updateBill(bill: SaleBillEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     fun insertAllBills(bills: List<SaleBillEntity>)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

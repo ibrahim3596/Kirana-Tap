@@ -59,7 +59,7 @@ object ReceiptPrintHelper {
     ) : PrintDocumentAdapter() {
         private var pdfDocument: PrintedPdfDocument? = null
 
-        private val linesPerPage = 25
+        private val linesPerPage = 18
         private var totalPages = 1
 
         override fun onLayout(

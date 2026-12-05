@@ -625,7 +625,16 @@ class RoomRetailStore(
                 val meta = database.cartDao().getCartMeta() ?: ActiveCartMetaEntity()
                 val computed = RetailCosting.computeBillTotals(lineSnapshots, meta.billDiscountPaise)
                 val profile = runDb { database.shopProfileDao().getProfile() } ?: profileEntity
-                val billNumber = "INV-${profile.nextBillSeq}"
+                val deviceShort = database.syncDao().getState(SyncOutboxWriter.STATE_DEVICE_ID)
+                    ?.replace("-", "")
+                    ?.take(4)
+                    ?.uppercase()
+                    ?.takeIf { it.isNotBlank() }
+                val billNumber = if (deviceShort != null) {
+                    "INV-$deviceShort-${profile.nextBillSeq}"
+                } else {
+                    "INV-${profile.nextBillSeq}"
+                }
                 val billId = "b_${UUID.randomUUID()}"
                 val billSort = database.saleDao().maxSortOrder() + 1L
 
@@ -1278,6 +1287,7 @@ class RoomRetailStore(
                 val saleWithLines = database.saleDao().findById(billId) ?: return@runInTransaction
                 val sale = saleWithLines.bill
                 val line = saleWithLines.lines.firstOrNull { it.productId == productId } ?: return@runInTransaction
+                if (!RetailUnits.hasValidPrecision(line.unitSnapshot, quantity)) return@runInTransaction
                 val isUnpaidCredit = sale.method == "Udhaar" && sale.customerId != null && !sale.isCreditPaid
                 val allowed = if (isUnpaidCredit) listOf("Udhaar reduction") else listOf("Cash", "UPI")
                 if (refundMethod !in allowed) return@runInTransaction

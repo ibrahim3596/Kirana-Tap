@@ -190,7 +190,7 @@ object BackupCryptoCodec {
     private const val SALT_BYTES = 16
     private const val IV_BYTES = 12
     private const val GCM_TAG_BITS = 128
-    const val SUPPORTED_SCHEMA_VERSION = 1
+    const val SUPPORTED_SCHEMA_VERSION = 2
     const val MAX_BACKUP_BYTES = 32 * 1024 * 1024
 
     private val json = Json {
@@ -201,7 +201,7 @@ object BackupCryptoCodec {
 
     fun encrypt(snapshot: BackupSnapshot, passphrase: String): ByteArray {
         require(passphrase.length >= 4) { "Backup passphrase must be at least 4 characters." }
-        require(snapshot.schemaVersion == SUPPORTED_SCHEMA_VERSION) {
+        require(snapshot.schemaVersion in 1..SUPPORTED_SCHEMA_VERSION) {
             "Unsupported backup schema version ${snapshot.schemaVersion}."
         }
         val salt = ByteArray(SALT_BYTES).also { random.nextBytes(it) }

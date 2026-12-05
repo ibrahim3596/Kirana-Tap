@@ -37,7 +37,7 @@ object ProductOcrParser {
     )
     private val barcodeRegex = Regex("""\b(\d{8}|\d{12,14})\b""")
     private val ignoredNoise = Regex(
-        pattern = """(?i)^(mfg|mfd|exp|best before|use by|batch|b\.?no|lot|net wt|net weight|ingredients|fssai|customer care|packed by|marketed by|made in india).*"""
+        pattern = """(?i)^(?:mfg|mfd|exp|best before|use by|batch|b\.?no|lot|net wt|net weight|ingredients|fssai|customer care|packed by|marketed by|made in india).*|.*\b\d+(?:\.\d+)?\s*(?:/|per)\s*(?:kg|g|gm|gms|ml|l|ltr|pc|pcs|unit)\b.*"""
     )
 
     private val knownBrands = listOf(

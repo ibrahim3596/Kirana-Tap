@@ -468,7 +468,7 @@ class CloudSyncCoordinator(
                         unit = obj["unit"]?.jsonPrimitive?.contentOrNull ?: "pcs",
                         sellingPricePaise = obj["selling_price_paise"]?.jsonPrimitive?.longOrNull ?: 0L,
                         unitCostPaise = obj["unit_cost_paise"]?.jsonPrimitive?.longOrNull ?: 0L,
-                        stock = obj["stock"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
+                        stock = existing?.stock ?: (obj["stock"]?.jsonPrimitive?.doubleOrNull ?: 0.0),
                         lowStockAt = obj["low_stock_at"]?.jsonPrimitive?.doubleOrNull ?: 5.0,
                         image = existing?.image.orEmpty(),
                         category = obj["category"]?.jsonPrimitive?.contentOrNull ?: "General",
@@ -502,7 +502,7 @@ class CloudSyncCoordinator(
                         id = id,
                         name = name,
                         phone = obj["phone"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                        balancePaise = obj["balance_paise"]?.jsonPrimitive?.longOrNull ?: (existing?.balancePaise ?: 0L),
+                        balancePaise = existing?.balancePaise ?: (obj["balance_paise"]?.jsonPrimitive?.longOrNull ?: 0L),
                         lastActivity = obj["last_activity"]?.jsonPrimitive?.contentOrNull ?: "Synced",
                         sortOrder = sortOrder,
                     )
@@ -551,6 +551,7 @@ class CloudSyncCoordinator(
                     billId = billId,
                     productId = productId,
                     nameSnapshot = obj["name_snapshot"]?.jsonPrimitive?.contentOrNull
+                        ?: obj["name"]?.jsonPrimitive?.contentOrNull
                         ?: obj["product_name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                     quantity = obj["quantity"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
                     unitSnapshot = obj["unit_snapshot"]?.jsonPrimitive?.contentOrNull

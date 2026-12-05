@@ -312,6 +312,7 @@ fun LiveProductCaptureCard(
                 imageProxy = imageProxy,
                 barcodeClient = barcodeClient,
                 textClient = textClient,
+                executor = executor,
                 onResult = latestOnResult,
                 onThumbnailCaptured = latestOnThumbnail,
             )
@@ -505,6 +506,7 @@ private fun analyzeProductPackFrame(
     imageProxy: ImageProxy,
     barcodeClient: com.google.mlkit.vision.barcode.BarcodeScanner,
     textClient: com.google.mlkit.vision.text.TextRecognizer,
+    executor: java.util.concurrent.Executor,
     onResult: (ParsedProductSuggestion) -> Unit,
     onThumbnailCaptured: (String) -> Unit = {},
 ) {
@@ -522,8 +524,10 @@ private fun analyzeProductPackFrame(
                 item.rawValue?.trim()?.takeIf { RetailUnits.isValidRetailBarcode(it) }
             }
         }
-        .addOnCompleteListener {
-            val savedThumb = ProductThumbnailHelper.saveSquareThumbnail(context, imageProxy, detectedBarcode)
+        .addOnCompleteListener(executor) {
+            val savedThumb = runCatching {
+                ProductThumbnailHelper.saveSquareThumbnail(context, imageProxy, detectedBarcode)
+            }.getOrNull()
             if (savedThumb != null) onThumbnailCaptured(savedThumb)
             textClient.process(inputImage)
                 .addOnSuccessListener { visionText ->
