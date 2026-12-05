@@ -30,6 +30,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -460,6 +461,17 @@ fun ProductsTab(
     onProduct: (String) -> Unit,
     onEditProduct: (String) -> Unit
 ) {
+    val context = LocalContext.current
+    val globalCatalog = remember(context) { com.retailpos.app.data.GlobalCatalogRepository(context) }
+    var globalMatches by remember { mutableStateOf<List<com.retailpos.app.data.GlobalCatalogEntry>>(emptyList()) }
+    LaunchedEffect(store.searchQuery) {
+        val q = store.searchQuery.trim()
+        globalMatches = if (q.length >= 2) {
+            globalCatalog.search(q, limit = 15)
+        } else {
+            emptyList()
+        }
+    }
     LazyColumn(modifier = Modifier.padding(horizontal = RetailSpacing.screenHorizontal).imePadding(), verticalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap)) {
         item {
             ScreenTitle("Products", "Your shop catalogue", trailing = { TextButton(onClick = onNewProduct) { Text("＋ Add") } })
@@ -480,6 +492,36 @@ fun ProductsTab(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = { onProduct(product.id) }) { Text("Details") }
                         TextButton(onClick = { onEditProduct(product.id) }) { Text("Edit") }
+                    }
+                }
+            }
+        }
+        if (globalMatches.isNotEmpty()) {
+            item { SectionTitle("Global Kirana Catalog", "${globalMatches.size} matches · tap + Add") }
+            items(globalMatches, key = { "gc_${it.id}" }) { entry ->
+                val pricePaise = entry.sellingPricePaise ?: entry.mrpPaise ?: 0L
+                SurfaceCard {
+                    ItemRow(
+                        "",
+                        listOf(entry.productName, entry.packSize).filter { it.isNotBlank() }.joinToString(" · "),
+                        "${entry.brand.ifBlank { entry.category }} · ${entry.billingUnit}",
+                        if (pricePaise > 0L) moneyPaise(pricePaise) else "Set price"
+                    ) {
+                        store.saveProduct(
+                            id = null,
+                            name = entry.productName,
+                            brand = entry.brand,
+                            variant = entry.packSize,
+                            barcode = entry.barcode,
+                            sku = "",
+                            mrpPaise = entry.mrpPaise,
+                            unit = entry.billingUnit,
+                            sellingPricePaise = pricePaise.coerceAtLeast(100L),
+                            unitCostPaise = entry.estimatedPurchaseCostPaise ?: (pricePaise * 85L / 100L),
+                            stock = 0.0,
+                            lowStockAt = 5.0,
+                            image = ""
+                        )
                     }
                 }
             }
