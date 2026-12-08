@@ -12,94 +12,95 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 /**
- * RetailPOS V3 visual language (Emerald & Saffron POS).
+ * RetailPOS V3 visual language (Daylight Monochrome + Single Emerald Accent).
  *
- * Emerald communicates trusted shop accounting & stock health; deep saffron
- * highlights primary counter actions with WCAG AA >= 4.5:1 contrast.
+ * Crisp slate surfaces and hairline borders keep dense kirana data legible in
+ * bright daylight; Deep Emerald (#047857) marks primary actions and profit.
  */
 object RetailPalette {
     val Emerald = Color(0xFF059669)
     val EmeraldDeep = Color(0xFF047857)
-    val Saffron = Color(0xFFEA580C)
-    val SaffronDeep = Color(0xFFC2410C)
-    val Ink = Color(0xFF0B2E26)
+    val Warning = Color(0xFFB45309)
+    val Danger = Color(0xFFDC2626)
+    val Ink = Color(0xFF0F172A)
     val Muted = Color(0xFF475569)
-    val Canvas = Color(0xFFF3FAF7)
-    val Border = Color(0xFFCCE6DB)
+    val Canvas = Color(0xFFF8FAFC)
+    val Surface = Color(0xFFFFFFFF)
+    val Border = Color(0xFFE2E8F0)
 }
 
 object RetailSpacing {
     val xxs = 4.dp
-    val xs = 8.dp
-    val sm = 12.dp
-    val md = 16.dp
-    val lg = 20.dp
-    val screenHorizontal = 18.dp
-    val cardGap = 10.dp
+    val xs = 6.dp
+    val sm = 10.dp
+    val md = 14.dp
+    val lg = 16.dp
+    val screenHorizontal = 16.dp
+    val cardGap = 8.dp
     val chipGap = 6.dp
-    val xl = 24.dp
-    val xxl = 32.dp
-    val actionHeight = 52.dp
-    val fieldHeight = 56.dp
+    val xl = 20.dp
+    val xxl = 28.dp
+    val actionHeight = 48.dp
+    val fieldHeight = 52.dp
 }
 
 object RetailRadii {
-    val small = 10.dp
-    val field = 14.dp
-    val card = 18.dp
-    val modal = 24.dp
+    val small = 8.dp
+    val field = 12.dp
+    val card = 16.dp
+    val modal = 22.dp
     val pill = 100.dp
 }
 
 object RetailElevation {
-    val card = 2.dp
-    val raised = 4.dp
-    val modal = 8.dp
+    val card = 0.dp
+    val raised = 2.dp
+    val modal = 6.dp
 }
 
 private val LightColors = lightColorScheme(
     primary = RetailPalette.EmeraldDeep,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFD1FAE5),
-    onPrimaryContainer = Color(0xFF064E3B),
-    secondary = RetailPalette.SaffronDeep,
+    primaryContainer = Color(0xFFECFDF5),
+    onPrimaryContainer = Color(0xFF065F46),
+    secondary = Color(0xFF334155),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE6F4EE),
-    onSecondaryContainer = Color(0xFF064E3B),
+    secondaryContainer = Color(0xFFF1F5F9),
+    onSecondaryContainer = RetailPalette.Ink,
     tertiary = RetailPalette.EmeraldDeep,
     onTertiary = Color.White,
     background = RetailPalette.Canvas,
     onBackground = RetailPalette.Ink,
-    surface = Color.White,
+    surface = RetailPalette.Surface,
     onSurface = RetailPalette.Ink,
-    surfaceVariant = Color(0xFFEAF5F0),
+    surfaceVariant = Color(0xFFF1F5F9),
     onSurfaceVariant = RetailPalette.Muted,
-    outline = Color(0xFF94C5B3),
+    outline = Color(0xFFCBD5E1),
     outlineVariant = RetailPalette.Border,
-    error = Color(0xFFDC2626),
+    error = RetailPalette.Danger,
     errorContainer = Color(0xFFFEE2E2),
     onErrorContainer = Color(0xFF7F1D1D)
 )
 
 private val DarkColors = darkColorScheme(
     primary = Color(0xFF34D399),
-    onPrimary = Color(0xFF042F22),
-    primaryContainer = Color(0xFF065F46),
+    onPrimary = Color(0xFF022C22),
+    primaryContainer = Color(0xFF064E3B),
     onPrimaryContainer = Color(0xFFD1FAE5),
-    secondary = Color(0xFFFB923C),
-    onSecondary = Color(0xFF3B1804),
-    secondaryContainer = Color(0xFF164E3B),
-    onSecondaryContainer = Color(0xFFD1FAE5),
-    tertiary = Color(0xFF6EE7B7),
-    onTertiary = Color(0xFF042F22),
-    background = Color(0xFF0C1612),
-    onBackground = Color(0xFFECFDF5),
-    surface = Color(0xFF13221C),
-    onSurface = Color(0xFFECFDF5),
-    surfaceVariant = Color(0xFF1C3128),
-    onSurfaceVariant = Color(0xFFA7C4B8),
-    outline = Color(0xFF476B5D),
-    outlineVariant = Color(0xFF29453A),
+    secondary = Color(0xFF94A3B8),
+    onSecondary = Color(0xFF0F172A),
+    secondaryContainer = Color(0xFF1E293B),
+    onSecondaryContainer = Color(0xFFF1F5F9),
+    tertiary = Color(0xFF34D399),
+    onTertiary = Color(0xFF022C22),
+    background = Color(0xFF0B0F14),
+    onBackground = Color(0xFFF8FAFC),
+    surface = Color(0xFF131A22),
+    onSurface = Color(0xFFF8FAFC),
+    surfaceVariant = Color(0xFF1C2530),
+    onSurfaceVariant = Color(0xFF94A3B8),
+    outline = Color(0xFF334155),
+    outlineVariant = Color(0xFF222D3B),
     error = Color(0xFFFCA5A5),
     errorContainer = Color(0xFF7F1D1D),
     onErrorContainer = Color(0xFFFEE2E2)

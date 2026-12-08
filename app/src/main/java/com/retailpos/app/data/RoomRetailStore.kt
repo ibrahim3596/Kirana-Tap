@@ -1,14 +1,21 @@
 package com.retailpos.app.data
 
 import android.content.SharedPreferences
+import android.os.Looper
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import com.retailpos.app.cloud.SyncOutboxWriter
 import com.retailpos.app.database.ActiveCartLineEntity
 import com.retailpos.app.database.ActiveCartMetaEntity
@@ -88,6 +95,17 @@ class RoomRetailStore(
     @OptIn(ExperimentalCoroutinesApi::class)
     private val dbDispatcher = Dispatchers.IO.limitedParallelism(1)
     private val onDbThread = ThreadLocal<Boolean>()
+    private val ioExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        Log.e("RoomRetailStore", "Async DB error", throwable)
+        isHydrating = false
+    }
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + ioExceptionHandler)
+
+    var isHydrating by mutableStateOf(false)
+        private set
+
+    private fun isMainThread(): Boolean =
+        runCatching { Looper.myLooper() == Looper.getMainLooper() }.getOrDefault(false)
 
     private fun <T> runDb(block: () -> T): T {
         if (onDbThread.get() == true) {
@@ -285,11 +303,40 @@ class RoomRetailStore(
     private val entryEpochById = HashMap<String, Long>()
 
     init {
-        hydrateFromDatabase(applyStartupLock = true)
+        if (isMainThread()) {
+            isHydrating = true
+            ioScope.launch {
+                hydrateAsync(applyStartupLock = true)
+            }
+        } else {
+            hydrateFromDatabase(applyStartupLock = true)
+        }
     }
 
     fun reloadFromDatabase() {
-        hydrateFromDatabase(applyStartupLock = false)
+        if (isMainThread()) {
+            ioScope.launch {
+                hydrateAsync(applyStartupLock = false)
+            }
+        } else {
+            hydrateFromDatabase(applyStartupLock = false)
+        }
+    }
+
+    suspend fun hydrateAsync(applyStartupLock: Boolean = false) {
+        val now = nowProvider()
+        val payload = withContext(dbDispatcher) {
+            onDbThread.set(true)
+            try {
+                loadHydrationPayload(now)
+            } finally {
+                onDbThread.set(false)
+            }
+        }
+        withContext(Dispatchers.Main) {
+            applyHydrationPayload(payload, now, applyStartupLock)
+            isHydrating = false
+        }
     }
 
     private data class HydrationPayload(
@@ -307,53 +354,58 @@ class RoomRetailStore(
         val sellNotice: String?,
     )
 
+    private fun loadHydrationPayload(now: Long): HydrationPayload =
+        database.runInTransaction<HydrationPayload> {
+            val loadedProfile = database.shopProfileDao().getProfile() ?: ShopProfileEntity().also {
+                database.shopProfileDao().upsert(it)
+            }
+            val shopUpiVpa = database.syncDao().getState("shop_upi_vpa").orEmpty()
+            val loadedProducts = database.productDao().getAllProducts().map { it.toModel() }
+            val loadedCustomers = database.customerDao().getAllCustomers().map { it.toModel() }
+            val loadedLedger = database.customerDao().getAllLedgerEntries()
+            val loadedSales = database.saleDao().getAllSalesWithLines()
+            val loadedReturns = database.returnDao().getAllReturns().map { it.toModel(now) }
+            val loadedExpenses = database.expenseDao().getAllExpenses()
+            val loadedMovements = database.productDao().getAllMovements().map { it.toModel(now) }
+
+            val productById = loadedProducts.associateBy { it.id }
+            val loadedCart = database.cartDao().getCartLines()
+                .filter { it.productId in productById }
+                .map { DemoCartLine(it.productId, it.quantity) }
+
+            val meta = database.cartDao().getCartMeta() ?: ActiveCartMetaEntity()
+            val subtotal = loadedCart.sumOf { line ->
+                val product = productById[line.productId]
+                if (product == null) 0L else RetailMoney.lineTotalPaise(product.sellingPricePaise, line.quantity)
+            }
+            val clampedDiscount = meta.billDiscountPaise.coerceIn(0L, subtotal)
+            if (clampedDiscount != meta.billDiscountPaise) {
+                database.cartDao().upsertMeta(meta.copy(billDiscountPaise = clampedDiscount))
+            }
+
+            HydrationPayload(
+                loadedProfile = loadedProfile,
+                shopUpiVpa = shopUpiVpa,
+                products = loadedProducts,
+                customers = loadedCustomers,
+                ledgerEntries = loadedLedger,
+                salesWithLines = loadedSales,
+                returns = loadedReturns,
+                expenses = loadedExpenses,
+                movements = loadedMovements,
+                cartLines = loadedCart,
+                billDiscountPaise = clampedDiscount,
+                sellNotice = meta.sellNotice,
+            )
+        }
+
     private fun hydrateFromDatabase(applyStartupLock: Boolean) {
         val now = nowProvider()
-        val payload = runDb {
-            database.runInTransaction<HydrationPayload> {
-                val loadedProfile = database.shopProfileDao().getProfile() ?: ShopProfileEntity().also {
-                    database.shopProfileDao().upsert(it)
-                }
-                val shopUpiVpa = database.syncDao().getState("shop_upi_vpa").orEmpty()
-                val loadedProducts = database.productDao().getAllProducts().map { it.toModel() }
-                val loadedCustomers = database.customerDao().getAllCustomers().map { it.toModel() }
-                val loadedLedger = database.customerDao().getAllLedgerEntries()
-                val loadedSales = database.saleDao().getAllSalesWithLines()
-                val loadedReturns = database.returnDao().getAllReturns().map { it.toModel(now) }
-                val loadedExpenses = database.expenseDao().getAllExpenses()
-                val loadedMovements = database.productDao().getAllMovements().map { it.toModel(now) }
+        val payload = runDb { loadHydrationPayload(now) }
+        applyHydrationPayload(payload, now, applyStartupLock)
+    }
 
-                val productById = loadedProducts.associateBy { it.id }
-                val loadedCart = database.cartDao().getCartLines()
-                    .filter { it.productId in productById }
-                    .map { DemoCartLine(it.productId, it.quantity) }
-
-                val meta = database.cartDao().getCartMeta() ?: ActiveCartMetaEntity()
-                val subtotal = loadedCart.sumOf { line ->
-                    val product = productById[line.productId]
-                    if (product == null) 0L else RetailMoney.lineTotalPaise(product.sellingPricePaise, line.quantity)
-                }
-                val clampedDiscount = meta.billDiscountPaise.coerceIn(0L, subtotal)
-                if (clampedDiscount != meta.billDiscountPaise) {
-                    database.cartDao().upsertMeta(meta.copy(billDiscountPaise = clampedDiscount))
-                }
-
-                HydrationPayload(
-                    loadedProfile = loadedProfile,
-                    shopUpiVpa = shopUpiVpa,
-                    products = loadedProducts,
-                    customers = loadedCustomers,
-                    ledgerEntries = loadedLedger,
-                    salesWithLines = loadedSales,
-                    returns = loadedReturns,
-                    expenses = loadedExpenses,
-                    movements = loadedMovements,
-                    cartLines = loadedCart,
-                    billDiscountPaise = clampedDiscount,
-                    sellNotice = meta.sellNotice,
-                )
-            }
-        }
+    private fun applyHydrationPayload(payload: HydrationPayload, now: Long, applyStartupLock: Boolean) {
 
         Snapshot.withMutableSnapshot {
             profileEntity = payload.loadedProfile
@@ -434,9 +486,11 @@ class RoomRetailStore(
 
     override fun archiveProduct(id: String): Boolean {
         var archivedOk = false
+        var oldImage: String? = null
         runDb {
             database.runInTransaction {
                 val existing = database.productDao().getById(id) ?: return@runInTransaction
+                oldImage = existing.image
                 upsertAndQueueProduct(existing.copy(archived = true))
                 database.productDao().deleteBarcodesForProduct(id)
                 archivedOk = true
@@ -445,6 +499,12 @@ class RoomRetailStore(
         if (archivedOk) {
             val index = products.indexOfFirst { it.id == id }
             if (index >= 0) products[index] = products[index].copy(archived = true)
+            val candidate = oldImage
+            if (!candidate.isNullOrBlank() && products.none { !it.archived && it.image == candidate }) {
+                ioScope.launch {
+                    com.retailpos.app.camera.ProductThumbnailHelper.deleteIfProductIcon(candidate)
+                }
+            }
         }
         return archivedOk
     }
@@ -1009,6 +1069,7 @@ class RoomRetailStore(
         val targetId = id ?: "p_${UUID.randomUUID()}"
         val now = nowProvider()
         var aborted = false
+        var replacedImage: String? = null
         runDb {
             database.runInTransaction {
                 val all = database.productDao().getAllProducts()
@@ -1021,6 +1082,9 @@ class RoomRetailStore(
                     }
                 }
                 val previous = id?.let { database.productDao().getById(it) }
+                if (previous != null && previous.image != image.trim() && previous.image.isNotBlank()) {
+                    replacedImage = previous.image
+                }
                 val sortOrder = previous?.sortOrder ?: (database.productDao().maxSortOrder() + 1L)
                 val saved = ProductEntity(
                     id = targetId,
@@ -1079,6 +1143,12 @@ class RoomRetailStore(
         }
         if (aborted) return null
         hydrateFromDatabase(applyStartupLock = false)
+        val staleImage = replacedImage
+        if (!staleImage.isNullOrBlank() && products.none { !it.archived && it.image == staleImage }) {
+            ioScope.launch {
+                com.retailpos.app.camera.ProductThumbnailHelper.deleteIfProductIcon(staleImage)
+            }
+        }
         return product(targetId)
     }
 

@@ -5,7 +5,11 @@ import android.net.Uri
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import android.util.Log
+import java.security.InvalidKeyException
 import java.security.KeyStore
+import java.security.KeyStoreException
+import java.security.UnrecoverableKeyException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -23,6 +27,7 @@ import com.retailpos.app.database.ShopProfileEntity
 import com.retailpos.app.database.StockMovementEntity
 import com.retailpos.app.database.SyncOutboxEntity
 import com.retailpos.app.database.SyncStateEntity
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -30,6 +35,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -69,7 +76,15 @@ class CloudSyncCoordinator(
     private val json = Json { ignoreUnknownKeys = true }
     private val outboxWriter = SyncOutboxWriter(db)
 
-    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val refreshMutex = Mutex()
+    private val ioExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        Log.e("CloudSync", "Unhandled coroutine error", throwable)
+        _state.value = _state.value.copy(
+            isBusy = false,
+            errorMessage = throwable.message ?: "Cloud sync failed."
+        )
+    }
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + ioExceptionHandler)
     private val _state = MutableStateFlow(loadInitialState())
     val state: StateFlow<CloudUiState> = _state.asStateFlow()
 
@@ -104,55 +119,100 @@ class CloudSyncCoordinator(
     private fun saveSession(session: SupabaseSession?) {
         if (session == null) {
             prefs.edit().remove(KEY_SESSION).apply()
+            _state.value = _state.value.copy(session = null)
         } else {
             val encoded = json.encodeToString(session)
             val encrypted = encryptToken(encoded)
-            prefs.edit().putString(KEY_SESSION, encrypted).apply()
+            if (encrypted == null) {
+                _state.value = _state.value.copy(
+                    session = session,
+                    errorMessage = "Secure token storage unavailable on this device; session kept in memory only."
+                )
+            } else {
+                prefs.edit().putString(KEY_SESSION, encrypted).apply()
+                _state.value = _state.value.copy(session = session)
+            }
         }
-        _state.value = _state.value.copy(session = session)
     }
 
-    private fun getOrCreateKeystoreKey(): SecretKey? = runCatching {
-        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (ks.getKey(KEYSTORE_ALIAS, null) as? SecretKey) ?: run {
-            val kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-            kg.init(
-                KeyGenParameterSpec.Builder(
-                    KEYSTORE_ALIAS,
-                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
-                )
-                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                    .setKeySize(256)
-                    .build()
+    private fun generateKeystoreKey(): SecretKey {
+        val kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        kg.init(
+            KeyGenParameterSpec.Builder(
+                KEYSTORE_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
             )
-            kg.generateKey()
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build()
+        )
+        return kg.generateKey()
+    }
+
+    private fun getOrCreateKeystoreKey(forceRegenerate: Boolean = false): SecretKey? = runCatching {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        if (forceRegenerate) {
+            runCatching { ks.deleteEntry(KEYSTORE_ALIAS) }
+            return@runCatching generateKeystoreKey()
         }
+        try {
+            (ks.getKey(KEYSTORE_ALIAS, null) as? SecretKey) ?: generateKeystoreKey()
+        } catch (e: Exception) {
+            if (e is KeyStoreException || e is UnrecoverableKeyException || e is InvalidKeyException) {
+                Log.w("CloudSync", "Keystore key corrupted; regenerating alias", e)
+                runCatching { ks.deleteEntry(KEYSTORE_ALIAS) }
+                generateKeystoreKey()
+            } else {
+                throw e
+            }
+        }
+    }.onFailure { e ->
+        Log.e("CloudSync", "Keystore key access failed", e)
     }.getOrNull()
 
-    private suspend fun refreshAccessToken(): String? {
-        val current = _state.value.session ?: return null
-        return when (val res = client.refreshSession(current.refreshToken)) {
-            is CloudResult.Success -> {
-                saveSession(res.value)
-                _state.value = _state.value.copy(session = res.value)
-                res.value.accessToken
+    internal suspend fun refreshAccessToken(): String? {
+        val before = _state.value.session ?: return null
+        return refreshMutex.withLock {
+            val latest = _state.value.session ?: return@withLock null
+            if (latest.accessToken != before.accessToken && latest.accessToken.isNotBlank()) {
+                return@withLock latest.accessToken
             }
-            is CloudResult.Error -> null
+            when (val res = client.refreshSession(latest.refreshToken)) {
+                is CloudResult.Success -> {
+                    saveSession(res.value)
+                    res.value.accessToken
+                }
+                is CloudResult.Error -> null
+            }
         }
     }
 
-    private fun encryptToken(plaintext: String): String {
-        val key = getOrCreateKeystoreKey()
-            ?: throw IllegalStateException("Keystore encryption unavailable")
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key)
-        val iv = cipher.iv
-        val ct = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
-        val combined = ByteArray(iv.size + ct.size)
-        System.arraycopy(iv, 0, combined, 0, iv.size)
-        System.arraycopy(ct, 0, combined, iv.size, ct.size)
-        return ENC_PREFIX + Base64.encodeToString(combined, Base64.NO_WRAP)
+    private fun encryptToken(plaintext: String): String? {
+        fun tryEncrypt(key: SecretKey): String {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, key)
+            val iv = cipher.iv
+            val ct = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
+            val combined = ByteArray(iv.size + ct.size)
+            System.arraycopy(iv, 0, combined, 0, iv.size)
+            System.arraycopy(ct, 0, combined, iv.size, ct.size)
+            return ENC_PREFIX + Base64.encodeToString(combined, Base64.NO_WRAP)
+        }
+
+        val initialKey = getOrCreateKeystoreKey(forceRegenerate = false) ?: return null
+        return try {
+            tryEncrypt(initialKey)
+        } catch (e: Exception) {
+            if (e is KeyStoreException || e is UnrecoverableKeyException || e is InvalidKeyException) {
+                Log.w("CloudSync", "Cipher init failed; regenerating Keystore alias once", e)
+                val regeneratedKey = getOrCreateKeystoreKey(forceRegenerate = true) ?: return null
+                runCatching { tryEncrypt(regeneratedKey) }.getOrNull()
+            } else {
+                Log.e("CloudSync", "Token encryption failed", e)
+                null
+            }
+        }
     }
 
     private fun decryptToken(stored: String): String? {

@@ -915,14 +915,6 @@ fun BarcodeStockEntryPage(
             }
             FormField("Product name", name, { name = it }, "Name printed on the pack")
             if (existing != null) StatusTag("Existing product · stock will be added", TagTone.Success)
-            else if (catalogHitSource != null) {
-                val label = if (catalogHitSource == "OPEN_FOOD_FACTS_LIVE") {
-                    "Matched online (Open Food Facts)"
-                } else {
-                    "Matched in Kirana Catalog"
-                }
-                StatusTag(label, TagTone.Success)
-            }
             if (pending != null) {
                 StatusTag("Already in Pending Items", TagTone.Warning)
                 Text("This barcode has already been sold before stock setup. Complete its cost and remaining quantity from Pending Items.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1115,7 +1107,7 @@ fun UnknownBarcodeSalePage(store: RetailStoreContract, barcode: String, onBack: 
 }
 
 @Composable
-private fun PendingItemCard(store: RetailStoreContract, product: DemoProduct, onSaved: () -> Unit) {
+fun PendingItemCard(store: RetailStoreContract, product: DemoProduct, onSaved: () -> Unit) {
     var purchasePrice by remember(product.id) { mutableStateOf("") }
     var remainingStock by remember(product.id) { mutableStateOf("0") }
     var error by remember(product.id) { mutableStateOf<String?>(null) }
@@ -1192,7 +1184,7 @@ fun BarcodeScannerPage(
     onKnownProduct: (String) -> Unit,
     onUnknownBarcode: (String) -> Unit
 ) {
-    var barcode by remember { mutableStateOf("8901058001234") }
+    var barcode by remember { mutableStateOf(if (store.isPrototypePreview) "8901058001234" else "") }
     var error by remember { mutableStateOf<String?>(null) }
     val pendingMatch = store.pendingProductByBarcode(barcode)
     OverlayFrame("Scan barcode", "Point camera at a retail barcode or enter manually", onBack) {
@@ -1212,7 +1204,7 @@ fun BarcodeScannerPage(
                     else -> onUnknownBarcode(detected)
                 }
             }
-            FormField("Test barcode value", barcode, { barcode = it }, "Enter or simulate barcode")
+            FormField(if (store.isPrototypePreview) "Test barcode value" else "Enter barcode manually", barcode, { barcode = it }, "Enter or simulate barcode")
             if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
             PrimaryAction("Resolve barcode", Modifier.fillMaxWidth()) {
                 val match = store.productByBarcode(barcode)
@@ -1290,9 +1282,15 @@ fun CaptureReviewPage(
                 collectiveCatalog.lookupByBarcode(clean)
             }
             if (globalHit != null) {
-                if (name.isBlank()) name = globalHit.productName
-                if (brand.isBlank()) brand = globalHit.brand
-                if (pack.isBlank()) pack = globalHit.packSize
+                if (name.isBlank() || name == "Possible product name" || (mergedSuggestion?.fieldConfidence?.get("name") ?: 0f) < 0.85f) {
+                    name = globalHit.productName
+                }
+                if (globalHit.brand.isNotBlank() && (brand.isBlank() || (mergedSuggestion?.fieldConfidence?.get("brand") ?: 0f) < 0.85f)) {
+                    brand = globalHit.brand
+                }
+                if (globalHit.packSize.isNotBlank() && (pack.isBlank() || (mergedSuggestion?.fieldConfidence?.get("packVariant") ?: 0f) < 0.85f)) {
+                    pack = globalHit.packSize
+                }
                 val pricePaise = globalHit.sellingPricePaise ?: globalHit.mrpPaise
                 if (selling.isBlank() && pricePaise != null && pricePaise > 0L) {
                     selling = formatRupeesInput(pricePaise)
@@ -1648,7 +1646,7 @@ fun ReceiptPage(store: RetailStoreContract, billId: String, onBack: () -> Unit, 
                             Text(line.name, fontWeight = FontWeight.SemiBold)
                             Text("${quantityLabel(line.quantity)} ${line.unit} × ${moneyPaise(line.unitPricePaise)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Text(moneyPaise((line.unitPricePaise * line.quantity).roundToLong()), fontWeight = FontWeight.SemiBold)
+                        Text(moneyPaise(com.retailpos.app.domain.RetailMoney.lineTotalPaise(line.unitPricePaise, line.quantity)), fontWeight = FontWeight.SemiBold)
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -2063,7 +2061,7 @@ fun ReturnPage(store: RetailStoreContract, initialBillId: String?, onBack: () ->
                         val remaining = (line.quantity - alreadyReturned).coerceAtLeast(0.0)
                         Text("Sold ${quantityLabel(line.quantity)} · Returned ${quantityLabel(alreadyReturned)} · Remaining ${quantityLabel(remaining)} ${line.unit}", style = MaterialTheme.typography.bodySmall)
                     }
-                    Text(moneyPaise((line.unitPricePaise * line.quantity).roundToLong()), fontWeight = FontWeight.Bold)
+                    Text(moneyPaise(com.retailpos.app.domain.RetailMoney.lineTotalPaise(line.unitPricePaise, line.quantity)), fontWeight = FontWeight.Bold)
                 }
             }
             FormField("Return quantity", quantity, { quantity = it }, numeric = true)

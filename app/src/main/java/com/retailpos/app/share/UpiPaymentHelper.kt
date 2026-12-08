@@ -71,7 +71,7 @@ object UpiPaymentHelper {
 }
 
 /**
- * Pure-Kotlin ISO/IEC 18004 QR Code (Byte mode, ECC Level M, Versions 1..6)
+ * Pure-Kotlin ISO/IEC 18004 QR Code (Byte mode, ECC Level M, Versions 1..12)
  * so dynamic UPI QR codes render offline without external library dependencies.
  */
 object QrCodeMatrix {
@@ -199,6 +199,16 @@ object QrCodeMatrix {
             isFunction[8][i] = true
             isFunction[i][8] = true
         }
+        if (version >= 7) {
+            val vBits = versionInfoBits(version)
+            for (i in 0 until 18) {
+                val black = ((vBits ushr i) and 1) != 0
+                val a = size - 11 + (i % 3)
+                val b = i / 3
+                setFunction(a, b, black)
+                setFunction(b, a, black)
+            }
+        }
 
         var bitIdx = 0
         val totalBits = interleaved.size * 8
@@ -229,6 +239,16 @@ object QrCodeMatrix {
         for (i in 0..14) setFormatBit(modules, size, i, (formatBits ushr (14 - i)) and 1 == 1)
 
         return modules
+    }
+
+    private fun versionInfoBits(version: Int): Int {
+        var rem = version shl 12
+        for (i in 17 downTo 12) {
+            if (((rem ushr i) and 1) != 0) {
+                rem = rem xor (0x1F25 shl (i - 12))
+            }
+        }
+        return (version shl 12) or rem
     }
 
     private fun setFormatBit(modules: Array<BooleanArray>, size: Int, idx: Int, black: Boolean) {

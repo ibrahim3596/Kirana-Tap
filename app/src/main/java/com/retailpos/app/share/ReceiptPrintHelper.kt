@@ -13,13 +13,13 @@ import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintManager
 import android.print.pdf.PrintedPdfDocument
+import com.retailpos.app.domain.RetailMoney
 import com.retailpos.app.ui.DemoBill
 import com.retailpos.app.ui.DemoCustomer
 import com.retailpos.app.ui.moneyPaise
 import com.retailpos.app.ui.quantityLabel
 import java.io.FileOutputStream
 import java.io.IOException
-import kotlin.math.roundToLong
 
 object ReceiptPrintHelper {
     fun printReceipt(
@@ -174,10 +174,26 @@ object ReceiptPrintHelper {
 
             val pageLines = bill.lines.drop(pageIndex * linesPerPage).take(linesPerPage)
             pageLines.forEach { line ->
-                val lineTotal = (line.unitPricePaise * line.quantity).roundToLong()
-                canvas.drawText(line.name, left, y, boldPaint)
-                canvas.drawText(moneyPaise(lineTotal), right, y, rightBoldPaint)
+                val lineTotal = RetailMoney.lineTotalPaise(line.unitPricePaise, line.quantity)
+                val priceText = moneyPaise(lineTotal)
+                val priceWidth = rightBoldPaint.measureText(priceText)
+                val maxNameWidth = (right - left - priceWidth - 12f).coerceAtLeast(60f)
+                val firstCount = boldPaint.breakText(line.name, true, maxNameWidth, null)
+                val firstLine = line.name.substring(0, firstCount)
+                canvas.drawText(firstLine, left, y, boldPaint)
+                canvas.drawText(priceText, right, y, rightBoldPaint)
                 y += 15f
+                if (firstCount < line.name.length) {
+                    val rest = line.name.substring(firstCount).trimStart()
+                    val secondCount = boldPaint.breakText(rest, true, maxNameWidth, null)
+                    val secondLine = if (secondCount < rest.length && secondCount > 1) {
+                        rest.substring(0, secondCount - 1) + "…"
+                    } else {
+                        rest.substring(0, secondCount)
+                    }
+                    canvas.drawText(secondLine, left, y, boldPaint)
+                    y += 14f
+                }
                 canvas.drawText(
                     "${quantityLabel(line.quantity)} ${line.unit} x ${moneyPaise(line.unitPricePaise)}",
                     left,

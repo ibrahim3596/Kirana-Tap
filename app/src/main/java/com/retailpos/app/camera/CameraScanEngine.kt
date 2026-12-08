@@ -17,6 +17,7 @@ import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,6 +85,7 @@ fun LiveBarcodeScannerCard(
     title: String,
     subtitle: String,
     heightDp: Int = 220,
+    autoPauseMillis: Long = 0L,
     onBarcodeDetected: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -101,6 +104,15 @@ fun LiveBarcodeScannerCard(
     var boundCamera by remember { mutableStateOf<Camera?>(null) }
     var lastCode by remember { mutableStateOf<String?>(null) }
     var lastScanAtMs by remember { mutableLongStateOf(0L) }
+    var isPaused by remember { mutableStateOf(false) }
+    var activityTick by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(autoPauseMillis, isPaused, activityTick) {
+        if (autoPauseMillis > 0L && !isPaused) {
+            kotlinx.coroutines.delay(autoPauseMillis)
+            isPaused = true
+        }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -150,7 +162,13 @@ fun LiveBarcodeScannerCard(
 
     var previewView by remember { mutableStateOf<PreviewView?>(null) }
 
-    LaunchedEffect(previewView, lifecycleOwner) {
+    LaunchedEffect(previewView, lifecycleOwner, isPaused) {
+        if (isPaused) {
+            runCatching { ProcessCameraProvider.getInstance(context).get().unbindAll() }
+            boundCamera = null
+            torchEnabled = false
+            return@LaunchedEffect
+        }
         val pv = previewView ?: return@LaunchedEffect
         bindCameraAnalysis(
             context = context,
@@ -165,6 +183,7 @@ fun LiveBarcodeScannerCard(
                 if (detected != lastCode || now - lastScanAtMs >= DUPLICATE_SCAN_COOLDOWN_MS) {
                     lastCode = detected
                     lastScanAtMs = now
+                    activityTick++
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     runCatching { toneGenerator?.startTone(ToneGenerator.TONE_PROP_BEEP, 90) }
                     latestCallback(detected)
@@ -195,7 +214,35 @@ fun LiveBarcodeScannerCard(
                 }.also { previewView = it }
             }
         )
-        if (boundCamera?.cameraInfo?.hasFlashUnit() == true) {
+        if (isPaused) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xFF0F172A).copy(alpha = 0.88f))
+                    .clickable {
+                        isPaused = false
+                        activityTick++
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.QrCodeScanner,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(28.dp)
+                    )
+                    Text(
+                        "Scanner paused · Tap to resume",
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
+        } else if (boundCamera?.cameraInfo?.hasFlashUnit() == true) {
             IconButton(
                 onClick = { torchEnabled = !torchEnabled },
                 colors = IconButtonDefaults.iconButtonColors(

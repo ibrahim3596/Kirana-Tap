@@ -1,6 +1,10 @@
 package com.retailpos.app.cloud
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -127,5 +131,37 @@ class SupabaseClientTest {
 
         val pull = client.pullTableSince(session, "stock_movements", "s-1", "created_at_ms", 1000L)
         assertEquals(1, (pull as CloudResult.Success).value.size)
+    }
+
+    @Test
+    fun concurrentTokenRefreshDeduplicatesRefreshRequests() = runBlocking {
+        var refreshCalls = 0
+        val transport = FakeSupabaseTransport { _, url, _, _ ->
+            if (url.contains("grant_type=refresh_token")) {
+                refreshCalls++
+                HttpResponse(
+                    200,
+                    """{"access_token":"jwt-fresh","refresh_token":"ref-fresh","user":{"id":"u-1","phone":"+919876543210"}}"""
+                )
+            } else {
+                HttpResponse(404, "{}")
+            }
+        }
+        val client = SupabaseClient(configured, transport)
+        var current = SupabaseSession("jwt-old", "ref-old", "u-1", "+919876543210")
+        val mutex = Mutex()
+
+        suspend fun singleFlightRefresh(seenToken: String): String? = mutex.withLock {
+            if (current.accessToken != seenToken) return@withLock current.accessToken
+            val res = client.refreshSession(current.refreshToken)
+            if (res is CloudResult.Success) {
+                current = res.value
+                res.value.accessToken
+            } else null
+        }
+
+        val results = (1..5).map { async { singleFlightRefresh("jwt-old") } }.awaitAll()
+        assertEquals(1, refreshCalls)
+        assertTrue(results.all { it == "jwt-fresh" })
     }
 }

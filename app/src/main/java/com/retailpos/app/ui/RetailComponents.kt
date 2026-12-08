@@ -51,11 +51,11 @@ fun ScreenTitle(
     trailing: (@Composable () -> Unit)? = null
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(bottom = RetailSpacing.lg),
+        modifier = Modifier.fillMaxWidth().padding(bottom = RetailSpacing.sm),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
             if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -102,6 +102,7 @@ fun MetricCard(
         modifier = modifier,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         shape = RoundedCornerShape(RetailRadii.card),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         elevation = CardDefaults.cardElevation(defaultElevation = RetailElevation.card)
     ) {
         Column(modifier = Modifier.padding(RetailSpacing.md), verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -121,7 +122,7 @@ fun SurfaceCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(RetailRadii.card),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         elevation = CardDefaults.cardElevation(defaultElevation = RetailElevation.card)
     ) { Column(modifier = Modifier.padding(RetailSpacing.md)) { content() } }
 }
@@ -188,7 +189,7 @@ fun StatusTag(text: String, tone: TagTone = TagTone.Neutral) {
     val isDarkSurface = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val color = when (tone) {
         TagTone.Success -> MaterialTheme.colorScheme.tertiary
-        TagTone.Warning -> if (isDarkSurface) Color(0xFFFFB547) else Color(0xFF9A3412)
+        TagTone.Warning -> if (isDarkSurface) Color(0xFFFFB547) else Color(0xFFB45309)
         TagTone.Danger -> MaterialTheme.colorScheme.error
         TagTone.Neutral -> MaterialTheme.colorScheme.onSurfaceVariant
     }

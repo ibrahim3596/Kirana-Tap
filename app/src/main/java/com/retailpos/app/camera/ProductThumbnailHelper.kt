@@ -53,4 +53,24 @@ object ProductThumbnailHelper {
             scaled.recycle()
         }
     }
+
+    fun deleteIfProductIcon(path: String?) {
+        if (path.isNullOrBlank()) return
+        runCatching {
+            val file = File(path)
+            if (file.parentFile?.name == "product_icons" && file.exists()) {
+                file.delete()
+            }
+        }
+    }
+
+    fun pruneOrphanedThumbnails(context: Context, referencedPaths: Set<String>) {
+        val dir = File(context.filesDir, "product_icons")
+        if (!dir.exists() || !dir.isDirectory) return
+        dir.listFiles()?.forEach { file ->
+            if (file.isFile && file.absolutePath !in referencedPaths) {
+                runCatching { file.delete() }
+            }
+        }
+    }
 }

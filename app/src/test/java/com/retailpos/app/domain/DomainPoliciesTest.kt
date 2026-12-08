@@ -119,4 +119,14 @@ class DomainPoliciesTest {
         assertFalse(RetailTime.isInPeriod(startToday - 10 * 86_400_000L, ReportPeriod.Week, zone, now))
         assertTrue(RetailTime.isInPeriod(startToday - 10 * 86_400_000L, ReportPeriod.AllTime, zone, now))
     }
+
+    @Test
+    fun lineTotalPaisePrecisionAvoidsIeee754Drift() {
+        // 0.333 kg * ₹30.00 (3000 paise) = 999 paise
+        assertEquals(999L, RetailMoney.lineTotalPaise(3000L, 0.333))
+        // 0.25 kg * ₹45.50 (4550 paise) = 1137.5 -> 1138 paise (half-up)
+        assertEquals(1138L, RetailMoney.lineTotalPaise(4550L, 0.25))
+        // 19.99 rupees -> 1999 paise without float drift
+        assertEquals(1999L, RetailMoney.parseRupeesToPaise("19.99"))
+    }
 }
