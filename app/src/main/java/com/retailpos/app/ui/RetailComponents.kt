@@ -45,25 +45,6 @@ import com.retailpos.app.ui.theme.RetailRadii
 import com.retailpos.app.ui.theme.RetailSpacing
 
 @Composable
-fun ScreenTitle(
-    title: String,
-    subtitle: String? = null,
-    trailing: (@Composable () -> Unit)? = null
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(bottom = RetailSpacing.sm),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
-            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if (trailing != null) trailing()
-    }
-}
-
-@Composable
 fun SectionTitle(title: String, action: String? = null, onAction: (() -> Unit)? = null) {
     SectionTitle(title, action, actionTestTag = null, onAction = onAction)
 }

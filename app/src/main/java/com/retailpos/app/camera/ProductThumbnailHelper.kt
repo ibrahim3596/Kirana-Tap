@@ -63,14 +63,4 @@ object ProductThumbnailHelper {
             }
         }
     }
-
-    fun pruneOrphanedThumbnails(context: Context, referencedPaths: Set<String>) {
-        val dir = File(context.filesDir, "product_icons")
-        if (!dir.exists() || !dir.isDirectory) return
-        dir.listFiles()?.forEach { file ->
-            if (file.isFile && file.absolutePath !in referencedPaths) {
-                runCatching { file.delete() }
-            }
-        }
-    }
 }

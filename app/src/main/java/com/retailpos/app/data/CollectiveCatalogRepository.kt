@@ -24,22 +24,11 @@ data class CollectiveProductEntry(
 )
 
 /**
- * Pluggable cloud sync contract for sharing [CollectiveProductEntry] across kirana shops
- * (e.g. Firebase Firestore/Storage or Supabase).
- */
-interface CloudCatalogSync {
-    suspend fun fetchByBarcode(barcode: String): CollectiveProductEntry?
-    suspend fun pushEntry(entry: CollectiveProductEntry): Boolean
-}
-
-/**
  * Offline-first collective product catalog cache.
- * Stores shared barcode -> product metadata locally and provides a sync hook
- * for a lightweight cloud backend (e.g. Firebase Firestore/Storage or Supabase).
+ * Stores shared barcode -> product metadata locally.
  */
 class CollectiveCatalogRepository(
     private val context: Context,
-    private val cloudSync: CloudCatalogSync? = null,
 ) {
     private val cacheFile = File(context.filesDir, "collective_catalog.json")
     private val entries = linkedMapOf<String, CollectiveProductEntry>()

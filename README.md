@@ -1,51 +1,61 @@
 # RetailPOS V3
 
-RetailPOS is an Android shop-management app for a shop owner, with a code-based path for trusted partners or colleagues to join the same shop. The UI is being rebuilt around the walkthrough-led daily loop:
+RetailPOS V3 is an offline-first Android shop-management and POS app built with Kotlin and Jetpack Compose for kirana and neighborhood retail shops.
 
-**Set up shop → Stock barcode/loose items → Make Bill → Complete Pending Items → My Sales / Best Items.**
+## Current State (`main`)
 
-## Current milestone: UI-first rebuild
+- **UI & Design System:** 3-tab Daylight Monochrome + Deep Emerald (`#047857`) Jetpack Compose UI (`Shop`, `Bill`, `Sales`) supporting compact (~327 dp) screens and `1.3x` font scaling.
+- **Offline-First Persistence:** Room database (`retailpos_v3.db`, schema `v2`, 14 entities, 8 DAOs) with WAL mode, exported schemas, and atomic checkout transactions.
+- **Pure-Kotlin Domain Layer:** `domain/` holds money parsing/formatting (integer-paise half-up), unit precision, GS1 barcode validation, and moving-average costing with zero Android/Compose dependencies.
+- **Camera & Catalog:** CameraX `1.4.2` + ML Kit Barcode (`17.3.0`) & Text Recognition/OCR (`16.0.1`), local collective scan cache, and a bundled 46k-SKU SQLite catalog (`app/src/main/assets/catalog/global_catalog.sqlite.gz`, `noCompress += "gz"`).
+- **Payments, Sharing & Exports:** Dynamic UPI QR code generation, WhatsApp bill/reminder sharing, `PrintManager` PDF receipt printing, Android contact picker, and CSV report exports.
+- **Security & Backups:** Opt-in PBKDF2 PIN (with 5-attempt lockout) + Biometric App Lock, `android:allowBackup="false"`, and SAF-picked AES-256-GCM `.rpos` encrypted backups.
+- **Multi-Device Cloud Auth & Sync:** Supabase Postgres + RLS (`supabase/migrations/001`–`003`), Phone SMS/WhatsApp OTP + Google OAuth (`retailpos://auth/callback`), Keystore-encrypted session tokens, and `sync_outbox` + append-only delta sync.
 
-The `rebuild/v3-foundation` branch is the V3 development line and `main` is the delivery branch. The active V3 tree is a clean UI-first rebuild; the earlier V2 implementation remains available in the preserved Git history and reference branches.
+## Repository Layout
 
-The current UI prototype uses seeded, in-memory data. It is not a production POS yet: no sale, collection, stock change, expense, receipt or shop setting is persisted. Camera/barcode scanning, UPI, WhatsApp, PIN security, shop invitations, multi-device sync and backup actions are previews until connected and tested. The 30-day trial and monthly/annual plans are placeholder UI only; pricing and subscription billing are not live.
+```text
+.
+├── .agents/rules/               # Local Gradle build & push policy
+├── .github/workflows/           # CI workflow (android-build.yml)
+├── app/
+│   ├── schemas/                 # Exported Room schemas (1.json, 2.json)
+│   └── src/
+│       ├── main/assets/catalog/ # Bundled global_catalog.sqlite.gz
+│       ├── main/java/com/retailpos/app/
+│       │   ├── camera/          # CameraX, ML Kit barcode/OCR, product thumbnails
+│       │   ├── cloud/           # Supabase client, transport, outbox & sync coordinator
+│       │   ├── data/            # RoomRetailStore, GlobalCatalogRepository, backups
+│       │   ├── database/        # Room DB v2, 14 entities, 8 DAOs
+│       │   ├── domain/          # Pure-Kotlin models, money, units & costing policies
+│       │   ├── security/        # PBKDF2 PIN, BiometricPrompt, AES-256-GCM .rpos
+│       │   ├── share/           # UPI QR, WhatsApp share, PDF print, CSV export
+│       │   └── ui/              # 3-tab Compose UI, theme, RetailStoreContract
+│       ├── test/                # 56 JVM unit tests (9 files)
+│       └── androidTest/         # 27 Compose UI & Room instrumented tests (3 files)
+├── docs/                        # DECISIONS.md, PROGRESS.md, BACKLOG.md
+├── gradle/wrapper/              # Gradle 8.13 wrapper
+├── scripts/                     # Catalog build script (build_retailpos_catalog.py)
+└── supabase/migrations/         # Postgres schema, RLS & RPC migrations (001–003)
+```
 
-## Product scope
+## Configuration (`local.properties`)
 
-**Included:** mobile/PIN onboarding UI, tutorial, Set Up Shop/Join a Shop, barcode and loose stock entry, unknown-barcode quick sale, Pending Items completion, customer Udhaar by mobile, My Sales, Best Items, language/trial/profile UI, returns, expenses and cost-aware reporting.
+To enable live Supabase authentication and multi-device sync, add your project credentials to `local.properties` (gitignored):
 
-**Removed:** GST/tax, HSN, expiry/batches/FEFO, supplier invoice/ledger workflows, complex staff roles, multi-store and editing a product's master selling price from inside checkout. Shared-shop sync is required for real multi-device use but is not connected in this UI prototype.
+```properties
+SUPABASE_URL=https://<your-project>.supabase.co
+SUPABASE_ANON_KEY=<your-anon-key>
+```
 
-See:
-- `docs/REBUILD_V3_SCOPE_DECISIONS.md`
-- `docs/REBUILD_V3_PLAN.md`
-- `docs/REBUILD_V3_UI_FIRST_PLAN.md`
-- `docs/REBUILD_V3_UI_CHECKLIST.md`
+The app builds and runs offline without these values; cloud auth/sync actions require them at build time (`BuildConfig.SUPABASE_URL` / `BuildConfig.SUPABASE_ANON_KEY`).
 
-## UI navigation
+## Build & Test Commands
 
-- Dashboard
-- Make Bill
-- Stock Barcode Items / Stock Loose Items
-- Pending Items
-- My Sales
-- Best Items
-- Profile
+```bash
+# Run JVM unit tests, debug APK build, lint, and androidTest Kotlin compilation
+./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :app:compileDebugAndroidTestKotlin
 
-The prototype is built with Kotlin and Jetpack Compose. The local domain/database layer will be implemented only after the UI is complete and reviewed.
-
-## Build
-
-The GitHub Actions workflow installs Gradle 8.13 and runs the V3 debug APK build, JVM unit tests, lint and Compose Android UI journeys on pushes to `rebuild/v3-foundation` and `main`. The UI suite runs at compact width with enlarged text and again at the standard emulator size. Screenshots are uploaded as the `retailpos-v3-ui-screenshots` artifact; the APK is uploaded as `retailpos-v3-ui-debug-apk`.
-
-A Gradle wrapper is not yet committed. Use the workflow or a local Gradle 8.13 installation until wrapper generation is completed.
-
-## Development rules
-
-1. Develop and test on `rebuild/v3-foundation`.
-2. Promote verified V3 snapshots to `main` with an ancestry-preserving merge commit; never force-push or rewrite branch history.
-3. Keep V2 reference branches and commits intact.
-4. Complete and review the UI before production database/domain work.
-5. Keep UI mock data isolated from production data.
-6. Never present simulated payment, backup, camera recognition or WhatsApp actions as completed real operations.
-7. Do not reintroduce removed features without an explicit scope decision.
+# Run connected Compose UI & Room instrumented tests (emulator/device)
+./gradlew :app:connectedDebugAndroidTest
+```

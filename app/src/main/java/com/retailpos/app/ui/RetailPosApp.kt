@@ -55,10 +55,8 @@ sealed interface RetailOverlay {
     data object LooseStockEntry : RetailOverlay
     data object PendingItems : RetailOverlay
     data class UnknownBarcodeSale(val barcode: String) : RetailOverlay
-    data object BestItems : RetailOverlay
     data object BarcodeScanner : RetailOverlay
     data class Capture(val initialBarcode: String? = null) : RetailOverlay
-    data object Payment : RetailOverlay
     data object Expense : RetailOverlay
     data class Return(val billId: String? = null) : RetailOverlay
     data class ProductDetail(val productId: String) : RetailOverlay
@@ -290,7 +288,6 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
                     onSaved = { clearOverlays(); selectedTab = MainTab.Shop }
                 )
                 RetailOverlay.PendingItems -> PendingItemsPage(store = store, onBack = popOverlay)
-                RetailOverlay.BestItems -> BestItemsPage(store = store, onBack = popOverlay)
                 is RetailOverlay.UnknownBarcodeSale -> UnknownBarcodeSalePage(
                     store = store,
                     barcode = page.barcode,
@@ -339,14 +336,6 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
                         clearOverlays()
                     },
                     onUnknownBarcode = { barcode -> pushOverlay(RetailOverlay.UnknownBarcodeSale(barcode)) }
-                )
-                RetailOverlay.Payment -> PaymentPage(
-                    store = store,
-                    onBack = popOverlay,
-                    onComplete = { method, customerId ->
-                        val sale = store.completeDemoSale(method, customerId)
-                        if (sale != null) replaceOverlay(RetailOverlay.Receipt(sale.id))
-                    }
                 )
                 RetailOverlay.Expense -> ExpensePage(
                     store = store,

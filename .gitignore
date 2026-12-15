@@ -1,12 +1,50 @@
+# Gradle / Android / Kotlin
 .gradle/
 build/
 **/build/
+*.apk
+*.ap_
+*.aab
+*.dex
+*.class
+*.log
+.kotlin/
+hs_err_pid*.log
+replay_pid*.log
+.cxx/
+.externalNativeBuild/
+
+# Secrets / Signing
 local.properties
+keystore.properties
+*.jks
+*.keystore
+*.p12
+google-services.json
+.env
+.env.*
+
+# IDE / OS / Captures
 .idea/
 *.iml
-ui-screenshots/
+.vscode/
+*.swp
+*.swo
+*~
+.navigation/
 .DS_Store
+Thumbs.db
+Desktop.ini
+._*
+ui-screenshots/
 captures/
 *.hprof
 
-build/generated_catalog/
+# Python / Supabase
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+supabase/.temp/
+supabase/.branches/
