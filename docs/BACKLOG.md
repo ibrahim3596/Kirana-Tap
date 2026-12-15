@@ -24,7 +24,7 @@
   - Remove dual Gradle cache (`setup-java` + `setup-gradle`).
   - Add `pull_request` trigger.
   - Align emulator API level with `targetSdk = 36`.
-- **Branch Cleanup:** Prune stale remote branches after confirming no unmerged work remains.
+- **Branch Cleanup (Done):** Pruned 46 stale/merged remote branches on `origin` (keeping `main` and 4 review branches).
 
 ## Deferred Post-V3
 
