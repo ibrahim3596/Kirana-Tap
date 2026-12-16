@@ -139,5 +139,8 @@ interface RetailStoreContract {
     fun createEncryptedBackupBytes(passphrase: String): ByteArray
     fun restoreFromEncryptedBackupBytes(encryptedBytes: ByteArray, passphrase: String)
     fun restoreVerifiedSnapshot(snapshot: com.retailpos.app.security.BackupSnapshot)
+    suspend fun restoreVerifiedSnapshotAsync(snapshot: com.retailpos.app.security.BackupSnapshot) {
+        restoreVerifiedSnapshot(snapshot)
+    }
     fun refreshFromStore()
 }

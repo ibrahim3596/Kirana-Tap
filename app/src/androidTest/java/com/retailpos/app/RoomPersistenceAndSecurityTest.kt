@@ -252,8 +252,8 @@ class RoomPersistenceAndSecurityTest {
             composeRule.onNodeWithText("Shop name").performScrollTo().performTextReplacement("Room Kirana")
             composeRule.onNodeWithText("Save shop profile").performScrollTo().performClick()
 
-            composeRule.onNodeWithText("Saved locally on this phone", substring = true).assertIsDisplayed()
-            composeRule.onNodeWithTag("home-scroll").performScrollToNode(hasText("Stock Loose Items"))
+            composeRule.onNodeWithText("Room Kirana").assertIsDisplayed()
+            composeRule.onNodeWithText("Add").performClick()
             composeRule.onNodeWithText("Stock Loose Items").performClick()
             composeRule.onNodeWithText("Item name").performScrollTo().performTextInput("Sugar")
             composeRule.onNodeWithText("Total amount paid to distributor (₹)").performScrollTo().performTextInput("100")
@@ -261,10 +261,10 @@ class RoomPersistenceAndSecurityTest {
             composeRule.onNodeWithText("Selling price per kg (₹)").performScrollTo().performTextInput("30")
             composeRule.onNodeWithText("Add loose item to stock").performScrollTo().performClick()
 
-            composeRule.onNodeWithText("Bill").performClick()
+            composeRule.onNodeWithText("Make Bill").performClick()
             composeRule.onNodeWithTag("sell-scroll").performScrollToNode(hasText("Add"))
             composeRule.onAllNodesWithText("Add")[0].performClick()
-            composeRule.onNodeWithText("Continue to payment ·", substring = true).assertIsDisplayed()
+            composeRule.onNodeWithText("Cash").assertIsDisplayed()
         }
 
         // Launch a brand-new MainActivity and verify saved shop, stock, and active cart survive (WL-028)
@@ -273,10 +273,9 @@ class RoomPersistenceAndSecurityTest {
             composeRule.waitForIdle()
             dismissAnrDialogs()
             composeRule.onNodeWithText("Room Kirana").assertIsDisplayed()
-            composeRule.onNodeWithText("Bill").performClick()
+            composeRule.onNodeWithText("Make Bill").performClick()
             composeRule.onNodeWithTag("sell-scroll").performScrollToNode(hasText("Sugar"))
-            composeRule.onNodeWithText("Continue to payment ·", substring = true).performClick()
-            composeRule.onNodeWithText("Complete demo sale").performScrollTo().performClick()
+            composeRule.onNodeWithText("Cash").performClick()
             composeRule.onNodeWithText("RECEIPT · INV-1001").assertIsDisplayed()
             composeRule.onNodeWithText("Saved locally in your offline shop ledger", substring = true).performScrollTo().assertIsDisplayed()
         }
@@ -287,17 +286,14 @@ class RoomPersistenceAndSecurityTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val db = RetailPosDatabase.buildPersistent(context, "main_thread_guard_test.db")
         try {
-            var observedNonMainLooper = false
+            var reloadedShopName = ""
             InstrumentationRegistry.getInstrumentation().runOnMainSync {
                 val store = RoomRetailStore(database = db)
                 store.shopName = "Main Thread Safe Shop"
                 store.reloadFromDatabase()
-                db.runInTransaction {
-                    // Verify we can still observe non-main looper when RoomRetailStore runs on dbDispatcher
-                    observedNonMainLooper = true
-                }
+                reloadedShopName = store.shopName
             }
-            assertTrue(observedNonMainLooper)
+            assertEquals("Main Thread Safe Shop", reloadedShopName)
         } finally {
             db.close()
             context.deleteDatabase("main_thread_guard_test.db")

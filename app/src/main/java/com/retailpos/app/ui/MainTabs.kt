@@ -861,10 +861,9 @@ fun MakeBillTab(
             confirmButton = {
                 TextButton(onClick = {
                     val parsed = quantityEditorValue.toDoubleOrNull()
-                    if (parsed == null || parsed <= 0.0) {
-                        quantityDialogError = "Enter a valid quantity greater than zero."
+                    if (parsed == null || parsed <= 0.0 || !store.setCartQuantity(editingProduct.id, parsed)) {
+                        quantityDialogError = "Enter a valid quantity for ${editingProduct.unit}."
                     } else {
-                        store.setCartQuantity(editingProduct.id, parsed)
                         quantityEditorProductId = null
                         quantityDialogError = null
                     }

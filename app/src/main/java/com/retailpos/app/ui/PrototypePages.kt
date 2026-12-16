@@ -135,7 +135,9 @@ fun TutorialPage(store: RetailStoreContract, onSkip: () -> Unit, onDone: () -> U
                 if (step == steps.lastIndex) onDone() else step += 1
             }
         }
-        InfoBanner("This tutorial is a text walkthrough in the prototype. The original tutorial video can be connected later.")
+        if (store.isPrototypePreview) {
+            InfoBanner("This tutorial is a text walkthrough in the prototype. The original tutorial video can be connected later.")
+        }
     }
 }
 
@@ -521,7 +523,7 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
                                     BackupCryptoCodec.decrypt(bytes, passphrase)
                                 }
                             }
-                            store.restoreVerifiedSnapshot(snapshot)
+                            store.restoreVerifiedSnapshotAsync(snapshot)
                             receiptHeader = store.receiptHeader
                             receiptFooter = store.receiptFooter
                             backupBusy = false
@@ -910,8 +912,10 @@ fun BarcodeStockEntryPage(
                 catalogHitSource == "OPEN_FOOD_FACTS_LIVE" -> StatusTag("Matched online (Open Food Facts)", TagTone.Success)
                 catalogHitSource != null -> StatusTag("Matched in Kirana Catalog", TagTone.Success)
             }
-            SecondaryAction("Simulate scan · Unknown item", Modifier.fillMaxWidth()) {
-                barcode = "8900000000005"
+            if (store.isPrototypePreview) {
+                SecondaryAction("Simulate scan · Unknown item", Modifier.fillMaxWidth()) {
+                    barcode = "8900000000005"
+                }
             }
             FormField("Product name", name, { name = it }, "Name printed on the pack")
             if (existing != null) StatusTag("Existing product · stock will be added", TagTone.Success)
@@ -1240,9 +1244,11 @@ fun CaptureReviewPage(
     var cost by remember { mutableStateOf(if (store.isPrototypePreview) "22" else "") }
     var confidence by remember { mutableStateOf(if (store.isPrototypePreview) "Medium confidence · review required" else "Point camera at barcode or product pack") }
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val collectiveCatalog = remember { CollectiveCatalogRepository(context) }
     val globalCatalog = remember(context) { com.retailpos.app.data.GlobalCatalogRepository.getInstance(context) }
     var mergedSuggestion by remember { mutableStateOf<ParsedProductSuggestion?>(null) }
+    var verifiedCatalogHit by remember(barcode) { mutableStateOf(false) }
     var capturedIconPath by remember { mutableStateOf<String?>(null) }
     var recognitionRunning by remember { mutableStateOf(false) }
     var recognitionReady by remember { mutableStateOf(false) }
@@ -1260,17 +1266,18 @@ fun CaptureReviewPage(
                 collectiveCatalog.lookupByBarcode(clean)
             }
             if (globalHit != null) {
-                if (name.isBlank() || name == "Possible product name" || (mergedSuggestion?.fieldConfidence?.get("name") ?: 0f) < 0.85f) {
+                verifiedCatalogHit = true
+                if (name.isBlank() || name == "Possible product name" || mergedSuggestion != null) {
                     name = globalHit.productName
                 }
-                if (globalHit.brand.isNotBlank() && (brand.isBlank() || (mergedSuggestion?.fieldConfidence?.get("brand") ?: 0f) < 0.85f)) {
+                if (globalHit.brand.isNotBlank() && (brand.isBlank() || mergedSuggestion != null)) {
                     brand = globalHit.brand
                 }
-                if (globalHit.packSize.isNotBlank() && (pack.isBlank() || (mergedSuggestion?.fieldConfidence?.get("packVariant") ?: 0f) < 0.85f)) {
+                if (globalHit.packSize.isNotBlank() && (pack.isBlank() || mergedSuggestion != null)) {
                     pack = globalHit.packSize
                 }
                 val pricePaise = globalHit.sellingPricePaise ?: globalHit.mrpPaise
-                if (selling.isBlank() && pricePaise != null && pricePaise > 0L) {
+                if ((selling.isBlank() || mergedSuggestion != null) && pricePaise != null && pricePaise > 0L) {
                     selling = formatRupeesInput(pricePaise)
                 }
                 confidence = if (globalHit.source == "OPEN_FOOD_FACTS_LIVE") {
@@ -1279,10 +1286,17 @@ fun CaptureReviewPage(
                     "Matched in Kirana Catalog"
                 }
             } else if (collectiveHit != null) {
-                if (name.isBlank() && collectiveHit.name.isNotBlank()) name = collectiveHit.name
-                if (brand.isBlank() && collectiveHit.brand.isNotBlank()) brand = collectiveHit.brand
-                if (pack.isBlank() && collectiveHit.packVariant.isNotBlank()) pack = collectiveHit.packVariant
-                if (selling.isBlank() && collectiveHit.mrpPaise != null && collectiveHit.mrpPaise > 0L) {
+                verifiedCatalogHit = true
+                if (collectiveHit.name.isNotBlank() && (name.isBlank() || name == "Possible product name" || mergedSuggestion != null)) {
+                    name = collectiveHit.name
+                }
+                if (collectiveHit.brand.isNotBlank() && (brand.isBlank() || mergedSuggestion != null)) {
+                    brand = collectiveHit.brand
+                }
+                if (collectiveHit.packVariant.isNotBlank() && (pack.isBlank() || mergedSuggestion != null)) {
+                    pack = collectiveHit.packVariant
+                }
+                if ((selling.isBlank() || mergedSuggestion != null) && collectiveHit.mrpPaise != null && collectiveHit.mrpPaise > 0L) {
                     selling = formatRupeesInput(collectiveHit.mrpPaise)
                 }
                 confidence = "Matched in collective catalog"
@@ -1302,28 +1316,55 @@ fun CaptureReviewPage(
                 onResult = { incoming ->
                     val merged = ProductOcrParser.merge(mergedSuggestion, incoming)
                     mergedSuggestion = merged
-                    val catalogHit = merged.barcode.takeIf { it.isNotBlank() }?.let { collectiveCatalog.lookupByBarcode(it) }
-                    name = catalogHit?.name?.takeIf { it.isNotBlank() } ?: merged.name
-                    if (catalogHit?.brand?.isNotBlank() == true) brand = catalogHit.brand
-                    else if (merged.brand.isNotBlank()) brand = merged.brand
-                    if (catalogHit?.packVariant?.isNotBlank() == true) pack = catalogHit.packVariant
-                    else if (merged.packVariant.isNotBlank()) pack = merged.packVariant
-                    if (merged.barcode.isNotBlank()) barcode = merged.barcode
-                    val resolvedMrp = catalogHit?.mrpPaise ?: merged.mrpPaise
-                    if (resolvedMrp != null && resolvedMrp > 0L) {
-                        selling = formatRupeesInput(resolvedMrp)
+                    coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                        val catalogHit = merged.barcode.takeIf { it.isNotBlank() }?.let { collectiveCatalog.lookupByBarcode(it) }
+                        val iconForUpsert = capturedIconPath ?: catalogHit?.iconPath
+                        collectiveCatalog.upsertFromScan(merged, iconForUpsert)
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                            if (merged.barcode.isNotBlank() && barcode.isBlank()) {
+                                barcode = merged.barcode
+                            } else if (!verifiedCatalogHit && merged.barcode.isNotBlank()) {
+                                barcode = merged.barcode
+                            }
+                            if (verifiedCatalogHit) {
+                                if (name.isBlank()) {
+                                    name = catalogHit?.name?.takeIf { it.isNotBlank() } ?: merged.name
+                                }
+                                if (brand.isBlank()) {
+                                    if (catalogHit?.brand?.isNotBlank() == true) brand = catalogHit.brand
+                                    else if (merged.brand.isNotBlank()) brand = merged.brand
+                                }
+                                if (pack.isBlank()) {
+                                    if (catalogHit?.packVariant?.isNotBlank() == true) pack = catalogHit.packVariant
+                                    else if (merged.packVariant.isNotBlank()) pack = merged.packVariant
+                                }
+                                val resolvedMrp = catalogHit?.mrpPaise ?: merged.mrpPaise
+                                if (selling.isBlank() && resolvedMrp != null && resolvedMrp > 0L) {
+                                    selling = formatRupeesInput(resolvedMrp)
+                                }
+                            } else {
+                                name = catalogHit?.name?.takeIf { it.isNotBlank() } ?: merged.name
+                                if (catalogHit?.brand?.isNotBlank() == true) brand = catalogHit.brand
+                                else if (merged.brand.isNotBlank()) brand = merged.brand
+                                if (catalogHit?.packVariant?.isNotBlank() == true) pack = catalogHit.packVariant
+                                else if (merged.packVariant.isNotBlank()) pack = merged.packVariant
+                                val resolvedMrp = catalogHit?.mrpPaise ?: merged.mrpPaise
+                                if (resolvedMrp != null && resolvedMrp > 0L) {
+                                    selling = formatRupeesInput(resolvedMrp)
+                                }
+                                confidence = if (catalogHit != null) {
+                                    "${merged.confidenceLabel} · matched in collective catalog"
+                                } else {
+                                    merged.confidenceLabel
+                                }
+                            }
+                            if (capturedIconPath == null && catalogHit?.iconPath != null) {
+                                capturedIconPath = catalogHit.iconPath
+                            }
+                            recognitionRunning = false
+                            recognitionReady = true
+                        }
                     }
-                    if (capturedIconPath == null && catalogHit?.iconPath != null) {
-                        capturedIconPath = catalogHit.iconPath
-                    }
-                    collectiveCatalog.upsertFromScan(merged, capturedIconPath)
-                    confidence = if (catalogHit != null) {
-                        "${merged.confidenceLabel} · matched in collective catalog"
-                    } else {
-                        merged.confidenceLabel
-                    }
-                    recognitionRunning = false
-                    recognitionReady = true
                 },
                 onCaptureUnavailable = {
                     recognitionReady = false
@@ -1378,7 +1419,13 @@ fun CaptureReviewPage(
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 Text("Reading barcode and package details…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else if (recognitionReady) {
-                InfoBanner("Sample recognition complete. Review and correct every suggested field before saving.")
+                InfoBanner(
+                    if (store.isPrototypePreview) {
+                        "Sample recognition complete. Review and correct every suggested field before saving."
+                    } else {
+                        "Recognition complete. Review and confirm every field before saving."
+                    }
+                )
             }
             StatusTag(confidence, if (scenario == "Known") TagTone.Success else TagTone.Warning)
         }
@@ -1963,7 +2010,9 @@ fun ReturnPage(store: RetailStoreContract, initialBillId: String?, onBack: () ->
                 }
             }
         }
-        InfoBanner("Prototype return records are temporary. Production returns will atomically reverse payment, stock and customer ledger entries.")
+        if (store.isPrototypePreview) {
+            InfoBanner("Prototype return records are temporary. Production returns will atomically reverse payment, stock and customer ledger entries.")
+        }
         if (successReturn != null) {
             val item = successReturn!!
             AlertDialog(

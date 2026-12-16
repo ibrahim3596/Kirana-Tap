@@ -1646,6 +1646,14 @@ class RoomRetailStore(
         _isAppLocked = false
     }
 
+    override suspend fun restoreVerifiedSnapshotAsync(snapshot: com.retailpos.app.security.BackupSnapshot) {
+        withContext(dbDispatcher) {
+            RoomBackupManager.restoreSnapshotAtomically(database, snapshot)
+        }
+        hydrateAsync(applyStartupLock = false)
+        _isAppLocked = false
+    }
+
     private fun rotateCheckoutToken(discount: Long, notice: String?) {
         runDb {
             val meta = database.cartDao().getCartMeta() ?: ActiveCartMetaEntity()

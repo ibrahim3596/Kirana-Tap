@@ -17,7 +17,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import java.util.Locale
 
 object UpiPaymentHelper {
     private val VPA_REGEX = Regex("^[a-zA-Z0-9._-]{2,256}@[a-zA-Z0-9]{2,64}$")
@@ -40,7 +39,7 @@ object UpiPaymentHelper {
             .appendQueryParameter("pn", payeeName.ifBlank { "Shop" })
             .appendQueryParameter("cu", "INR")
         if (amountPaise > 0L) {
-            val rupees = String.format(Locale.US, "%.2f", amountPaise / 100.0)
+            val rupees = java.math.BigDecimal.valueOf(amountPaise, 2).toPlainString()
             builder.appendQueryParameter("am", rupees)
         }
         if (transactionNote.isNotBlank()) {
