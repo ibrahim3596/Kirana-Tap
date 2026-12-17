@@ -396,12 +396,14 @@ class RetailMockStoreTest {
         val secondSale = requireNotNull(store.completeDemoSale("Udhaar", "c1"))
         assertEquals(45_300L, requireNotNull(store.customer("c1")).balancePaise)
 
-        assertTrue(store.collectPayment("c1", 35_300L))
+        assertTrue(store.collectPayment("c1", 35_300L, "UPI"))
         assertEquals(10_000L, requireNotNull(store.customer("c1")).balancePaise)
-        assertFalse(firstSale.id in store.paidCreditBillIds)
+        assertTrue("b3" in store.paidCreditBillIds)
+        assertTrue(firstSale.id in store.paidCreditBillIds)
         assertFalse(secondSale.id in store.paidCreditBillIds)
+        assertTrue(store.customerEntries.first().title.contains("UPI"))
 
-        assertTrue(store.markCreditBillPaid(firstSale.id))
+        assertTrue(store.markCreditBillPaid(secondSale.id))
 
         assertEquals(0L, requireNotNull(store.customer("c1")).balancePaise)
         assertTrue(firstSale.id in store.paidCreditBillIds)

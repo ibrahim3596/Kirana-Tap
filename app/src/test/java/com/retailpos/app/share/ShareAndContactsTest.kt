@@ -72,5 +72,37 @@ class ShareAndContactsTest {
         assertTrue(msg.contains("Ayesha Rao"))
         assertTrue(msg.contains("Sharma Kirana"))
         assertTrue(msg.contains("1,250"))
+        assertTrue(!msg.contains("upi://pay"))
+    }
+
+    @Test
+    fun formatUdhaarReminderIncludesUpiLinkAndOverdueDaysWhenValidVpa() {
+        val customer = DemoCustomer("c1", "Ayesha Rao", "9123456780", 125050L, "10 days ago")
+        val msg = BillShareFormatter.formatUdhaarReminder(
+            shopName = "Sharma Kirana",
+            customer = customer,
+            shopUpiVpa = "sharmakirana@okaxis",
+            overdueDays = 10,
+        )
+        assertTrue(msg.contains("(overdue 10 days)"))
+        assertTrue(msg.contains("Pay via UPI ID: sharmakirana@okaxis"))
+        assertTrue(msg.contains("upi://pay?"))
+        assertTrue(msg.contains("am=1250.50"))
+    }
+
+    @Test
+    fun formatUdhaarCollectionReceiptFormatsMethodAndRemainingBalance() {
+        val receipt = BillShareFormatter.formatUdhaarCollectionReceipt(
+            shopName = "Sharma Kirana",
+            customerName = "Ayesha Rao",
+            paidPaise = 50000L,
+            paymentMethod = "UPI",
+            remainingBalancePaise = 75050L,
+        )
+        assertTrue(receipt.contains("Ayesha Rao"))
+        assertTrue(receipt.contains("UPI"))
+        assertTrue(receipt.contains("Sharma Kirana"))
+        assertTrue(receipt.contains("500"))
+        assertTrue(receipt.contains("750.50"))
     }
 }

@@ -19,11 +19,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.retailpos.app.domain.RetailMoney
 import com.retailpos.app.ui.DemoBill
 import com.retailpos.app.ui.DemoCustomer
 import com.retailpos.app.ui.moneyPaise
 import com.retailpos.app.ui.quantityLabel
-import kotlin.math.roundToLong
 
 object BillShareFormatter {
     fun normalizeIndianPhone(raw: String): String? {
@@ -52,7 +52,7 @@ object BillShareFormatter {
             appendLine("Receipt: ${bill.number} · ${bill.dateLabel} ${bill.timeLabel}")
             appendLine("--------------------")
             bill.lines.forEach { line ->
-                val lineTotal = (line.unitPricePaise * line.quantity).roundToLong()
+                val lineTotal = RetailMoney.lineTotalPaise(line.unitPricePaise, line.quantity)
                 appendLine("${line.name} (${quantityLabel(line.quantity)} ${line.unit} × ${moneyPaise(line.unitPricePaise)}) = ${moneyPaise(lineTotal)}")
             }
             appendLine("--------------------")
@@ -74,8 +74,36 @@ object BillShareFormatter {
     fun formatUdhaarReminder(
         shopName: String,
         customer: DemoCustomer,
+        shopUpiVpa: String = "",
+        overdueDays: Int = 0,
+        amountPaise: Long = customer.balancePaise,
     ): String {
-        return "Hi ${customer.name}, gentle reminder from $shopName: your pending Udhaar balance is ${moneyPaise(customer.balancePaise)}. Please let us know when you can settle it. Thank you!"
+        val overdueText = if (overdueDays >= 7) " (overdue $overdueDays days)" else ""
+        return buildString {
+            append("Hi ${customer.name}, gentle reminder from $shopName: your pending Udhaar balance is ${moneyPaise(amountPaise)}$overdueText. Please let us know when you can settle it. Thank you!")
+            if (UpiPaymentHelper.isValidVpa(shopUpiVpa) && amountPaise > 0L) {
+                val cleanVpa = shopUpiVpa.trim()
+                val upiUri = UpiPaymentHelper.buildUpiPayUri(
+                    vpa = cleanVpa,
+                    payeeName = shopName,
+                    amountPaise = amountPaise,
+                    transactionNote = "Udhaar Settlement",
+                )
+                appendLine()
+                appendLine("Pay via UPI ID: $cleanVpa")
+                append("UPI Pay Link: $upiUri")
+            }
+        }
+    }
+
+    fun formatUdhaarCollectionReceipt(
+        shopName: String,
+        customerName: String,
+        paidPaise: Long,
+        paymentMethod: String,
+        remainingBalancePaise: Long,
+    ): String {
+        return "Thank you $customerName! Received ${moneyPaise(paidPaise)} via $paymentMethod at $shopName. Remaining Udhaar balance: ${moneyPaise(remainingBalancePaise)}."
     }
 }
 

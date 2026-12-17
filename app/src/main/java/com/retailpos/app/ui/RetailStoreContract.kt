@@ -95,7 +95,8 @@ interface RetailStoreContract {
     fun customerByPhone(phone: String): DemoCustomer?
     fun getOrCreateCustomerByPhone(phone: String, name: String = "Customer"): DemoCustomer?
     fun saveCustomer(name: String, phone: String): DemoCustomer?
-    fun collectPayment(customerId: String, amountPaise: Long): Boolean
+    fun collectPayment(customerId: String, amountPaise: Long, paymentMethod: String = "Cash"): Boolean
+    fun customerAging(customerId: String): com.retailpos.app.domain.UdhaarAgingSummary
     fun addExpense(title: String, category: String, amountPaise: Long, paymentMethod: String = "Cash"): Boolean
     fun makeJoiningCode(): String
     fun joinShop(code: String): Boolean

@@ -1627,6 +1627,8 @@ fun CustomerDetailPage(store: RetailStoreContract, customerId: String, onBack: (
     var name by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
     var payment by remember { mutableStateOf("") }
+    var collectionMethod by remember { mutableStateOf("Cash") }
+    var lastCollectionReceiptText by remember { mutableStateOf<String?>(null) }
     var reminderConfirmText by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
 
@@ -1651,19 +1653,79 @@ fun CustomerDetailPage(store: RetailStoreContract, customerId: String, onBack: (
                 }
             }
         } else if (customer != null) {
+            val aging = store.customerAging(customer.id)
             SurfaceCard {
                 Text(customer.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text(customer.phone, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("Outstanding balance", style = MaterialTheme.typography.labelLarge)
-                Text(moneyPaise(customer.balancePaise), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(moneyPaise(customer.balancePaise), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    if (customer.balancePaise > 0L && aging.label.isNotBlank()) {
+                        val tagTone = when (aging.bucket) {
+                            com.retailpos.app.domain.UdhaarAgingBucket.Critical30Plus -> TagTone.Danger
+                            com.retailpos.app.domain.UdhaarAgingBucket.Overdue -> TagTone.Warning
+                            else -> TagTone.Neutral
+                        }
+                        StatusTag(aging.label, tagTone)
+                    }
+                }
             }
             SurfaceCard {
                 Text("Record a collection", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)
+                ) {
+                    listOf("Cash", "UPI").forEach { option ->
+                        if (collectionMethod == option) Button(onClick = { collectionMethod = option }) { Text(option) }
+                        else OutlinedButton(onClick = { collectionMethod = option }) { Text(option) }
+                    }
+                }
+                if (customer.balancePaise > 0L) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)
+                    ) {
+                        if (customer.balancePaise >= 10_000L) {
+                            OutlinedButton(onClick = { payment = formatRupeesInput(10_000L) }) { Text("₹100") }
+                        }
+                        if (customer.balancePaise >= 50_000L) {
+                            OutlinedButton(onClick = { payment = formatRupeesInput(50_000L) }) { Text("₹500") }
+                        }
+                        OutlinedButton(onClick = { payment = formatRupeesInput(customer.balancePaise / 2L) }) { Text("50%") }
+                        OutlinedButton(onClick = { payment = formatRupeesInput(customer.balancePaise) }) { Text("Full") }
+                    }
+                }
                 FormField("Amount received (₹)", payment, { payment = it }, "0.00", numeric = true)
-                PrimaryAction("Record demo payment", Modifier.fillMaxWidth(), enabled = customer.balancePaise > 0) {
+                PrimaryAction(
+                    if (store.isPrototypePreview) "Record demo payment" else "Record payment",
+                    Modifier.fillMaxWidth(),
+                    enabled = customer.balancePaise > 0
+                ) {
                     val amount = rupeesToPaise(payment)
-                    if (amount == null || amount <= 0 || !store.collectPayment(customer.id, amount)) notice = "Enter an amount no greater than the outstanding balance."
-                    else { payment = ""; notice = "Demo collection recorded in temporary memory." }
+                    if (amount == null || amount <= 0 || !store.collectPayment(customer.id, amount, collectionMethod)) {
+                        lastCollectionReceiptText = null
+                        notice = "Enter an amount no greater than the outstanding balance."
+                    } else {
+                        val remaining = (customer.balancePaise - amount).coerceAtLeast(0L)
+                        lastCollectionReceiptText = BillShareFormatter.formatUdhaarCollectionReceipt(
+                            shopName = store.shopName,
+                            customerName = customer.name,
+                            paidPaise = amount,
+                            paymentMethod = collectionMethod,
+                            remainingBalancePaise = remaining,
+                        )
+                        payment = ""
+                        notice = if (store.isPrototypePreview) {
+                            "Demo collection recorded in temporary memory."
+                        } else {
+                            "Received ${moneyPaise(amount)} via $collectionMethod. Remaining balance: ${moneyPaise(remaining)}."
+                        }
+                    }
                 }
             }
             SurfaceCard {
@@ -1708,8 +1770,20 @@ fun CustomerDetailPage(store: RetailStoreContract, customerId: String, onBack: (
             SurfaceCard {
                 Text("WhatsApp reminder", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text("Prepare a reminder for ${customer.name} about ${moneyPaise(customer.balancePaise)} due.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (store.shopUpiVpa.isBlank()) {
+                    Text(
+                        "Add your Shop UPI ID in Settings to include a 1-tap UPI payment link.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 SecondaryAction("Send WhatsApp reminder", Modifier.fillMaxWidth()) {
-                    reminderConfirmText = BillShareFormatter.formatUdhaarReminder(store.shopName, customer)
+                    reminderConfirmText = BillShareFormatter.formatUdhaarReminder(
+                        shopName = store.shopName,
+                        customer = customer,
+                        shopUpiVpa = store.shopUpiVpa,
+                        overdueDays = aging.overdueDays,
+                    )
                 }
             }
         } else {
@@ -1734,12 +1808,32 @@ fun CustomerDetailPage(store: RetailStoreContract, customerId: String, onBack: (
                 },
             )
         }
-        if (notice != null) AlertDialog(
-            onDismissRequest = { notice = null },
-            title = { Text("Customer update") },
-            text = { Text(notice.orEmpty()) },
-            confirmButton = { TextButton(onClick = { notice = null }) { Text("OK") } }
-        )
+        if (notice != null) {
+            val receiptText = lastCollectionReceiptText
+            AlertDialog(
+                onDismissRequest = {
+                    notice = null
+                    lastCollectionReceiptText = null
+                },
+                title = { Text("Customer update") },
+                text = { Text(notice.orEmpty()) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        notice = null
+                        lastCollectionReceiptText = null
+                    }) { Text("OK") }
+                },
+                dismissButton = if (receiptText != null && customer != null) {
+                    {
+                        TextButton(onClick = {
+                            notice = null
+                            lastCollectionReceiptText = null
+                            WhatsAppShareHelper.shareText(context, receiptText, customer.phone)
+                        }) { Text("Share on WhatsApp") }
+                    }
+                } else null
+            )
+        }
     }
 }
 

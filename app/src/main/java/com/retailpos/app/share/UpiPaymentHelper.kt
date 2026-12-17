@@ -32,23 +32,24 @@ object UpiPaymentHelper {
     ): String {
         val cleanVpa = vpa.trim()
         require(isValidVpa(cleanVpa)) { "Invalid UPI VPA: $cleanVpa" }
-        val builder = Uri.Builder()
-            .scheme("upi")
-            .authority("pay")
-            .appendQueryParameter("pa", cleanVpa)
-            .appendQueryParameter("pn", payeeName.ifBlank { "Shop" })
-            .appendQueryParameter("cu", "INR")
-        if (amountPaise > 0L) {
-            val rupees = java.math.BigDecimal.valueOf(amountPaise, 2).toPlainString()
-            builder.appendQueryParameter("am", rupees)
+        val params = buildList {
+            add("pa" to cleanVpa)
+            add("pn" to payeeName.ifBlank { "Shop" })
+            add("cu" to "INR")
+            if (amountPaise > 0L) {
+                add("am" to java.math.BigDecimal.valueOf(amountPaise, 2).toPlainString())
+            }
+            if (transactionNote.isNotBlank()) {
+                add("tn" to transactionNote)
+            }
+            if (transactionRef.isNotBlank()) {
+                add("tr" to transactionRef)
+            }
         }
-        if (transactionNote.isNotBlank()) {
-            builder.appendQueryParameter("tn", transactionNote)
+        val query = params.joinToString("&") { (key, value) ->
+            "$key=${java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")}"
         }
-        if (transactionRef.isNotBlank()) {
-            builder.appendQueryParameter("tr", transactionRef)
-        }
-        return builder.build().toString()
+        return "upi://pay?$query"
     }
 
     fun launchUpiApp(context: Context, upiUri: String): Boolean {

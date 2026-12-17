@@ -1219,7 +1219,8 @@ class RoomRetailStore(
         return model
     }
 
-    override fun collectPayment(customerId: String, amountPaise: Long): Boolean {
+    override fun collectPayment(customerId: String, amountPaise: Long, paymentMethod: String): Boolean {
+        if (paymentMethod !in listOf("Cash", "UPI")) return false
         val now = nowProvider()
         var ok = false
         runDb {
@@ -1235,21 +1236,58 @@ class RoomRetailStore(
                         id = "ce_${UUID.randomUUID()}",
                         customerId = customerId,
                         kind = "Collection",
-                        title = "Payment received",
+                        title = "Payment received ($paymentMethod)",
                         amountPaise = -amountPaise,
                         billNumber = null,
                         createdAtEpochMs = now,
                         sortOrder = database.customerDao().maxLedgerSortOrder() + 1L
                     )
                 )
+                val unpaidBills = database.saleDao().getAllSalesWithLines()
+                    .map { it.bill }
+                    .filter { it.customerId == customerId && it.method == "Udhaar" && !it.isCreditPaid }
+                    .sortedBy { it.createdAtEpochMs }
                 if (newBalance == 0L) {
                     database.saleDao().markCustomerCreditBillsPaid(customerId)
+                    unpaidBills.forEach { bill ->
+                        outboxWriter.enqueueSaleBill(bill.copy(isCreditPaid = true))
+                    }
+                } else {
+                    val unpaidBillsTotal = unpaidBills.sumOf { it.totalPaise }
+                    var alreadyCoveredPaise = (unpaidBillsTotal - newBalance).coerceAtLeast(0L)
+                    for (bill in unpaidBills) {
+                        if (alreadyCoveredPaise >= bill.totalPaise) {
+                            database.saleDao().markBillPaid(bill.id)
+                            outboxWriter.enqueueSaleBill(bill.copy(isCreditPaid = true))
+                            alreadyCoveredPaise -= bill.totalPaise
+                        } else {
+                            break
+                        }
+                    }
                 }
                 ok = true
             }
         }
         if (ok) hydrateFromDatabase(applyStartupLock = false)
         return ok
+    }
+
+    override fun customerAging(customerId: String): com.retailpos.app.domain.UdhaarAgingSummary {
+        val cust = customer(customerId)
+            ?: return com.retailpos.app.domain.UdhaarAgingPolicy.evaluate(0L, null, nowProvider())
+        val oldestUnpaidBillEpoch = bills
+            .filter { it.customerId == customerId && it.method == "Udhaar" && it.id !in paidCreditBillIds }
+            .mapNotNull { billEpochById[it.id] }
+            .minOrNull()
+        val oldestPositiveEntryEpoch = customerEntries
+            .filter { it.customerId == customerId && it.amountPaise > 0L }
+            .mapNotNull { entryEpochById[it.id] }
+            .minOrNull()
+        return com.retailpos.app.domain.UdhaarAgingPolicy.evaluate(
+            balancePaise = cust.balancePaise,
+            oldestUnpaidEpochMs = oldestUnpaidBillEpoch ?: oldestPositiveEntryEpoch,
+            nowEpochMs = nowProvider()
+        )
     }
 
     override fun addExpense(title: String, category: String, amountPaise: Long, paymentMethod: String): Boolean {
@@ -1310,8 +1348,15 @@ class RoomRetailStore(
                     )
                 )
                 database.saleDao().markBillPaid(billId)
+                outboxWriter.enqueueSaleBill(sale.copy(isCreditPaid = true))
                 if (newBalance == 0L) {
+                    val remainingUnpaid = database.saleDao().getAllSalesWithLines()
+                        .map { it.bill }
+                        .filter { it.customerId == sale.customerId && it.method == "Udhaar" && !it.isCreditPaid && it.id != billId }
                     database.saleDao().markCustomerCreditBillsPaid(sale.customerId)
+                    remainingUnpaid.forEach { other ->
+                        outboxWriter.enqueueSaleBill(other.copy(isCreditPaid = true))
+                    }
                 }
                 ok = true
             }

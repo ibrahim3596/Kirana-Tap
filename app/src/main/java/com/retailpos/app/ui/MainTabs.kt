@@ -1059,6 +1059,7 @@ fun MySalesTab(
     var segment by remember { mutableStateOf(SalesSegment.Sales) }
     var reportRange by remember { mutableStateOf("Today") }
     var showBills by remember { mutableStateOf(true) }
+    var udhaarFilter by remember { mutableStateOf("All") }
     var reminderCustomer by remember { mutableStateOf<DemoCustomer?>(null) }
     var pendingCsv by remember { mutableStateOf<String?>(null) }
     var exportNotice by remember { mutableStateOf<String?>(null) }
@@ -1267,11 +1268,21 @@ fun MySalesTab(
             }
 
             SalesSegment.Udhaar -> {
+                val customerAgings = store.customers.associate { it.id to store.customerAging(it.id) }
+                val overdue7dCustomers = store.customers.filter {
+                    it.balancePaise > 0L && (customerAgings[it.id]?.overdueDays ?: 0) >= 7
+                }
+                val overdue7dTotalPaise = overdue7dCustomers.sumOf { it.balancePaise }
+                val dueCount = store.customers.count { it.balancePaise > 0L }
                 item {
                     MetricCard(
                         label = "Total Udhaar Receivable",
                         value = moneyPaise(store.totalReceivablePaise()),
-                        supporting = "${store.customers.count { it.balancePaise > 0L }} customers with balance",
+                        supporting = if (overdue7dTotalPaise > 0L) {
+                            "$dueCount customers · ${moneyPaise(overdue7dTotalPaise)} overdue 7d+"
+                        } else {
+                            "$dueCount customers with balance"
+                        },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -1296,14 +1307,55 @@ fun MySalesTab(
                         }
                     }
                 }
-                val matchingCustomers = store.customers.filter {
-                    val q = store.searchQuery.trim()
-                    q.isBlank() || it.name.contains(q, true) || it.phone.contains(q)
+                item {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)
+                    ) {
+                        listOf("All", "Overdue 7d+", "30d+").forEach { option ->
+                            val active = udhaarFilter == option
+                            Surface(
+                                onClick = { udhaarFilter = option },
+                                shape = CircleShape,
+                                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                )
+                            ) {
+                                Text(
+                                    option,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
                 }
+                val matchingCustomers = store.customers
+                    .filter {
+                        val q = store.searchQuery.trim()
+                        val matchesQuery = q.isBlank() || it.name.contains(q, true) || it.phone.contains(q)
+                        val aging = customerAgings[it.id]
+                        val matchesFilter = when (udhaarFilter) {
+                            "Overdue 7d+" -> it.balancePaise > 0L && (aging?.overdueDays ?: 0) >= 7
+                            "30d+" -> it.balancePaise > 0L && aging?.bucket == com.retailpos.app.domain.UdhaarAgingBucket.Critical30Plus
+                            else -> true
+                        }
+                        matchesQuery && matchesFilter
+                    }
+                    .sortedWith(
+                        compareByDescending<DemoCustomer> { it.balancePaise > 0L }
+                            .thenByDescending { customerAgings[it.id]?.overdueDays ?: 0 }
+                            .thenByDescending { it.balancePaise }
+                    )
                 if (matchingCustomers.isEmpty()) {
                     item { EmptyPanel("No customers found", "Tap + Add to create a customer Udhaar account.") }
                 } else {
                     items(matchingCustomers, key = { it.id }) { customer ->
+                        val aging = customerAgings[customer.id] ?: store.customerAging(customer.id)
                         SurfaceCard {
                             Row(
                                 modifier = Modifier
@@ -1329,7 +1381,12 @@ fun MySalesTab(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    StatusTag("Payment pending", TagTone.Warning)
+                                    val tagTone = when (aging.bucket) {
+                                        com.retailpos.app.domain.UdhaarAgingBucket.Critical30Plus -> TagTone.Danger
+                                        com.retailpos.app.domain.UdhaarAgingBucket.Overdue -> TagTone.Warning
+                                        else -> TagTone.Neutral
+                                    }
+                                    StatusTag(aging.label.ifBlank { "Payment pending" }, tagTone)
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         TextButton(onClick = { reminderCustomer = customer }) { Text("WhatsApp") }
                                         TextButton(onClick = { onCustomer(customer.id) }) { Text("Settle") }
@@ -1384,16 +1441,35 @@ fun MySalesTab(
     }
 
     reminderCustomer?.let { customer ->
+        val reminderText = com.retailpos.app.share.BillShareFormatter.formatUdhaarReminder(
+            shopName = store.shopName,
+            customer = customer,
+            shopUpiVpa = store.shopUpiVpa,
+            overdueDays = store.customerAging(customer.id).overdueDays,
+        )
         AlertDialog(
             onDismissRequest = { reminderCustomer = null },
             title = { Text("WhatsApp reminder") },
             text = {
-                Text(
-                    "Hi ${customer.name}, your current outstanding shop balance is ${moneyPaise(customer.balancePaise)}. Please let us know when you can settle it."
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(reminderText)
+                    if (store.shopUpiVpa.isBlank()) {
+                        Text(
+                            "Tip: Add your Shop UPI ID in Settings to include a 1-tap UPI payment link.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             },
             confirmButton = {
-                TextButton(onClick = { reminderCustomer = null }) { Text("Close") }
+                TextButton(onClick = {
+                    reminderCustomer = null
+                    com.retailpos.app.share.WhatsAppShareHelper.shareText(context, reminderText, customer.phone)
+                }) { Text("Open WhatsApp") }
+            },
+            dismissButton = {
+                TextButton(onClick = { reminderCustomer = null }) { Text("Cancel") }
             }
         )
     }

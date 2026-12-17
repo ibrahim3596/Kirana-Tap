@@ -129,4 +129,43 @@ class DomainPoliciesTest {
         // 19.99 rupees -> 1999 paise without float drift
         assertEquals(1999L, RetailMoney.parseRupeesToPaise("19.99"))
     }
+
+    @Test
+    fun udhaarAgingPolicyClassifiesSettledCurrentOverdueAndCriticalBuckets() {
+        val dayMs = 86_400_000L
+        val now = 1_764_650_000_000L
+
+        val settled = UdhaarAgingPolicy.evaluate(0L, now - 40 * dayMs, now)
+        assertEquals(UdhaarAgingBucket.Settled, settled.bucket)
+        assertEquals(0, settled.overdueDays)
+        assertEquals("", settled.label)
+
+        val unknownEpoch = UdhaarAgingPolicy.evaluate(5000L, null, now)
+        assertEquals(UdhaarAgingBucket.Current, unknownEpoch.bucket)
+        assertEquals("Due today", unknownEpoch.label)
+
+        val today = UdhaarAgingPolicy.evaluate(5000L, now - 10_000L, now)
+        assertEquals(UdhaarAgingBucket.Current, today.bucket)
+        assertEquals(0, today.overdueDays)
+        assertEquals("Due today", today.label)
+
+        val day7 = UdhaarAgingPolicy.evaluate(5000L, now - 7 * dayMs, now)
+        assertEquals(UdhaarAgingBucket.Current, day7.bucket)
+        assertEquals(7, day7.overdueDays)
+        assertEquals("Due · 7d", day7.label)
+
+        val day8 = UdhaarAgingPolicy.evaluate(5000L, now - 8 * dayMs, now)
+        assertEquals(UdhaarAgingBucket.Overdue, day8.bucket)
+        assertEquals(8, day8.overdueDays)
+        assertEquals("Overdue · 8d", day8.label)
+
+        val day30 = UdhaarAgingPolicy.evaluate(5000L, now - 30 * dayMs, now)
+        assertEquals(UdhaarAgingBucket.Overdue, day30.bucket)
+        assertEquals("Overdue · 30d", day30.label)
+
+        val day31 = UdhaarAgingPolicy.evaluate(5000L, now - 31 * dayMs, now)
+        assertEquals(UdhaarAgingBucket.Critical30Plus, day31.bucket)
+        assertEquals(31, day31.overdueDays)
+        assertEquals("30d+ overdue · 31d", day31.label)
+    }
 }

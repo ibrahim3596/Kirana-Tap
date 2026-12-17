@@ -586,7 +586,8 @@ class RetailMockStore : RetailStoreContract {
         }
     }
 
-    override fun collectPayment(customerId: String, amountPaise: Long): Boolean {
+    override fun collectPayment(customerId: String, amountPaise: Long, paymentMethod: String): Boolean {
+        if (paymentMethod !in listOf("Cash", "UPI")) return false
         val index = customers.indexOfFirst { it.id == customerId }
         if (index < 0 || amountPaise <= 0 || amountPaise > customers[index].balancePaise) return false
         val newBalance = customers[index].balancePaise - amountPaise
@@ -594,9 +595,44 @@ class RetailMockStore : RetailStoreContract {
             balancePaise = newBalance,
             lastActivity = "Payment received just now"
         )
-        customerEntries.add(0, DemoCustomerEntry("ce${System.nanoTime()}", customerId, "Collection", "Payment received", -amountPaise, "Today · just now"))
-        if (newBalance == 0L) markAllCreditOrdersPaid(customerId)
+        customerEntries.add(0, DemoCustomerEntry("ce${System.nanoTime()}", customerId, "Collection", "Payment received ($paymentMethod)", -amountPaise, "Today · just now"))
+        if (newBalance == 0L) {
+            markAllCreditOrdersPaid(customerId)
+        } else {
+            val unpaid = bills
+                .filter { it.customerId == customerId && it.method == "Udhaar" && it.id !in paidCreditBillIds }
+                .asReversed()
+            var covered = (unpaid.sumOf { it.totalPaise } - newBalance).coerceAtLeast(0L)
+            for (sale in unpaid) {
+                if (covered >= sale.totalPaise) {
+                    if (sale.id !in paidCreditBillIds) paidCreditBillIds.add(sale.id)
+                    covered -= sale.totalPaise
+                } else {
+                    break
+                }
+            }
+        }
         return true
+    }
+
+    override fun customerAging(customerId: String): com.retailpos.app.domain.UdhaarAgingSummary {
+        val cust = customer(customerId)
+            ?: return com.retailpos.app.domain.UdhaarAgingPolicy.evaluate(0L, null, System.currentTimeMillis())
+        val now = System.currentTimeMillis()
+        val millisPerDay = 86_400_000L
+        val oldestLabel = bills
+            .lastOrNull { it.customerId == customerId && it.method == "Udhaar" && it.id !in paidCreditBillIds }
+            ?.dateLabel ?: cust.lastActivity
+        val epochMs = when {
+            oldestLabel.contains("Today", ignoreCase = true) -> now
+            oldestLabel.contains("Yesterday", ignoreCase = true) -> now - millisPerDay
+            else -> now
+        }
+        return com.retailpos.app.domain.UdhaarAgingPolicy.evaluate(
+            balancePaise = cust.balancePaise,
+            oldestUnpaidEpochMs = epochMs,
+            nowEpochMs = now
+        )
     }
 
     
