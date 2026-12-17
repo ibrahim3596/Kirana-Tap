@@ -83,4 +83,113 @@ class UpiAndExportTest {
         assertTrue(udhaarCsv.contains("9876543210"))
         assertTrue(udhaarCsv.contains("54.00"))
     }
+
+    @Test
+    fun escPosReceiptEncoder58mmAnd80mmRespectsLineWidthsAsciiAndCommands() {
+        val customer = DemoCustomer("c1", "Ramesh Verma", "9876543210", 0L, "Today")
+        val bill = DemoBill(
+            id = "b1",
+            number = "INV-2026-009",
+            dateLabel = "17 Dec",
+            timeLabel = "07:15 PM",
+            method = "UPI",
+            customerId = "c1",
+            lines = listOf(
+                DemoBillLine("p1", "Tata Salt Iodized Vacuum Evaporated 1kg Pack", 2.0, "pc", 2800L, 2400L),
+                DemoBillLine("p2", "Loose Toor Dal Premium", 1.5, "kg", 5550L, 4800L),
+            ),
+            discountPaise = 125L,
+            totalPaise = 13800L,
+            profitPaise = 1800L,
+        )
+
+        val bytes58 = EscPosReceiptEncoder.encodeReceipt(
+            shopName = "Sharma Kirana — Main Market",
+            shopPhone = "9811122233",
+            receiptHeader = "Thank you for visiting ₹",
+            receiptFooter = "Visit again!",
+            bill = bill,
+            customer = customer,
+            paperWidth = ThermalPaperWidth.MM58,
+        )
+
+        assertEscPosFrameAndLines(bytes58, maxCharsPerLine = 32)
+        val ascii58 = extractPrintableAscii(bytes58)
+        assertTrue(ascii58.contains("Rs.56"))
+        assertTrue(ascii58.contains("Rs.83.25"))
+        assertTrue(ascii58.contains("-Rs.1.25"))
+        assertTrue(ascii58.contains("Rs.138"))
+        assertFalse(ascii58.contains("₹"))
+
+        val bytes80 = EscPosReceiptEncoder.encodeReceipt(
+            shopName = "Sharma Kirana — Main Market",
+            shopPhone = "9811122233",
+            receiptHeader = "",
+            receiptFooter = "Visit again!",
+            bill = bill,
+            customer = customer,
+            paperWidth = ThermalPaperWidth.MM80,
+        )
+        assertEscPosFrameAndLines(bytes80, maxCharsPerLine = 48)
+
+        val testBytes = EscPosReceiptEncoder.encodeTestPrint("Sharma Kirana", ThermalPaperWidth.MM58)
+        assertEscPosFrameAndLines(testBytes, maxCharsPerLine = 32)
+        assertTrue(extractPrintableAscii(testBytes).contains("THERMAL PRINTER TEST (58mm)"))
+    }
+
+    private fun assertEscPosFrameAndLines(payload: ByteArray, maxCharsPerLine: Int) {
+        // Starts with ESC @ (0x1B, 0x40)
+        assertTrue(payload.size > 10)
+        assertEquals(0x1B.toByte(), payload[0])
+        assertEquals(0x40.toByte(), payload[1])
+        // Ends with partial cut GS V 66 0 (0x1D, 0x56, 0x42, 0x00)
+        val n = payload.size
+        assertEquals(0x1D.toByte(), payload[n - 4])
+        assertEquals(0x56.toByte(), payload[n - 3])
+        assertEquals(0x42.toByte(), payload[n - 2])
+        assertEquals(0x00.toByte(), payload[n - 1])
+
+        // No non-ASCII bytes anywhere
+        for (b in payload) {
+            val unsigned = b.toInt() and 0xFF
+            assertTrue("Non-ASCII byte $unsigned found", unsigned <= 0x7E)
+        }
+
+        // Every printed text line fits within maxCharsPerLine
+        val lines = extractPrintableAscii(payload).split('\n')
+        for (line in lines) {
+            assertTrue(
+                "Line exceeded $maxCharsPerLine chars (${line.length}): '$line'",
+                line.length <= maxCharsPerLine,
+            )
+        }
+    }
+
+    private fun extractPrintableAscii(payload: ByteArray): String {
+        val sb = StringBuilder()
+        var i = 0
+        while (i < payload.size) {
+            val b = payload[i].toInt() and 0xFF
+            when {
+                b == 0x1B -> {
+                    // ESC @ (2 bytes) or ESC a n / ESC E n (3 bytes)
+                    i += if (i + 1 < payload.size && (payload[i + 1].toInt() and 0xFF) == 0x40) 2 else 3
+                }
+                b == 0x1D -> {
+                    // GS V 66 0 (4 bytes)
+                    i += 4
+                }
+                b == 0x0A -> {
+                    sb.append('\n')
+                    i++
+                }
+                b in 0x20..0x7E -> {
+                    sb.append(b.toChar())
+                    i++
+                }
+                else -> i++
+            }
+        }
+        return sb.toString()
+    }
 }

@@ -1,5 +1,6 @@
 package com.retailpos.app.ui
 
+import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -24,6 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
@@ -67,10 +70,13 @@ import com.retailpos.app.data.GlobalCatalogEntry
 import com.retailpos.app.data.GlobalCatalogRepository
 import com.retailpos.app.domain.RetailMoney
 import com.retailpos.app.domain.RetailUnits
+import com.retailpos.app.share.BillShareFormatter
+import com.retailpos.app.share.PickContactButton
 import com.retailpos.app.share.ReportCsvExporter
 import com.retailpos.app.share.ReportCsvKind
 import com.retailpos.app.share.UpiPaymentHelper
 import com.retailpos.app.share.UpiQrCodeView
+import com.retailpos.app.share.WhatsAppShareHelper
 import com.retailpos.app.ui.theme.RetailRadii
 import com.retailpos.app.ui.theme.RetailSpacing
 import kotlin.math.roundToLong
@@ -164,9 +170,13 @@ fun MyShopTab(
 ) {
     val context = LocalContext.current
     val globalCatalog = remember(context) { GlobalCatalogRepository.getInstance(context) }
+    val localPrefs = remember(context) { context.getSharedPreferences("retailpos_local_prefs", Context.MODE_PRIVATE) }
     var segment by remember { mutableStateOf(ShopSegment.Items) }
     var filter by remember { mutableStateOf(ShopFilter.All) }
     var showAddMenu by remember { mutableStateOf(false) }
+    var showReorderDialog by remember { mutableStateOf(false) }
+    var distributorPhone by remember { mutableStateOf(localPrefs.getString("distributor_phone", "").orEmpty()) }
+    var reorderNotice by remember { mutableStateOf<String?>(null) }
     var globalMatches by remember { mutableStateOf<List<GlobalCatalogEntry>>(emptyList()) }
 
     LaunchedEffect(store.searchQuery, segment) {
@@ -180,6 +190,7 @@ fun MyShopTab(
 
     val pendingList = store.pendingProducts()
     val allItems = store.filteredProducts()
+    val lowStock = store.lowStockProducts()
     val filteredItems = remember(allItems, filter) {
         when (filter) {
             ShopFilter.All -> allItems
@@ -323,6 +334,18 @@ fun MyShopTab(
                 }
             }
 
+            if (lowStock.isNotEmpty()) {
+                item {
+                    SecondaryAction(
+                        "WhatsApp Reorder (${lowStock.size})",
+                        Modifier.fillMaxWidth(),
+                    ) {
+                        distributorPhone = localPrefs.getString("distributor_phone", "").orEmpty()
+                        showReorderDialog = true
+                    }
+                }
+            }
+
             if (filteredItems.isEmpty() && globalMatches.isEmpty()) {
                 item {
                     EmptyPanel(
@@ -434,6 +457,81 @@ fun MyShopTab(
         }
 
         item { Spacer(Modifier.height(12.dp)) }
+    }
+
+    if (showReorderDialog) {
+        val reorderText = BillShareFormatter.formatDistributorReorderList(
+            shopName = store.shopName,
+            shopPhone = store.shopPhone,
+            lowStockProducts = lowStock,
+        )
+        AlertDialog(
+            onDismissRequest = { showReorderDialog = false },
+            title = { Text("Distributor WhatsApp Reorder") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = distributorPhone,
+                        onValueChange = { distributorPhone = it.filter(Char::isDigit).take(10) },
+                        label = { Text("Distributor phone (optional)") },
+                        placeholder = { Text("10-digit mobile number") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    PickContactButton(
+                        label = "Pick distributor contact",
+                        modifier = Modifier.fillMaxWidth(),
+                        onPicked = { _, pickedPhone -> distributorPhone = pickedPhone },
+                        onError = { reorderNotice = it },
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 220.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        Text(reorderText, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val validPhone = if (distributorPhone.isBlank()) {
+                            null
+                        } else {
+                            BillShareFormatter.normalizeIndianPhone(distributorPhone)
+                        }
+                        if (distributorPhone.isNotBlank() && validPhone == null) {
+                            reorderNotice = "Enter a valid 10-digit Indian mobile number or leave blank to choose in WhatsApp."
+                        } else {
+                            if (validPhone != null) {
+                                localPrefs.edit().putString("distributor_phone", validPhone).apply()
+                            }
+                            showReorderDialog = false
+                            if (!WhatsAppShareHelper.shareText(context, reorderText, validPhone)) {
+                                reorderNotice = "No sharing app is available on this device."
+                            }
+                        }
+                    }
+                ) { Text("Open WhatsApp") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showReorderDialog = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (reorderNotice != null) {
+        AlertDialog(
+            onDismissRequest = { reorderNotice = null },
+            title = { Text("WhatsApp Reorder") },
+            text = { Text(reorderNotice.orEmpty()) },
+            confirmButton = {
+                TextButton(onClick = { reorderNotice = null }) { Text("OK") }
+            },
+        )
     }
 }
 

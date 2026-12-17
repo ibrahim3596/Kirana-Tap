@@ -22,8 +22,11 @@ import androidx.compose.ui.unit.dp
 import com.retailpos.app.domain.RetailMoney
 import com.retailpos.app.ui.DemoBill
 import com.retailpos.app.ui.DemoCustomer
+import com.retailpos.app.ui.DemoProduct
 import com.retailpos.app.ui.moneyPaise
 import com.retailpos.app.ui.quantityLabel
+import kotlin.math.ceil
+import kotlin.math.round
 
 object BillShareFormatter {
     fun normalizeIndianPhone(raw: String): String? {
@@ -104,6 +107,41 @@ object BillShareFormatter {
         remainingBalancePaise: Long,
     ): String {
         return "Thank you $customerName! Received ${moneyPaise(paidPaise)} via $paymentMethod at $shopName. Remaining Udhaar balance: ${moneyPaise(remainingBalancePaise)}."
+    }
+
+    fun formatDistributorReorderList(
+        shopName: String,
+        shopPhone: String,
+        lowStockProducts: List<DemoProduct>,
+    ): String {
+        val sorted = lowStockProducts.sortedWith(
+            compareBy<DemoProduct>(
+                { if (it.stock <= 0.0) 0 else 1 },
+                { it.stock },
+                { it.name.lowercase() },
+            )
+        )
+        return buildString {
+            appendLine("*Order Request — $shopName*")
+            if (shopPhone.isNotBlank()) {
+                appendLine("Phone: ${shopPhone.trim()}")
+            }
+            appendLine()
+            sorted.forEachIndexed { index, product ->
+                val target = (product.lowStockAt * 2.0).coerceAtLeast(if (product.unit == "pc") 5.0 else 1.0)
+                val rawNeed = (target - product.stock).coerceAtLeast(if (product.unit == "pc") 1.0 else 0.5)
+                val suggestedQty = if (product.unit == "pc") {
+                    ceil(rawNeed)
+                } else {
+                    (round(rawNeed * 2.0) / 2.0).coerceAtLeast(0.5)
+                }
+                val variantSuffix = if (product.variant.isNotBlank()) " (${product.variant.trim()})" else ""
+                val stockText = quantityLabel(product.stock.coerceAtLeast(0.0))
+                appendLine("${index + 1}. ${product.name}$variantSuffix — Order ${quantityLabel(suggestedQty)} ${product.unit} (Stock: $stockText ${product.unit})")
+            }
+            appendLine()
+            append("Please confirm availability and rates. Thank you!")
+        }.trim()
     }
 }
 

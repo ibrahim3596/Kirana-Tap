@@ -3,7 +3,9 @@ package com.retailpos.app.share
 import com.retailpos.app.ui.DemoBill
 import com.retailpos.app.ui.DemoBillLine
 import com.retailpos.app.ui.DemoCustomer
+import com.retailpos.app.ui.DemoProduct
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -104,5 +106,71 @@ class ShareAndContactsTest {
         assertTrue(receipt.contains("Sharma Kirana"))
         assertTrue(receipt.contains("500"))
         assertTrue(receipt.contains("750.50"))
+    }
+
+    @Test
+    fun formatDistributorReorderListSortsOutOfStockFirstAndComputesSuggestedQuantities() {
+        val products = listOf(
+            DemoProduct(
+                id = "p1",
+                name = "Maggi 2-Minute Noodles",
+                brand = "Nestle",
+                barcode = "8901058000290",
+                unit = "pc",
+                sellingPricePaise = 1400L,
+                unitCostPaise = 1200L,
+                stock = 2.0,
+                lowStockAt = 6.0,
+                image = "",
+                category = "Snacks",
+                variant = "70 g",
+            ),
+            DemoProduct(
+                id = "p2",
+                name = "Aashirvaad Atta",
+                brand = "ITC",
+                barcode = "8901725123456",
+                unit = "kg",
+                sellingPricePaise = 4200L,
+                unitCostPaise = 3600L,
+                stock = 0.0,
+                lowStockAt = 2.0,
+                image = "",
+                category = "Staples",
+            ),
+            DemoProduct(
+                id = "p3",
+                name = "Parle-G",
+                brand = "Parle",
+                barcode = "8901719100017",
+                unit = "pc",
+                sellingPricePaise = 1000L,
+                unitCostPaise = 850L,
+                stock = 1.0,
+                lowStockAt = 2.0,
+                image = "",
+                category = "Biscuits",
+            ),
+        )
+
+        val text = BillShareFormatter.formatDistributorReorderList(
+            shopName = "Sharma Kirana",
+            shopPhone = "9876543210",
+            lowStockProducts = products,
+        )
+
+        assertTrue(text.contains("*Order Request — Sharma Kirana*"))
+        assertTrue(text.contains("Phone: 9876543210"))
+        assertTrue(text.contains("1. Aashirvaad Atta — Order 4 kg (Stock: 0 kg)"))
+        assertTrue(text.contains("2. Parle-G — Order 4 pc (Stock: 1 pc)"))
+        assertTrue(text.contains("3. Maggi 2-Minute Noodles (70 g) — Order 10 pc (Stock: 2 pc)"))
+        assertTrue(text.endsWith("Please confirm availability and rates. Thank you!"))
+
+        val withoutPhone = BillShareFormatter.formatDistributorReorderList(
+            shopName = "Sharma Kirana",
+            shopPhone = "",
+            lowStockProducts = listOf(products[1]),
+        )
+        assertFalse(withoutPhone.contains("Phone:"))
     }
 }

@@ -1,6 +1,8 @@
 package com.retailpos.app.ui
 
+import android.Manifest
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -61,8 +63,13 @@ import androidx.compose.ui.unit.dp
 import com.retailpos.app.security.BackupCryptoCodec
 import com.retailpos.app.security.BackupFormatException
 import com.retailpos.app.share.BillShareFormatter
+import com.retailpos.app.share.BluetoothThermalPrinterHelper
+import com.retailpos.app.share.EscPosReceiptEncoder
+import com.retailpos.app.share.PairedPrinter
 import com.retailpos.app.share.PickContactButton
+import com.retailpos.app.share.PrinterConfig
 import com.retailpos.app.share.ReceiptPrintHelper
+import com.retailpos.app.share.ThermalPaperWidth
 import com.retailpos.app.share.UpiPaymentHelper
 import com.retailpos.app.share.UpiQrCodeView
 import com.retailpos.app.share.WhatsAppShareHelper
@@ -281,6 +288,22 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
     var restoreUri by remember { mutableStateOf<Uri?>(null) }
     var backupBusy by remember { mutableStateOf(false) }
     var backupError by remember { mutableStateOf<String?>(null) }
+    var printerConfig by remember { mutableStateOf(BluetoothThermalPrinterHelper.loadConfig(context)) }
+    var showPrinterPicker by remember { mutableStateOf(false) }
+    var pairedPrinters by remember { mutableStateOf<List<PairedPrinter>>(emptyList()) }
+    var printerBusy by remember { mutableStateOf(false) }
+
+    val bluetoothPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            pairedPrinters = BluetoothThermalPrinterHelper.listPairedPrinters(context)
+            showPrinterPicker = true
+        } else {
+            noticeTitle = "Bluetooth permission"
+            notice = "Allow Nearby devices permission to list and connect to paired Bluetooth printers."
+        }
+    }
 
     val createBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/octet-stream")
@@ -352,6 +375,79 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
                     noticeTitle = "Preferences saved"
                     notice = "Receipt header, footer, and shop UPI ID saved locally."
                 }
+            }
+        }
+        SurfaceCard {
+            SectionTitle("Thermal printer")
+            Text(
+                if (printerConfig.isConfigured) {
+                    "${printerConfig.name} (${printerConfig.address})"
+                } else {
+                    "No Bluetooth printer selected"
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ThermalPaperWidth.entries.forEach { width ->
+                    val selected = printerConfig.paperWidth == width
+                    if (selected) {
+                        Button(
+                            onClick = {
+                                val updated = printerConfig.copy(paperWidth = width)
+                                printerConfig = updated
+                                BluetoothThermalPrinterHelper.saveConfig(context, updated)
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("${width.mm}mm")
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = {
+                                val updated = printerConfig.copy(paperWidth = width)
+                                printerConfig = updated
+                                BluetoothThermalPrinterHelper.saveConfig(context, updated)
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("${width.mm}mm")
+                        }
+                    }
+                }
+            }
+            SecondaryAction("Select paired printer", Modifier.fillMaxWidth()) {
+                if (!BluetoothThermalPrinterHelper.hasConnectPermission(context) &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                ) {
+                    bluetoothPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                } else {
+                    pairedPrinters = BluetoothThermalPrinterHelper.listPairedPrinters(context)
+                    showPrinterPicker = true
+                }
+            }
+            OutlinedButton(
+                onClick = {
+                    printerBusy = true
+                    coroutineScope.launch {
+                        val payload = EscPosReceiptEncoder.encodeTestPrint(store.shopName, printerConfig.paperWidth)
+                        val result = BluetoothThermalPrinterHelper.printBytes(context, printerConfig.address, payload)
+                        printerBusy = false
+                        noticeTitle = if (result.isSuccess) "Test print sent" else "Print failed"
+                        notice = result.fold(
+                            onSuccess = { "Test receipt sent to ${printerConfig.name}." },
+                            onFailure = { it.message ?: "Unable to print." },
+                        )
+                    }
+                },
+                enabled = printerConfig.isConfigured && !printerBusy,
+                modifier = Modifier.fillMaxWidth().height(RetailSpacing.actionHeight),
+                shape = RoundedCornerShape(RetailRadii.field),
+            ) {
+                Text(if (printerBusy) "Printing..." else "Test print", fontWeight = FontWeight.SemiBold)
             }
         }
         SurfaceCard {
@@ -516,6 +612,49 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (showPrinterPicker) {
+            AlertDialog(
+                onDismissRequest = { showPrinterPicker = false },
+                title = { Text("Select paired printer") },
+                text = {
+                    if (pairedPrinters.isEmpty()) {
+                        Text("No paired Bluetooth printers found. Turn on Bluetooth and pair your thermal printer in Android Bluetooth settings first.")
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 260.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            pairedPrinters.forEach { printer ->
+                                OutlinedButton(
+                                    onClick = {
+                                        val updated = printerConfig.copy(name = printer.name, address = printer.address)
+                                        printerConfig = updated
+                                        BluetoothThermalPrinterHelper.saveConfig(context, updated)
+                                        showPrinterPicker = false
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        Text(printer.name, fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            printer.address,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showPrinterPicker = false }) { Text("Close") }
+                },
             )
         }
         if (showAppLockDialog) {
@@ -1564,8 +1703,42 @@ fun CaptureReviewPage(
 fun ReceiptPage(store: RetailStoreContract, billId: String, onBack: () -> Unit, onReturn: () -> Unit) {
     val bill = store.bill(billId)
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val printerConfig = remember(context) { BluetoothThermalPrinterHelper.loadConfig(context) }
+    var printerBusy by remember { mutableStateOf(false) }
     var shareConfirmText by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
+
+    val btPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted && bill != null) {
+            val activeConfig = BluetoothThermalPrinterHelper.loadConfig(context)
+            if (activeConfig.isConfigured) {
+                val linkedCustomer = bill.customerId?.let { store.customer(it) }
+                printerBusy = true
+                coroutineScope.launch {
+                    val payload = EscPosReceiptEncoder.encodeReceipt(
+                        shopName = store.shopName,
+                        shopPhone = store.shopPhone,
+                        receiptHeader = store.receiptHeader,
+                        receiptFooter = store.receiptFooter,
+                        bill = bill,
+                        customer = linkedCustomer,
+                        paperWidth = activeConfig.paperWidth,
+                    )
+                    val result = BluetoothThermalPrinterHelper.printBytes(context, activeConfig.address, payload)
+                    printerBusy = false
+                    notice = result.fold(
+                        onSuccess = { "Receipt sent to ${activeConfig.name}." },
+                        onFailure = { it.message ?: "Thermal printing failed." },
+                    )
+                }
+            }
+        } else if (!granted) {
+            notice = "Bluetooth permission is required to print to your thermal printer."
+        }
+    }
     OverlayFrame("Receipt", if (store.isPrototypePreview) "Sale details · demo record" else "Sale details · saved locally", onBack) {
         if (bill == null) {
             EmptyPanel("Receipt not found", "This sample receipt is no longer available.")
@@ -1633,6 +1806,39 @@ fun ReceiptPage(store: RetailStoreContract, billId: String, onBack: () -> Unit, 
                 )
                 if (!started) {
                     notice = "Android print service is unavailable on this device."
+                }
+            }
+            SecondaryAction(
+                if (printerBusy) "Printing..." else "Thermal print (${printerConfig.paperWidth.mm}mm)",
+                Modifier.fillMaxWidth(),
+            ) {
+                if (printerBusy) return@SecondaryAction
+                val activeConfig = BluetoothThermalPrinterHelper.loadConfig(context)
+                if (!activeConfig.isConfigured) {
+                    notice = "Pair and select a Bluetooth thermal printer in Settings first."
+                } else if (!BluetoothThermalPrinterHelper.hasConnectPermission(context) &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                ) {
+                    btPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                } else {
+                    printerBusy = true
+                    coroutineScope.launch {
+                        val payload = EscPosReceiptEncoder.encodeReceipt(
+                            shopName = store.shopName,
+                            shopPhone = store.shopPhone,
+                            receiptHeader = store.receiptHeader,
+                            receiptFooter = store.receiptFooter,
+                            bill = bill,
+                            customer = linkedCustomer,
+                            paperWidth = activeConfig.paperWidth,
+                        )
+                        val result = BluetoothThermalPrinterHelper.printBytes(context, activeConfig.address, payload)
+                        printerBusy = false
+                        notice = result.fold(
+                            onSuccess = { "Receipt sent to ${activeConfig.name}." },
+                            onFailure = { it.message ?: "Thermal printing failed." },
+                        )
+                    }
                 }
             }
             SecondaryAction("Start return", Modifier.fillMaxWidth(), onReturn)
