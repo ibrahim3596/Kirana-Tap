@@ -168,4 +168,57 @@ class DomainPoliciesTest {
         assertEquals(31, day31.overdueDays)
         assertEquals("30d+ overdue · 31d", day31.label)
     }
+
+    @Test
+    fun subscriptionPolicyEvaluatesTrialActiveGraceAndSoftExpiredWithoutBlockingOfflineBilling() {
+        val dayMs = 86_400_000L
+        val now = 1_764_650_000_000L
+
+        val trialOk = SubscriptionPolicy.evaluate(
+            SubscriptionSnapshot(status = "trial", trialEndsAtEpochMs = now + 10 * dayMs),
+            now
+        )
+        assertEquals(EntitlementState.Trial, trialOk.state)
+        assertTrue(trialOk.canUseCloudSync && trialOk.canExportCsv && trialOk.canUseOfflineBilling)
+        assertNull(trialOk.bannerText)
+
+        val active = SubscriptionPolicy.evaluate(
+            SubscriptionSnapshot(
+                planCode = SubscriptionPlan.Monthly199.code,
+                status = "active",
+                currentPeriodEndEpochMs = now + 20 * dayMs
+            ),
+            now
+        )
+        assertEquals(EntitlementState.Active, active.state)
+        assertTrue(active.canUseCloudSync && active.canExportCsv && active.canUseOfflineBilling)
+        assertNull(active.bannerText)
+
+        val grace = SubscriptionPolicy.evaluate(
+            SubscriptionSnapshot(
+                planCode = SubscriptionPlan.Monthly199.code,
+                status = "halted",
+                currentPeriodEndEpochMs = now - 2 * dayMs,
+                graceUntilEpochMs = now + 5 * dayMs
+            ),
+            now
+        )
+        assertEquals(EntitlementState.GracePeriod, grace.state)
+        assertEquals(5, grace.daysRemaining)
+        assertTrue(grace.canUseCloudSync && grace.canExportCsv && grace.canUseOfflineBilling)
+
+        val softExpired = SubscriptionPolicy.evaluate(
+            SubscriptionSnapshot(
+                planCode = SubscriptionPlan.Monthly199.code,
+                status = "halted",
+                currentPeriodEndEpochMs = now - 10 * dayMs,
+                graceUntilEpochMs = now - 3 * dayMs
+            ),
+            now
+        )
+        assertEquals(EntitlementState.SoftExpired, softExpired.state)
+        assertFalse(softExpired.canUseCloudSync)
+        assertFalse(softExpired.canExportCsv)
+        assertTrue(softExpired.canUseOfflineBilling)
+    }
 }

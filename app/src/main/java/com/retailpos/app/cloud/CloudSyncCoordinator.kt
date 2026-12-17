@@ -27,6 +27,9 @@ import com.retailpos.app.database.ShopProfileEntity
 import com.retailpos.app.database.StockMovementEntity
 import com.retailpos.app.database.SyncOutboxEntity
 import com.retailpos.app.database.SyncStateEntity
+import com.retailpos.app.domain.SubscriptionEvaluation
+import com.retailpos.app.domain.SubscriptionPolicy
+import com.retailpos.app.domain.SubscriptionSnapshot
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -55,6 +58,7 @@ data class CloudUiState(
     val isConfigured: Boolean = false,
     val session: SupabaseSession? = null,
     val linkedShop: CloudShopInfo? = null,
+    val subscription: SubscriptionSnapshot? = null,
     val members: List<CloudMemberInfo> = emptyList(),
     val activeInvite: CloudInviteInfo? = null,
     val pendingOutboxCount: Int = 0,
@@ -62,7 +66,10 @@ data class CloudUiState(
     val isBusy: Boolean = false,
     val statusMessage: String? = null,
     val errorMessage: String? = null,
-)
+) {
+    fun entitlement(nowEpochMs: Long = System.currentTimeMillis()): SubscriptionEvaluation =
+        SubscriptionPolicy.evaluate(subscription, nowEpochMs)
+}
 
 class CloudSyncCoordinator(
     context: Context,
@@ -109,11 +116,48 @@ class CloudSyncCoordinator(
         val shop = prefs.getString(KEY_SHOP, null)?.let { raw ->
             runCatching { json.decodeFromString<CloudShopInfo>(raw) }.getOrNull()
         }
+        val sub = loadCachedSubscription()
         return CloudUiState(
             isConfigured = client.isConfigured,
             session = session,
             linkedShop = shop,
+            subscription = sub,
         )
+    }
+
+    private fun loadCachedSubscription(): SubscriptionSnapshot? {
+        val raw = prefs.getString(KEY_SUBSCRIPTION, null) ?: return null
+        return runCatching {
+            val obj = json.parseToJsonElement(raw).jsonObject
+            SubscriptionSnapshot(
+                shopId = obj["shopId"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                planCode = obj["planCode"]?.jsonPrimitive?.contentOrNull ?: "trial",
+                status = obj["status"]?.jsonPrimitive?.contentOrNull ?: "trial",
+                currentPeriodEndEpochMs = obj["currentPeriodEndEpochMs"]?.jsonPrimitive?.longOrNull,
+                graceUntilEpochMs = obj["graceUntilEpochMs"]?.jsonPrimitive?.longOrNull,
+                trialEndsAtEpochMs = obj["trialEndsAtEpochMs"]?.jsonPrimitive?.longOrNull,
+                updatedAtEpochMs = obj["updatedAtEpochMs"]?.jsonPrimitive?.longOrNull ?: 0L,
+            )
+        }.getOrNull()
+    }
+
+    private fun saveCachedSubscription(snapshot: SubscriptionSnapshot?) {
+        if (snapshot == null) {
+            prefs.edit().remove(KEY_SUBSCRIPTION).apply()
+            _state.value = _state.value.copy(subscription = null)
+        } else {
+            val obj = kotlinx.serialization.json.buildJsonObject {
+                put("shopId", kotlinx.serialization.json.JsonPrimitive(snapshot.shopId))
+                put("planCode", kotlinx.serialization.json.JsonPrimitive(snapshot.planCode))
+                put("status", kotlinx.serialization.json.JsonPrimitive(snapshot.status))
+                snapshot.currentPeriodEndEpochMs?.let { put("currentPeriodEndEpochMs", kotlinx.serialization.json.JsonPrimitive(it)) }
+                snapshot.graceUntilEpochMs?.let { put("graceUntilEpochMs", kotlinx.serialization.json.JsonPrimitive(it)) }
+                snapshot.trialEndsAtEpochMs?.let { put("trialEndsAtEpochMs", kotlinx.serialization.json.JsonPrimitive(it)) }
+                put("updatedAtEpochMs", kotlinx.serialization.json.JsonPrimitive(snapshot.updatedAtEpochMs))
+            }
+            prefs.edit().putString(KEY_SUBSCRIPTION, obj.toString()).apply()
+            _state.value = _state.value.copy(subscription = snapshot)
+        }
     }
 
     private fun saveSession(session: SupabaseSession?) {
@@ -400,6 +444,17 @@ class CloudSyncCoordinator(
             return CloudResult.Error("Supabase URL and anon key are not configured in local.properties yet.")
         }
         _state.value = _state.value.copy(isBusy = true, statusMessage = null, errorMessage = null)
+        refreshSubscriptionInternal(session, shop.id)
+        val entitlement = SubscriptionPolicy.evaluate(_state.value.subscription, System.currentTimeMillis())
+        if (!entitlement.canUseCloudSync) {
+            val msg = "Cloud sync paused. Renew your subscription in Settings to resume sync (offline billing stays active)."
+            _state.value = _state.value.copy(
+                isBusy = false,
+                pendingOutboxCount = db.syncDao().pendingCount(),
+                errorMessage = msg,
+            )
+            return CloudResult.Error(msg)
+        }
 
         var pushedCount = 0
         while (true) {
@@ -741,6 +796,29 @@ class CloudSyncCoordinator(
         return appliedStock to appliedLedger
     }
 
+    suspend fun refreshSubscription(): CloudResult<SubscriptionSnapshot?> {
+        val session = _state.value.session ?: return CloudResult.Error("Sign in first.")
+        val shop = _state.value.linkedShop ?: return CloudResult.Error("Link or join a cloud shop first.")
+        val res = client.fetchShopSubscription(session.accessToken, shop.id)
+        if (res is CloudResult.Success) {
+            saveCachedSubscription(res.value)
+        }
+        return res
+    }
+
+    suspend fun startSubscriptionCheckout(planCode: String): CloudResult<SubscriptionCheckoutResponse> {
+        val session = _state.value.session ?: return CloudResult.Error("Sign in first to manage your subscription.")
+        val shop = _state.value.linkedShop ?: return CloudResult.Error("Link or join a cloud shop first.")
+        return client.createSubscriptionCheckout(session.accessToken, shop.id, planCode)
+    }
+
+    private suspend fun refreshSubscriptionInternal(session: SupabaseSession, shopId: String) {
+        val res = client.fetchShopSubscription(session.accessToken, shopId)
+        if (res is CloudResult.Success) {
+            saveCachedSubscription(res.value)
+        }
+    }
+
     private suspend fun refreshMembersInternal(session: SupabaseSession, shopId: String) {
         val res = client.listShopMembers(session, shopId)
         if (res is CloudResult.Success) {
@@ -751,6 +829,7 @@ class CloudSyncCoordinator(
     companion object {
         private const val KEY_SESSION = "supabase_session"
         private const val KEY_SHOP = "linked_shop"
+        private const val KEY_SUBSCRIPTION = "shop_subscription"
         private const val KEY_DEVICE_ID = "device_id"
         private const val STATE_LAST_SYNC_MS = "last_sync_epoch_ms"
         private const val KEYSTORE_ALIAS = "retailpos_cloud_token_key"

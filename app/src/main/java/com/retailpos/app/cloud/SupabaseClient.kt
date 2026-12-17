@@ -1,6 +1,7 @@
 package com.retailpos.app.cloud
 
 import android.net.Uri
+import com.retailpos.app.domain.SubscriptionSnapshot
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -386,6 +387,83 @@ class SupabaseClient(
         val arr = runCatching { json.parseToJsonElement(res.body).jsonArray }.getOrNull()
             ?: return CloudResult.Error("Invalid $table payload")
         return CloudResult.Success(arr)
+    }
+
+    suspend fun fetchShopSubscription(
+        accessToken: String,
+        shopId: String,
+    ): CloudResult<SubscriptionSnapshot?> {
+        requireConfigured()?.let { return it }
+        if (accessToken.isBlank() || shopId.isBlank()) {
+            return CloudResult.Error("Sign in and link a shop first.")
+        }
+        val encodedShop = URLEncoder.encode(shopId, "UTF-8")
+        val res = transport.request(
+            method = "GET",
+            url = "${config.normalizedUrl}/rest/v1/shop_subscriptions?shop_id=eq.$encodedShop&select=*",
+            headers = baseHeaders(accessToken),
+        )
+        if (!res.isSuccessful) {
+            return CloudResult.Error(extractError(res.body, "Could not load subscription"), res.statusCode)
+        }
+        val arr = runCatching { json.parseToJsonElement(res.body).jsonArray }.getOrNull()
+            ?: return CloudResult.Error("Invalid subscription payload")
+        val obj = arr.firstOrNull()?.jsonObject ?: return CloudResult.Success(null)
+        return CloudResult.Success(
+            SubscriptionSnapshot(
+                shopId = obj["shop_id"]?.jsonPrimitive?.contentOrNull ?: shopId,
+                planCode = obj["plan_code"]?.jsonPrimitive?.contentOrNull ?: "trial",
+                status = obj["status"]?.jsonPrimitive?.contentOrNull ?: "trial",
+                currentPeriodEndEpochMs = parseIsoEpochMs(obj["current_period_end"]?.jsonPrimitive?.contentOrNull),
+                graceUntilEpochMs = parseIsoEpochMs(obj["grace_until"]?.jsonPrimitive?.contentOrNull),
+                trialEndsAtEpochMs = parseIsoEpochMs(obj["trial_ends_at"]?.jsonPrimitive?.contentOrNull),
+                updatedAtEpochMs = parseIsoEpochMs(obj["updated_at"]?.jsonPrimitive?.contentOrNull) ?: 0L,
+            )
+        )
+    }
+
+    suspend fun createSubscriptionCheckout(
+        accessToken: String,
+        shopId: String,
+        planCode: String,
+    ): CloudResult<SubscriptionCheckoutResponse> {
+        requireConfigured()?.let { return it }
+        if (accessToken.isBlank() || shopId.isBlank()) {
+            return CloudResult.Error("Sign in and link a shop first.")
+        }
+        val payload = buildJsonObject {
+            put("shop_id", shopId)
+            put("plan_code", planCode)
+        }.toString()
+        val res = transport.request(
+            method = "POST",
+            url = "${config.normalizedUrl}/functions/v1/create-razorpay-subscription",
+            headers = baseHeaders(accessToken),
+            body = payload,
+        )
+        if (!res.isSuccessful) {
+            return CloudResult.Error(extractError(res.body, "Could not start subscription checkout"), res.statusCode)
+        }
+        val obj = runCatching { json.parseToJsonElement(res.body).jsonObject }.getOrNull()
+            ?: return CloudResult.Error("Invalid checkout response")
+        val subId = obj["subscription_id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val shortUrl = obj["short_url"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val resolvedPlan = obj["plan_code"]?.jsonPrimitive?.contentOrNull ?: planCode
+        if (subId.isBlank() || shortUrl.isBlank()) {
+            return CloudResult.Error("Incomplete Razorpay checkout link returned")
+        }
+        return CloudResult.Success(
+            SubscriptionCheckoutResponse(
+                subscriptionId = subId,
+                shortUrl = shortUrl,
+                planCode = resolvedPlan,
+            )
+        )
+    }
+
+    private fun parseIsoEpochMs(raw: String?): Long? {
+        if (raw.isNullOrBlank()) return null
+        return runCatching { java.time.Instant.parse(raw).toEpochMilli() }.getOrNull()
     }
 
     private fun parseSessionResponse(res: HttpResponse, fallbackErr: String): CloudResult<SupabaseSession> {

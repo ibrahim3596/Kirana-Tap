@@ -164,4 +164,34 @@ class SupabaseClientTest {
         assertEquals(1, refreshCalls)
         assertTrue(results.all { it == "jwt-fresh" })
     }
+
+    @Test
+    fun fetchShopSubscriptionAndCreateCheckoutParseSupabaseResponses() = runBlocking {
+        val transport = FakeSupabaseTransport { method, url, _, _ ->
+            when {
+                method == "GET" && url.contains("/rest/v1/shop_subscriptions") -> HttpResponse(
+                    200,
+                    """[{"shop_id":"shop-1","plan_code":"monthly_199","status":"active","current_period_end":"2027-01-15T00:00:00Z","grace_until":"2027-01-22T00:00:00Z"}]"""
+                )
+                method == "POST" && url.contains("/functions/v1/create-razorpay-subscription") -> HttpResponse(
+                    200,
+                    """{"subscription_id":"sub_123","short_url":"https://rzp.io/i/sub_123","plan_code":"monthly_199"}"""
+                )
+                else -> HttpResponse(404, "{}")
+            }
+        }
+        val client = SupabaseClient(configured, transport)
+        val subRes = client.fetchShopSubscription("jwt-1", "shop-1")
+        assertTrue(subRes is CloudResult.Success)
+        val snap = (subRes as CloudResult.Success).value
+        assertNotNull(snap)
+        assertEquals("monthly_199", snap?.planCode)
+        assertEquals("active", snap?.status)
+
+        val checkoutRes = client.createSubscriptionCheckout("jwt-1", "shop-1", "monthly_199")
+        assertTrue(checkoutRes is CloudResult.Success)
+        val checkout = (checkoutRes as CloudResult.Success).value
+        assertEquals("sub_123", checkout.subscriptionId)
+        assertEquals("https://rzp.io/i/sub_123", checkout.shortUrl)
+    }
 }

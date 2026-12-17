@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -366,12 +367,68 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
             SecondaryAction("Watch tutorial again", Modifier.fillMaxWidth(), onTutorial)
         }
         SurfaceCard {
-            SectionTitle("Free trial")
-            Text("${store.trialDaysRemaining}-day free trial · No money asked", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text("Enjoy all billing, inventory, and family sync features free for 15 days — no payment or card required. Standard plan after trial is ₹100/month (Razorpay & multiple plans coming later).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val coordinator = remember(store.isPrototypePreview) {
+                if (store.isPrototypePreview) null else com.retailpos.app.data.RetailStoreProvider.cloudCoordinator(context)
+            }
+            val cloudState = coordinator?.state?.collectAsState()?.value
+            val evaluation = cloudState?.entitlement()
+                ?: com.retailpos.app.domain.SubscriptionPolicy.evaluate(null, System.currentTimeMillis())
+            val (statusLabel, statusTone) = when (evaluation.state) {
+                com.retailpos.app.domain.EntitlementState.Trial -> "Trial · ${evaluation.daysRemaining}d left" to TagTone.Neutral
+                com.retailpos.app.domain.EntitlementState.Active -> "Active" to TagTone.Success
+                com.retailpos.app.domain.EntitlementState.GracePeriod -> "Grace Period · ${evaluation.daysRemaining}d left" to TagTone.Warning
+                com.retailpos.app.domain.EntitlementState.SoftExpired -> "Sync Paused" to TagTone.Danger
+            }
+            SectionTitle("RetailPOS Plan")
+            StatusTag(statusLabel, statusTone)
+            Text("₹199/month (Shop Standard) · ₹1,999/year (Shop Annual · 2 months free)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("₹0 commission on customer UPI sales. Offline billing is never locked.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            evaluation.bannerText?.let { banner ->
+                Text(banner, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+            val startPlanCheckout: (String) -> Unit = { planCode ->
+                when {
+                    store.isPrototypePreview -> {
+                        noticeTitle = "Preview only"
+                        notice = "Subscription checkout is disabled in preview mode. Offline billing is always free."
+                    }
+                    coordinator == null || cloudState == null || !cloudState.isConfigured -> {
+                        noticeTitle = "Cloud not configured"
+                        notice = "Configure Supabase URL and anon key to enable Razorpay subscription checkout."
+                    }
+                    cloudState.session == null || cloudState.linkedShop == null -> {
+                        noticeTitle = "Sign in & link shop"
+                        notice = "Sign in to your Cloud Account and link a shop below before starting a subscription."
+                    }
+                    else -> {
+                        coroutineScope.launch {
+                            when (val res = coordinator.startSubscriptionCheckout(planCode)) {
+                                is com.retailpos.app.cloud.CloudResult.Success<*> -> {
+                                    val checkout = res.value as com.retailpos.app.cloud.SubscriptionCheckoutResponse
+                                    runCatching {
+                                        context.startActivity(
+                                            android.content.Intent(
+                                                android.content.Intent.ACTION_VIEW,
+                                                android.net.Uri.parse(checkout.shortUrl)
+                                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    }.onFailure {
+                                        noticeTitle = "Checkout link ready"
+                                        notice = "Open this Razorpay link to complete your subscription: ${checkout.shortUrl}"
+                                    }
+                                }
+                                is com.retailpos.app.cloud.CloudResult.Error -> {
+                                    noticeTitle = "Subscription checkout"
+                                    notice = res.message
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SecondaryAction("₹100/month plan", Modifier.weight(1f)) { noticeTitle = "Plan preview"; notice = "Standard plan: ₹100/month after your 15-day free trial. No money is collected during beta." }
-                SecondaryAction("Annual plan", Modifier.weight(1f)) { noticeTitle = "Plan preview"; notice = "Multi-plan options and Razorpay checkout will be enabled in the launch release." }
+                SecondaryAction("₹199/month", Modifier.weight(1f)) { startPlanCheckout("monthly_199") }
+                SecondaryAction("₹1,999/year", Modifier.weight(1f)) { startPlanCheckout("annual_1999") }
             }
         }
         SurfaceCard {

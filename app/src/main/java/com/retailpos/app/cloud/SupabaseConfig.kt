@@ -65,6 +65,13 @@ data class CloudMemberInfo(
     val joinedAt: String = "",
 )
 
+@Serializable
+data class SubscriptionCheckoutResponse(
+    val subscriptionId: String,
+    val shortUrl: String,
+    val planCode: String,
+)
+
 sealed class CloudResult<out T> {
     data class Success<T>(val value: T) : CloudResult<T>()
     data class Error(val message: String, val code: Int = 0) : CloudResult<Nothing>()

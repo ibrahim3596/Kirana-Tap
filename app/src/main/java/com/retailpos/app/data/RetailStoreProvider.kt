@@ -1,6 +1,7 @@
 package com.retailpos.app.data
 
 import android.content.Context
+import com.retailpos.app.cloud.CloudSyncCoordinator
 import com.retailpos.app.database.RetailPosDatabase
 import com.retailpos.app.ui.RetailMockStore
 import com.retailpos.app.ui.RetailStoreContract
@@ -21,4 +22,7 @@ object RetailStoreProvider {
             pinLockoutPrefs = context.applicationContext.getSharedPreferences("retailpos_pin_lockout", Context.MODE_PRIVATE),
         )
     }
+
+    fun cloudCoordinator(context: Context): CloudSyncCoordinator =
+        CloudSyncCoordinator(context.applicationContext, RetailPosDatabase.getInstance(context.applicationContext))
 }
