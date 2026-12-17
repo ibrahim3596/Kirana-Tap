@@ -239,7 +239,7 @@ class RetailPosJourneyTest {
 
         composeRule.onNodeWithText("Make Bill").performClick()
         composeRule.onNodeWithContentDescription("Manual barcode").performClick()
-        composeRule.onNodeWithText("Test barcode value").performScrollTo().performTextReplacement("8900000000001")
+        composeRule.onNodeWithText("Test barcode value").performScrollTo().performTextReplacement("8900000000012")
         composeRule.onNodeWithText("Resolve barcode").performClick()
         composeRule.onNodeWithText("Unknown barcode").assertIsDisplayed()
         composeRule.onNodeWithText("Product name").performScrollTo().performTextReplacement("Chips 10g")
@@ -518,7 +518,9 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Phone number").performScrollTo().performTextInput("9123456780")
         composeRule.onNodeWithText("Save customer").performScrollTo().performClick()
 
-        composeRule.onNodeWithText("Search by name or phone").performScrollTo().performTextInput("9123456780")
+        composeRule.onAllNodesWithText("Udhaar")[0].performClick()
+        scrollReportsToText("Search by name or phone")
+        composeRule.onNodeWithText("Search by name or phone").performTextInput("9123456780")
         composeRule.onNodeWithText("Ayesha Rao").performScrollTo().performClick()
         captureScreen("customer-new-account")
         composeRule.onAllNodesWithText("Ayesha Rao")[0].assertIsDisplayed()

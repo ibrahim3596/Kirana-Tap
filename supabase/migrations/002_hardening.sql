@@ -31,6 +31,8 @@ as $$
     );
 $$;
 
+drop function if exists public.create_shop_invite(uuid, integer);
+
 create or replace function public.create_shop_invite(
     p_shop_id uuid,
     p_ttl_hours integer default 24
