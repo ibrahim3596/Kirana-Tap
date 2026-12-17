@@ -152,9 +152,8 @@ class RoomPersistenceAndSecurityTest {
     }
 
     @Test
-    fun roomStoreReconcilesPendingBackfillMovingAverageUdhaarReturnsAndEncryptedBackupRollback() {
+    fun roomStoreReconcilesPendingBackfillMovingAverageUdhaarAndReturns() {
         val (_, sourceDb) = openIsolatedDatabase()
-        val (_, targetDb) = openIsolatedDatabase()
         try {
             val fixedNow = 1_764_650_000_000L
             val store = RoomRetailStore(sourceDb, nowProvider = { fixedNow })
@@ -200,9 +199,40 @@ class RoomPersistenceAndSecurityTest {
             assertEquals(0L, afterRestart.totalReceivablePaise())
             assertTrue(backfilledBill.id in afterRestart.paidCreditBillIds)
             assertEquals(11.0, afterRestart.product(pending.id)!!.stock, 1e-6)
+        } finally {
+            sourceDb.close()
+        }
+    }
+
+    @Test
+    fun roomStoreRestoresEncryptedBackupAndRollsBackOnInvalidInput() {
+        val (_, sourceDb) = openIsolatedDatabase()
+        val (_, targetDb) = openIsolatedDatabase()
+        try {
+            val fixedNow = 1_764_650_000_000L
+            val sourceStore = RoomRetailStore(sourceDb, nowProvider = { fixedNow })
+            sourceStore.updateShopIdentity("Ramesh General", "9876543210")
+            sourceStore.tutorialSeen = true
+            val product = sourceStore.saveProduct(
+                id = null,
+                name = "Chips 20g",
+                brand = "",
+                barcode = "8900000000011",
+                unit = "pc",
+                sellingPricePaise = 1000L,
+                unitCostPaise = 700L,
+                stock = 11.0,
+                lowStockAt = 2.0,
+                image = "📦"
+            )
+            assertNotNull(product)
+            assertTrue(sourceStore.addToCart(product!!.id))
+            val bill = sourceStore.completeDemoSale("Cash", null)
+            assertNotNull(bill)
+            assertTrue(sourceStore.recordDemoReturn(bill!!.id, product.id, 1.0, "Damaged pack", "Cash"))
 
             // Export encrypted .rpos backup
-            val backupBytes = afterRestart.createEncryptedBackupBytes("shop-backup-99")
+            val backupBytes = sourceStore.createEncryptedBackupBytes("shop-backup-99")
             assertTrue(backupBytes.isNotEmpty())
 
             // Corrupt backup & wrong passphrase must fail cleanly without altering targetDb
@@ -231,7 +261,7 @@ class RoomPersistenceAndSecurityTest {
             assertEquals(1, verifiedTarget.bills.size)
             assertEquals(1, verifiedTarget.returns.size)
             assertEquals(0L, verifiedTarget.totalReceivablePaise())
-            assertEquals(11.0, verifiedTarget.product(pending.id)!!.stock, 1e-6)
+            assertEquals(11.0, verifiedTarget.product(product.id)!!.stock, 1e-6)
         } finally {
             sourceDb.close()
             targetDb.close()

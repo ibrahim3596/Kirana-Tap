@@ -269,6 +269,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("My Sales").performClick()
         scrollReportsToText("Paid")
         composeRule.onAllNodesWithText("Paid")[0].performScrollTo().performClick()
+        scrollReportsToText("Best")
         composeRule.onNodeWithText("Best").performClick()
         composeRule.onNodeWithText("Maggi 2-Minute Noodles").assertIsDisplayed()
         captureScreen("walkthrough-best-items")
@@ -537,7 +538,8 @@ class RetailPosJourneyTest {
 
         composeRule.onNodeWithText("My Sales").performClick()
         composeRule.onAllNodesWithText("Udhaar")[0].performClick()
-        composeRule.onNodeWithText("Manoj Kumar").performScrollTo().performClick()
+        scrollReportsToText("Manoj Kumar")
+        composeRule.onNodeWithText("Manoj Kumar").performClick()
         composeRule.onAllNodesWithText("Manoj Kumar")[0].assertIsDisplayed()
         captureScreen("customer-account")
         composeRule.onNodeWithText("Amount received (₹)").performScrollTo().performTextInput("100")
