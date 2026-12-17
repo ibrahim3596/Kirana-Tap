@@ -90,7 +90,7 @@ fun OwnerAuthPage(store: RetailStoreContract, onContinue: () -> Unit) {
     var phone by remember { mutableStateOf(store.ownerPhone) }
     var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    OverlayFrame("Welcome to RetailPOS", "Create your shop account", onBack = {}, showBack = false) {
+    OverlayFrame("Welcome to KiranaTap", "Create your shop account", onBack = {}, showBack = false) {
         SurfaceCard {
             Text("Your mobile number", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             FormField("Mobile number", phone, { phone = it.filter(Char::isDigit).take(10) }, "10-digit mobile number", phoneInput = true)
@@ -475,7 +475,7 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
                 com.retailpos.app.domain.EntitlementState.GracePeriod -> "Grace Period · ${evaluation.daysRemaining}d left" to TagTone.Warning
                 com.retailpos.app.domain.EntitlementState.SoftExpired -> "Sync Paused" to TagTone.Danger
             }
-            SectionTitle("RetailPOS Plan")
+            SectionTitle("KiranaTap Plan")
             StatusTag(statusLabel, statusTone)
             Text("₹199/month (Shop Standard) · ₹1,999/year (Shop Annual · 2 months free)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text("₹0 commission on customer UPI sales. Offline billing is never locked.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -534,7 +534,7 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
                 if (store.isPrototypePreview) {
                     "A secure local owner lock will be connected during the data/security stage."
                 } else if (store.appLockEnabled) {
-                    "App lock is enabled. RetailPOS asks for your 4-digit PIN (or phone lock) when opened."
+                    "App lock is enabled. KiranaTap asks for your 4-digit PIN (or phone lock) when opened."
                 } else {
                     "Optional owner app lock is currently off so billing stays fast. Enable it anytime with your 4-digit PIN."
                 },
@@ -603,7 +603,7 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
         }
         SurfaceCard {
             SectionTitle("About")
-            Text(if (store.isPrototypePreview) "RetailPOS · V3 UI prototype" else "RetailPOS · V3")
+            Text(if (store.isPrototypePreview) "KiranaTap · V3 UI prototype" else "KiranaTap · V3")
             Text(
                 if (store.isPrototypePreview) {
                     "This build uses temporary in-memory sample data."
@@ -680,7 +680,7 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
                 onConfirm = { passphrase ->
                     pendingCreatePassphrase = passphrase
                     val stamp = SimpleDateFormat("yyyyMMdd", Locale.ENGLISH).format(Date())
-                    createBackupLauncher.launch("RetailPOS-backup-$stamp.rpos")
+                    createBackupLauncher.launch("KiranaTap-backup-$stamp.rpos")
                 }
             )
         }

@@ -222,7 +222,7 @@ class GlobalCatalogRepository(
                 connectTimeout = 3500
                 readTimeout = 3500
                 requestMethod = "GET"
-                setRequestProperty("User-Agent", "RetailPOS-Android/3.0")
+                setRequestProperty("User-Agent", "KiranaTap-Android/3.0")
             }
             try {
                 if (conn.responseCode != 200) return@runCatching null

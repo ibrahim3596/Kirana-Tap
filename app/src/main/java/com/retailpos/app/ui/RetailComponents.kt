@@ -1,6 +1,7 @@
 package com.retailpos.app.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -33,16 +34,29 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.retailpos.app.R
 import com.retailpos.app.ui.theme.RetailElevation
+import com.retailpos.app.ui.theme.RetailPalette
 import com.retailpos.app.ui.theme.RetailRadii
 import com.retailpos.app.ui.theme.RetailSpacing
+
+@Composable
+fun KiranaTapBrandBadge(modifier: Modifier = Modifier, size: Dp = 36.dp) {
+    Image(
+        painter = painterResource(R.drawable.ic_kiranatap_mark),
+        contentDescription = null,
+        modifier = modifier.size(size).clearAndSetSemantics {}
+    )
+}
 
 @Composable
 fun SectionTitle(title: String, action: String? = null, onAction: (() -> Unit)? = null) {
@@ -170,12 +184,17 @@ fun StatusTag(text: String, tone: TagTone = TagTone.Neutral) {
     val isDarkSurface = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val color = when (tone) {
         TagTone.Success -> MaterialTheme.colorScheme.tertiary
-        TagTone.Warning -> if (isDarkSurface) Color(0xFFFFB547) else Color(0xFFB45309)
-        TagTone.Danger -> MaterialTheme.colorScheme.error
+        TagTone.Warning -> if (isDarkSurface) Color(0xFFFFB547) else RetailPalette.Marigold
+        TagTone.Danger -> if (isDarkSurface) MaterialTheme.colorScheme.error else RetailPalette.Danger
         TagTone.Neutral -> MaterialTheme.colorScheme.onSurfaceVariant
     }
+    val containerColor = when (tone) {
+        TagTone.Warning -> if (isDarkSurface) color.copy(alpha = 0.14f) else RetailPalette.MarigoldContainer
+        TagTone.Danger -> if (isDarkSurface) color.copy(alpha = 0.14f) else RetailPalette.DangerContainer
+        else -> color.copy(alpha = 0.10f)
+    }
     Box(
-        modifier = Modifier.background(color.copy(alpha = 0.10f), CircleShape).padding(horizontal = RetailSpacing.sm, vertical = RetailSpacing.xs)
+        modifier = Modifier.background(containerColor, CircleShape).padding(horizontal = RetailSpacing.sm, vertical = RetailSpacing.xs)
     ) {
         Text(text, style = MaterialTheme.typography.labelSmall, color = color, fontWeight = FontWeight.SemiBold)
     }

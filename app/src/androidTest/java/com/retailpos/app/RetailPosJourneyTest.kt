@@ -142,7 +142,7 @@ class RetailPosJourneyTest {
     }
 
     private fun completeOwnerOnboarding(captureOnboarding: Boolean = false) {
-        composeRule.onNodeWithText("Welcome to RetailPOS").assertIsDisplayed()
+        composeRule.onNodeWithText("Welcome to KiranaTap").assertIsDisplayed()
         if (captureOnboarding) captureScreen("welcome-owner-auth")
         composeRule.onNodeWithText("Mobile number").performScrollTo().performTextReplacement("9876543210")
         composeRule.onNodeWithText("Create a 4-digit PIN").performScrollTo().performTextReplacement("1234")
@@ -171,7 +171,7 @@ class RetailPosJourneyTest {
 
     @Test
     fun ownerCanSetUpShopAndNavigatePrimaryTabs() {
-        composeRule.onNodeWithText("Welcome to RetailPOS").assertIsDisplayed()
+        composeRule.onNodeWithText("Welcome to KiranaTap").assertIsDisplayed()
         completeOwnerOnboarding(captureOnboarding = true)
 
         composeRule.onNodeWithText("Set up your shop").assertIsDisplayed()

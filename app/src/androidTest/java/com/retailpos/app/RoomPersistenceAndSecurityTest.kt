@@ -285,7 +285,7 @@ class RoomPersistenceAndSecurityTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             composeRule.waitForIdle()
             dismissAnrDialogs()
-            composeRule.onNodeWithText("Welcome to RetailPOS").assertIsDisplayed()
+            composeRule.onNodeWithText("Welcome to KiranaTap").assertIsDisplayed()
             composeRule.onNodeWithText("Mobile number").performScrollTo().performTextInput("9876543210")
             composeRule.onNodeWithText("Create a 4-digit PIN").performScrollTo().performTextInput("1234")
             composeRule.onNodeWithText("Continue").performScrollTo().performClick()

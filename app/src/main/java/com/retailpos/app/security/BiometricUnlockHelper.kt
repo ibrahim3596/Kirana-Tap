@@ -14,7 +14,7 @@ object BiometricUnlockHelper {
 
     fun promptDeviceUnlock(
         activity: FragmentActivity,
-        title: String = "Unlock RetailPOS",
+        title: String = "Unlock KiranaTap",
         subtitle: String = "Verify your fingerprint or phone lock to access shop controls",
         onAuthenticated: () -> Unit,
         onError: (String) -> Unit

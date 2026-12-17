@@ -12,21 +12,26 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 /**
- * RetailPOS V3 visual language (Daylight Monochrome + Single Emerald Accent).
+ * KiranaTap visual language (Warm Kirana Daylight + Deep Emerald & Marigold Accents).
  *
- * Crisp slate surfaces and hairline borders keep dense kirana data legible in
- * bright daylight; Deep Emerald (#047857) marks primary actions and profit.
+ * Warm ivory paper surfaces and crisp stone borders keep dense kirana data legible in
+ * bright daylight; Deep Emerald (#057A55) marks primary actions and profit, while
+ * Warm Marigold (#D97706) highlights loose items and low-stock cues.
  */
 object RetailPalette {
     val Emerald = Color(0xFF059669)
-    val EmeraldDeep = Color(0xFF047857)
-    val Warning = Color(0xFFB45309)
-    val Danger = Color(0xFFDC2626)
-    val Ink = Color(0xFF0F172A)
-    val Muted = Color(0xFF475569)
-    val Canvas = Color(0xFFF8FAFC)
+    val EmeraldDeep = Color(0xFF057A55)
+    val Marigold = Color(0xFFD97706)
+    val MarigoldContainer = Color(0xFFFFFBEB)
+    val Warning = Color(0xFFD97706)
+    val Danger = Color(0xFFC81E1E)
+    val DangerContainer = Color(0xFFFEF2F2)
+    val Ink = Color(0xFF14181F)
+    val Muted = Color(0xFF57534E)
+    val Canvas = Color(0xFFF7F6F2)
     val Surface = Color(0xFFFFFFFF)
-    val Border = Color(0xFFE2E8F0)
+    val SurfaceMuted = Color(0xFFF2EFE9)
+    val Border = Color(0xFFE7E5DF)
 }
 
 object RetailSpacing {
@@ -53,8 +58,8 @@ object RetailRadii {
 }
 
 object RetailElevation {
-    val card = 0.dp
-    val raised = 2.dp
+    val card = 1.dp
+    val raised = 3.dp
     val modal = 6.dp
 }
 
@@ -63,9 +68,9 @@ private val LightColors = lightColorScheme(
     onPrimary = Color.White,
     primaryContainer = Color(0xFFECFDF5),
     onPrimaryContainer = Color(0xFF065F46),
-    secondary = Color(0xFF334155),
+    secondary = Color(0xFF44403C),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFF1F5F9),
+    secondaryContainer = RetailPalette.SurfaceMuted,
     onSecondaryContainer = RetailPalette.Ink,
     tertiary = RetailPalette.EmeraldDeep,
     onTertiary = Color.White,
@@ -73,13 +78,13 @@ private val LightColors = lightColorScheme(
     onBackground = RetailPalette.Ink,
     surface = RetailPalette.Surface,
     onSurface = RetailPalette.Ink,
-    surfaceVariant = Color(0xFFF1F5F9),
+    surfaceVariant = RetailPalette.SurfaceMuted,
     onSurfaceVariant = RetailPalette.Muted,
-    outline = Color(0xFFCBD5E1),
+    outline = Color(0xFFD6D3CD),
     outlineVariant = RetailPalette.Border,
     error = RetailPalette.Danger,
-    errorContainer = Color(0xFFFEE2E2),
-    onErrorContainer = Color(0xFF7F1D1D)
+    errorContainer = RetailPalette.DangerContainer,
+    onErrorContainer = Color(0xFF991B1B)
 )
 
 private val DarkColors = darkColorScheme(
@@ -108,12 +113,14 @@ private val DarkColors = darkColorScheme(
 
 private val AppTypography = Typography().run {
     copy(
-        headlineLarge = headlineLarge.copy(fontWeight = FontWeight.Bold),
-        headlineMedium = headlineMedium.copy(fontWeight = FontWeight.Bold),
-        headlineSmall = headlineSmall.copy(fontWeight = FontWeight.Bold),
-        titleLarge = titleLarge.copy(fontWeight = FontWeight.SemiBold),
-        titleMedium = titleMedium.copy(fontWeight = FontWeight.SemiBold),
-        labelLarge = labelLarge.copy(fontWeight = FontWeight.SemiBold)
+        headlineLarge = headlineLarge.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
+        headlineMedium = headlineMedium.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
+        headlineSmall = headlineSmall.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
+        titleLarge = titleLarge.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+        titleMedium = titleMedium.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+        bodyLarge = bodyLarge.copy(fontFeatureSettings = "tnum"),
+        bodyMedium = bodyMedium.copy(fontFeatureSettings = "tnum"),
+        labelLarge = labelLarge.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
     )
 }
 

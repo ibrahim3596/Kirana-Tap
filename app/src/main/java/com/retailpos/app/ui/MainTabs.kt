@@ -57,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -77,6 +78,7 @@ import com.retailpos.app.share.ReportCsvKind
 import com.retailpos.app.share.UpiPaymentHelper
 import com.retailpos.app.share.UpiQrCodeView
 import com.retailpos.app.share.WhatsAppShareHelper
+import com.retailpos.app.ui.theme.RetailPalette
 import com.retailpos.app.ui.theme.RetailRadii
 import com.retailpos.app.ui.theme.RetailSpacing
 import kotlin.math.roundToLong
@@ -215,20 +217,27 @@ fun MyShopTab(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        store.shopName,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        "${store.products.count { !it.archived }} items · ${store.lowStockProducts().size} low stock",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    KiranaTapBrandBadge(size = 34.dp)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            store.shopName,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            "${store.products.count { !it.archived }} items · ${store.lowStockProducts().size} low stock",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
                 IconButton(
                     onClick = onSettings,
@@ -336,12 +345,22 @@ fun MyShopTab(
 
             if (lowStock.isNotEmpty()) {
                 item {
-                    SecondaryAction(
-                        "WhatsApp Reorder (${lowStock.size})",
-                        Modifier.fillMaxWidth(),
+                    OutlinedButton(
+                        onClick = {
+                            distributorPhone = localPrefs.getString("distributor_phone", "").orEmpty()
+                            showReorderDialog = true
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = RetailSpacing.actionHeight),
+                        shape = RoundedCornerShape(RetailRadii.field),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = RetailPalette.MarigoldContainer,
+                            contentColor = RetailPalette.Marigold
+                        ),
+                        border = BorderStroke(1.dp, RetailPalette.Marigold)
                     ) {
-                        distributorPhone = localPrefs.getString("distributor_phone", "").orEmpty()
-                        showReorderDialog = true
+                        Text("WhatsApp Reorder (${lowStock.size})", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -573,6 +592,31 @@ fun MakeBillTab(
     val itemCount = store.cart.size
 
     Column(modifier = Modifier.fillMaxSize().imePadding()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = RetailSpacing.screenHorizontal, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                KiranaTapBrandBadge(size = 34.dp)
+                Text(
+                    store.shopName,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            StatusTag("Offline Ready", TagTone.Success)
+        }
+
         // Top ~35% embedded scanner with torch toggle & 30s idle auto-pause
         Box(
             modifier = Modifier
@@ -621,14 +665,15 @@ fun MakeBillTab(
                     Surface(
                         onClick = { showLooseSheet = true },
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer
+                        color = RetailPalette.MarigoldContainer,
+                        border = BorderStroke(1.dp, RetailPalette.Marigold)
                     ) {
                         Text(
                             "+ Loose",
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            color = RetailPalette.Marigold
                         )
                     }
                     IconButton(onClick = { showSearch = !showSearch }, modifier = Modifier.size(36.dp)) {
@@ -720,17 +765,19 @@ fun MakeBillTab(
                                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         listOf("0.25", "0.5", "1", "2").forEach { preset ->
                                             val q = preset.toDouble()
+                                            val selected = line.quantity == q
                                             Surface(
                                                 onClick = { store.setCartQuantity(product.id, q) },
                                                 shape = CircleShape,
-                                                color = if (line.quantity == q) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+                                                color = if (selected) RetailPalette.Marigold else RetailPalette.MarigoldContainer,
+                                                border = BorderStroke(1.dp, RetailPalette.Marigold)
                                             ) {
                                                 Text(
                                                     preset,
                                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     fontWeight = FontWeight.SemiBold,
-                                                    color = if (line.quantity == q) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                                    color = if (selected) Color.White else RetailPalette.Marigold
                                                 )
                                             }
                                         }
@@ -1199,7 +1246,14 @@ fun MySalesTab(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("My Sales", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    KiranaTapBrandBadge(size = 34.dp)
+                    Text("My Sales", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                }
                 IconButton(
                     onClick = onSettings,
                     modifier = Modifier.semantics { contentDescription = "Profile and settings" }

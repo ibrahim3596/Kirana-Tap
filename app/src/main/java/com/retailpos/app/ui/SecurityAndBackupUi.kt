@@ -173,7 +173,7 @@ fun AppLockSettingsDialog(
                             val target = !store.appLockEnabled
                             if (store.setAppLockEnabled(target, currentPin)) {
                                 onDismiss()
-                                onMessage(if (target) "App lock enabled. RetailPOS will ask for your PIN on launch." else "App lock turned off.")
+                                onMessage(if (target) "App lock enabled. KiranaTap will ask for your PIN on launch." else "App lock turned off.")
                             } else {
                                 error = "Enter your valid 4-digit owner PIN."
                             }

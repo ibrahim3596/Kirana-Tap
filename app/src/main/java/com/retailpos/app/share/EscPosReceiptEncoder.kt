@@ -37,7 +37,7 @@ object EscPosReceiptEncoder {
         out.write(ESC_INIT)
         out.write(ALIGN_CENTER)
         out.write(BOLD_ON)
-        writeWrappedLines(out, shopName.ifBlank { "RetailPOS" }, width)
+        writeWrappedLines(out, shopName.ifBlank { "KiranaTap" }, width)
         out.write(BOLD_OFF)
 
         if (shopPhone.isNotBlank()) {
@@ -94,7 +94,7 @@ object EscPosReceiptEncoder {
         out.write(ESC_INIT)
         out.write(ALIGN_CENTER)
         out.write(BOLD_ON)
-        writeWrappedLines(out, shopName.ifBlank { "RetailPOS" }, width)
+        writeWrappedLines(out, shopName.ifBlank { "KiranaTap" }, width)
         out.write(BOLD_OFF)
         writeWrappedLines(out, "THERMAL PRINTER TEST (${paperWidth.mm}mm)", width)
 

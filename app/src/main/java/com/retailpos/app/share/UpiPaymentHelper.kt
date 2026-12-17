@@ -27,7 +27,7 @@ object UpiPaymentHelper {
         vpa: String,
         payeeName: String,
         amountPaise: Long,
-        transactionNote: String = "RetailPOS Bill",
+        transactionNote: String = "KiranaTap Bill",
         transactionRef: String = "",
     ): String {
         val cleanVpa = vpa.trim()

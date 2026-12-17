@@ -231,7 +231,7 @@ object BackupCryptoCodec {
         }
         val minSize = magic.size + Int.SIZE_BYTES + SALT_BYTES + IV_BYTES + (GCM_TAG_BITS / 8)
         if (encryptedBytes.size < minSize) {
-            throw BackupFormatException("This file is not a valid RetailPOS encrypted backup.")
+            throw BackupFormatException("This file is not a valid KiranaTap encrypted backup.")
         }
         val input = DataInputStream(ByteArrayInputStream(encryptedBytes))
         val fileMagic = ByteArray(magic.size).also { input.readFully(it) }
@@ -242,7 +242,7 @@ object BackupCryptoCodec {
         }
         val schemaVersion = input.readInt()
         if (schemaVersion <= 0 || schemaVersion > SUPPORTED_SCHEMA_VERSION) {
-            throw BackupFormatException("Unsupported backup version v$schemaVersion. Update RetailPOS before restoring.")
+            throw BackupFormatException("Unsupported backup version v$schemaVersion. Update KiranaTap before restoring.")
         }
         val salt = ByteArray(SALT_BYTES).also { input.readFully(it) }
         val iv = ByteArray(IV_BYTES).also { input.readFully(it) }
