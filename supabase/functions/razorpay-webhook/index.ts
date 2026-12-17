@@ -21,7 +21,12 @@ Deno.serve(async (req: Request) => {
   }
 
   const eventId = req.headers.get("x-razorpay-event-id") ?? "";
-  const payload = JSON.parse(rawBody);
+  let payload: Record<string, unknown>;
+  try {
+    payload = JSON.parse(rawBody);
+  } catch {
+    return json({ error: "Malformed JSON payload" }, 400);
+  }
   const eventType = String(payload?.event ?? "");
   const subEntity = payload?.payload?.subscription?.entity;
   const subId = String(subEntity?.id ?? "").trim();
@@ -90,9 +95,13 @@ Deno.serve(async (req: Request) => {
       return json({ ok: true, ignored: eventType });
   }
 
-  await admin
+  const { error } = await admin
     .from("shop_subscriptions")
     .upsert({ shop_id: shopId, ...patch }, { onConflict: "shop_id" });
+
+  if (error) {
+    return json({ error: error.message }, 500);
+  }
 
   return json({ ok: true });
 });

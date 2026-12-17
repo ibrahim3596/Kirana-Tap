@@ -184,7 +184,7 @@ class RoomPersistenceAndSecurityTest {
             assertFalse(lockedRestart.isAppLocked)
 
             // Unknown barcode quick sale -> Pending item backfill recalculates profit snapshot
-            val pending = lockedRestart.createPendingBarcodeProduct("Chips 20g", "8900000000011", 1000L)
+            val pending = lockedRestart.createPendingBarcodeProduct("Chips 20g", "8900000000012", 1000L)
             assertNotNull(pending)
             assertTrue(lockedRestart.addToCart(pending!!.id))
             val customer = lockedRestart.saveCustomer("Manoj Kumar", "9423401122")

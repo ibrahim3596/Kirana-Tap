@@ -47,7 +47,8 @@ object UpiPaymentHelper {
             }
         }
         val query = params.joinToString("&") { (key, value) ->
-            "$key=${java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")}"
+            val encoded = if (key == "pa") value else java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+            "$key=$encoded"
         }
         return "upi://pay?$query"
     }
