@@ -44,6 +44,10 @@ class PinAndBackupTest {
 
     @Test
     fun pinHasherUsesSaltedPbkdf2AndRejectsWrongPins() {
+        assertEquals(120_000, PinHasher.DEFAULT_ITERATIONS)
+        assertEquals(120_000, BackupCryptoCodec.PBKDF2_ITERATIONS_V2)
+        assertEquals(null, PinHasher.testIterationsOverride)
+        assertEquals(null, BackupCryptoCodec.testIterationsOverride)
         val first = PinHasher.hashPin("1234")
         val second = PinHasher.hashPin("1234")
         assertFalse(first.saltBase64 == second.saltBase64)

@@ -185,7 +185,10 @@ object BackupCryptoCodec {
     private const val KDF_ALGORITHM = "PBKDF2WithHmacSHA256"
     private const val CIPHER_ALGORITHM = "AES/GCM/NoPadding"
     private const val PBKDF2_ITERATIONS_LEGACY = 15_000
-    private const val PBKDF2_ITERATIONS_V2 = 120_000
+    const val PBKDF2_ITERATIONS_V2 = 120_000
+
+    @Volatile
+    internal var testIterationsOverride: Int? = null
     private const val AES_KEY_BITS = 256
     private const val SALT_BYTES = 16
     private const val IV_BYTES = 12
@@ -206,7 +209,7 @@ object BackupCryptoCodec {
         }
         val salt = ByteArray(SALT_BYTES).also { random.nextBytes(it) }
         val iv = ByteArray(IV_BYTES).also { random.nextBytes(it) }
-        val key = deriveAesKey(passphrase, salt, PBKDF2_ITERATIONS_V2)
+        val key = deriveAesKey(passphrase, salt, testIterationsOverride ?: PBKDF2_ITERATIONS_V2)
         val payloadBytes = json.encodeToString(BackupSnapshot.serializer(), snapshot).encodeToByteArray()
 
         val cipher = Cipher.getInstance(CIPHER_ALGORITHM)
@@ -233,7 +236,7 @@ object BackupCryptoCodec {
         val input = DataInputStream(ByteArrayInputStream(encryptedBytes))
         val fileMagic = ByteArray(magic.size).also { input.readFully(it) }
         val iterations = when {
-            fileMagic.contentEquals(magicV2) -> PBKDF2_ITERATIONS_V2
+            fileMagic.contentEquals(magicV2) -> testIterationsOverride ?: PBKDF2_ITERATIONS_V2
             fileMagic.contentEquals(magic) -> PBKDF2_ITERATIONS_LEGACY
             else -> throw BackupFormatException("Unrecognized backup file format.")
         }

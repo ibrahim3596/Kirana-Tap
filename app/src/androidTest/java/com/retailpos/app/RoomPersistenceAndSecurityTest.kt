@@ -77,6 +77,18 @@ class RoomPersistenceAndSecurityTest {
         return dbName to RetailPosDatabase.buildPersistent(appContext, dbName)
     }
 
+    @org.junit.Before
+    fun useFastTestPbkdf2Iterations() {
+        com.retailpos.app.security.PinHasher.testIterationsOverride = 1_000
+        com.retailpos.app.security.BackupCryptoCodec.testIterationsOverride = 1_000
+    }
+
+    @org.junit.After
+    fun restoreProductionPbkdf2Iterations() {
+        com.retailpos.app.security.PinHasher.testIterationsOverride = null
+        com.retailpos.app.security.BackupCryptoCodec.testIterationsOverride = null
+    }
+
     private fun dismissAnrDialogs() {
         TestDeviceWindowHelper.dismissSystemAnrDialogs()
     }
@@ -217,7 +229,7 @@ class RoomPersistenceAndSecurityTest {
                 id = null,
                 name = "Chips 20g",
                 brand = "",
-                barcode = "8900000000011",
+                barcode = "8900000000012",
                 unit = "pc",
                 sellingPricePaise = 1000L,
                 unitCostPaise = 700L,
