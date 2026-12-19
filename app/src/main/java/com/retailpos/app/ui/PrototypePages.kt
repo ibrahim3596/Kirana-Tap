@@ -5,8 +5,10 @@ import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
@@ -190,7 +192,11 @@ fun JoinShopPage(store: RetailStoreContract, onBack: () -> Unit, onJoined: () ->
             }
             InfoBanner("This screen previews code entry only. It cannot verify invitations or sync shop data, so entering a code does not grant access.")
         } else {
-            CloudAccountSyncCard(
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            SectionTitle("Sync & App")
+            Text("Family sync, help, privacy, and app info", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        CloudAccountSyncCard(
                 shopName = store.shopName,
                 shopPhone = store.shopPhone,
                 receiptHeader = store.receiptHeader,
@@ -349,9 +355,18 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
     }
 
     OverlayFrame("Profile", "Shop account and preferences", onBack) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            SectionTitle("Shop & UPI")
+            Text("Identity, receipt format, and direct UPI QR", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         SurfaceCard {
-            Text(store.shopName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text(if (store.joinedShopCode == null) "Shop owner account" else "Joined shop · code ${store.joinedShopCode}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(store.shopName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(if (store.joinedShopCode == null) "Shop owner account" else "Joined shop · code ${store.joinedShopCode}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                StatusTag("Owner", TagTone.Success)
+            }
             PrimaryAction("Edit shop profile", Modifier.fillMaxWidth(), onClick = onShopProfile)
             SecondaryAction("Generate sample joining code", Modifier.fillMaxWidth()) {
                 generatedCode = store.makeJoiningCode()
@@ -360,8 +375,11 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
             Text("Preview only: real invitations need server verification and shared-shop sync before another phone can access this shop.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         SurfaceCard {
-            SectionTitle("Receipt & UPI")
-            Text("Shop name: ${store.shopName}")
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Receipt & UPI", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                StatusTag(if (shopUpiVpa.isNotBlank()) "UPI ready" else "UPI optional", if (shopUpiVpa.isNotBlank()) TagTone.Success else TagTone.Neutral)
+            }
+            Text("Shop name: ${store.shopName}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FormField("Receipt header (optional)", receiptHeader, { receiptHeader = it }, "Store contact or short note")
             FormField("Receipt footer", receiptFooter, { receiptFooter = it }, "Thank you for shopping with us!")
             FormField("Shop UPI ID (VPA, optional)", shopUpiVpa, { shopUpiVpa = it }, "e.g. sharmakirana@okaxis")
@@ -377,8 +395,15 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
                 }
             }
         }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            SectionTitle("Printer & Counter")
+            Text("Bluetooth thermal printer, language, and quick tour", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         SurfaceCard {
-            SectionTitle("Thermal printer")
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Thermal printer", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                StatusTag(if (printerConfig.isConfigured) "${printerConfig.paperWidth.mm}mm" else "Not paired", if (printerConfig.isConfigured) TagTone.Success else TagTone.Neutral)
+            }
             Text(
                 if (printerConfig.isConfigured) {
                     "${printerConfig.name} (${printerConfig.address})"
@@ -527,8 +552,15 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
                 SecondaryAction("₹1,999/year", Modifier.weight(1f)) { startPlanCheckout("annual_1999") }
             }
         }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            SectionTitle("Security & Backup")
+            Text("Owner PIN protection and encrypted .rpos backups", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         SurfaceCard {
-            SectionTitle("App lock")
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("App lock", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                StatusTag(if (store.appLockEnabled) "On" else "Off", if (store.appLockEnabled) TagTone.Success else TagTone.Neutral)
+            }
             Text("Owner-only access", fontWeight = FontWeight.SemiBold)
             Text(
                 if (store.isPrototypePreview) {
@@ -584,6 +616,10 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
                     }
                 }
             }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            SectionTitle("Sync & App")
+            Text("Family sync, help, privacy, and app info", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         CloudAccountSyncCard(
             shopName = store.shopName,
@@ -1784,7 +1820,7 @@ fun ReceiptPage(store: RetailStoreContract, billId: String, onBack: () -> Unit, 
                 )
                 if (store.receiptFooter.isNotBlank()) Text(store.receiptFooter, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            PrimaryAction("Share on WhatsApp", Modifier.fillMaxWidth()) {
+            SecondaryAction("Share on WhatsApp", Modifier.fillMaxWidth()) {
                 shareConfirmText = BillShareFormatter.formatDigitalBill(
                     shopName = store.shopName,
                     shopPhone = store.shopPhone,
@@ -2024,7 +2060,14 @@ fun CustomerDetailPage(store: RetailStoreContract, customerId: String, onBack: (
                             Text(moneyPaise(bill.totalPaise), fontWeight = FontWeight.Bold)
                             StatusTag(if (bill.id in store.paidCreditBillIds) "Paid" else "Pending", if (bill.id in store.paidCreditBillIds) TagTone.Success else TagTone.Warning)
                             if (bill.id !in store.paidCreditBillIds) {
-                                TextButton(onClick = { onPaid(bill.id) }) { Text("Paid") }
+                                OutlinedButton(
+                                    onClick = { onPaid(bill.id) },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                    shape = RoundedCornerShape(RetailRadii.pill),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+                                ) {
+                                    Text("Mark Paid", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                }
                             }
                         }
                     }

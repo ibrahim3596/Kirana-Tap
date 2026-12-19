@@ -43,6 +43,28 @@ class RetailMockStoreTest {
     }
 
     @Test
+    fun setCartQuantityInsertsMissingLooseItemIntoCart() {
+        val store = RetailMockStore()
+        val looseItem = requireNotNull(
+            store.addLooseProduct(
+                name = "Toor Dal Loose",
+                unit = "kg",
+                quantity = 0.75,
+                totalPurchaseCostPaise = 7_500L,
+                sellingPricePaise = 12_000L
+            )
+        )
+
+        assertTrue(store.cart.none { it.productId == looseItem.id })
+        assertTrue(store.setCartQuantity(looseItem.id, 0.5))
+        val line = store.cart.single { it.productId == looseItem.id }
+        assertEquals(0.5, line.quantity, 0.0001)
+        assertEquals(6_000L, store.cartSubtotalPaise())
+        assertFalse(store.setCartQuantity(looseItem.id, 1.0))
+        assertEquals(0.5, store.cart.single { it.productId == looseItem.id }.quantity, 0.0001)
+    }
+
+    @Test
     fun unknownBarcodeCanBeSoldThenCompletedAndBackfillsHistoricalCost() {
         val store = RetailMockStore()
         val item = requireNotNull(

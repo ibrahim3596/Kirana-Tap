@@ -267,8 +267,8 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("‹ Back").performClick()
 
         composeRule.onNodeWithText("My Sales").performClick()
-        scrollReportsToText("Paid")
-        composeRule.onAllNodesWithText("Paid")[0].performScrollTo().performClick()
+        scrollReportsToText("Mark Paid")
+        composeRule.onAllNodesWithText("Mark Paid")[0].performScrollTo().performClick()
         scrollReportsToText("Best")
         composeRule.onNodeWithText("Best").performClick()
         composeRule.onNodeWithText("Maggi 2-Minute Noodles").assertIsDisplayed()

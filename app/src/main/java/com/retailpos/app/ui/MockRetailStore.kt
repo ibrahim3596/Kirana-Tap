@@ -273,8 +273,11 @@ class RetailMockStore : RetailStoreContract {
         }
         if (!p.pendingSetup && quantity > p.stock) return false
         val index = cart.indexOfFirst { it.productId == productId }
-        if (index < 0) return false
-        cart[index] = cart[index].copy(quantity = quantity)
+        if (index < 0) {
+            cart.add(DemoCartLine(productId, quantity))
+        } else {
+            cart[index] = cart[index].copy(quantity = quantity)
+        }
         billDiscountPaise = billDiscountPaise.coerceAtMost(cartSubtotalPaise())
         return true
     }

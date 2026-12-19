@@ -58,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -171,6 +172,8 @@ fun MyShopTab(
     onAdjust: (String?) -> Unit
 ) {
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val compact = configuration.screenHeightDp < 700 || configuration.screenWidthDp < 360
     val globalCatalog = remember(context) { GlobalCatalogRepository.getInstance(context) }
     val localPrefs = remember(context) { context.getSharedPreferences("retailpos_local_prefs", Context.MODE_PRIVATE) }
     var segment by remember { mutableStateOf(ShopSegment.Items) }
@@ -366,10 +369,16 @@ fun MyShopTab(
             }
 
             if (filteredItems.isEmpty() && globalMatches.isEmpty()) {
+                val hasActiveCatalog = store.products.any { !it.archived }
+                val isEmptyShop = store.searchQuery.isBlank() && !hasActiveCatalog
                 item {
                     EmptyPanel(
-                        title = "No matching items",
-                        message = "Try a different search or tap + Add to stock new items.",
+                        title = if (isEmptyShop) "No items yet" else "No matching items",
+                        message = if (isEmptyShop) {
+                            "Tap + Add or scan a barcode to start stocking your shop."
+                        } else {
+                            "Try a different search or tap + Add to stock new items."
+                        },
                         action = "Stock Barcode Items",
                         onAction = onStockBarcode
                     )
@@ -564,6 +573,8 @@ fun MakeBillTab(
     onStockLoose: () -> Unit
 ) {
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val compact = configuration.screenHeightDp < 700 || configuration.screenWidthDp < 360
     val globalCatalog = remember(context) { GlobalCatalogRepository.getInstance(context) }
 
     var showSearch by remember { mutableStateOf(false) }
@@ -617,17 +628,16 @@ fun MakeBillTab(
             StatusTag("Offline Ready", TagTone.Success)
         }
 
-        // Top ~35% embedded scanner with torch toggle & 30s idle auto-pause
+        // Embedded scanner with torch toggle & 30s idle auto-pause
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(0.35f)
                 .padding(horizontal = RetailSpacing.screenHorizontal, vertical = 6.dp)
         ) {
             LiveBarcodeScannerCard(
                 title = "Live Barcode Scanner",
                 subtitle = "Point at barcode to add to bill",
-                heightDp = 200,
+                heightDp = if (compact) 150 else 185,
                 autoPauseMillis = 30_000L
             ) { detected ->
                 val match = store.productByBarcode(detected)
@@ -640,11 +650,11 @@ fun MakeBillTab(
             }
         }
 
-        // Bottom ~65% live bill + search + sticky settlement footer
+        // Live bill + search + sticky settlement footer
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(0.65f)
+                .weight(1f)
                 .padding(horizontal = RetailSpacing.screenHorizontal)
         ) {
             // Live bill header
@@ -1402,11 +1412,13 @@ fun MySalesTab(
                                     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text(moneyPaise(bill.totalPaise), fontWeight = FontWeight.Bold)
                                         if (bill.method == "Udhaar" && bill.id !in store.paidCreditBillIds) {
-                                            TextButton(
+                                            OutlinedButton(
                                                 onClick = { onPaid(bill.id) },
-                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                                shape = RoundedCornerShape(RetailRadii.pill),
+                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
                                             ) {
-                                                Text("Paid")
+                                                Text("Mark Paid", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                                             }
                                         } else {
                                             StatusTag("Settled", TagTone.Success)
