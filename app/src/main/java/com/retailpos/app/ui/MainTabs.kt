@@ -3,6 +3,7 @@ package com.retailpos.app.ui
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,9 +29,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DocumentScanner
+import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.Scale
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
@@ -68,6 +75,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.retailpos.app.camera.LiveBarcodeScannerCard
 import com.retailpos.app.data.GlobalCatalogEntry
 import com.retailpos.app.data.GlobalCatalogRepository
@@ -265,6 +273,62 @@ fun MyShopTab(
 
         if (segment == ShopSegment.Items) {
             item {
+                val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+                val tileItems = listOf(
+                    Triple("Barcode", Icons.Rounded.QrCodeScanner, onStockBarcode),
+                    Triple("Loose", Icons.Rounded.Scale, onStockLoose),
+                    Triple("Capture", Icons.Rounded.DocumentScanner, onCapture),
+                    Triple("Manual", Icons.Rounded.EditNote, onNewProduct)
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    tileItems.forEachIndexed { idx, (label, icon, action) ->
+                        val (wellBg, wellFg) = when (idx) {
+                            0 -> (if (isDark) Color(0xFF064E3B) else Color(0xFFECFDF5)) to (if (isDark) Color(0xFF6EE7B7) else RetailPalette.EmeraldDeep)
+                            1 -> (if (isDark) Color(0xFF451A03) else RetailPalette.MarigoldContainer) to (if (isDark) Color(0xFFFFB547) else RetailPalette.Marigold)
+                            2 -> (if (isDark) Color(0xFF0C2D3E) else Color(0xFFEFF6FF)) to (if (isDark) Color(0xFF7DD3FC) else Color(0xFF0369A1))
+                            else -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        Surface(
+                            onClick = action,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            shadowElevation = 1.dp
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(wellBg),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(icon, contentDescription = null, tint = wellFg, modifier = Modifier.size(18.dp))
+                                }
+                                Text(
+                                    label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -396,9 +460,15 @@ fun MyShopTab(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { onProduct(product.id) },
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            ProductAvatar(
+                                emoji = product.image,
+                                size = 44,
+                                name = product.name,
+                                unit = product.unit
+                            )
                             Column(
                                 modifier = Modifier.weight(1f),
                                 verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -923,24 +993,39 @@ fun MakeBillTab(
                 item { Spacer(Modifier.height(6.dp)) }
             }
 
-            // Sticky 1-Tap Settlement Footer
+            // Elevated Tactile Docked Register Bar
+            val isDarkDock = MaterialTheme.colorScheme.background.luminance() < 0.5f
+            val udhaarBg = if (isDarkDock) Color(0xFF450A0A) else RetailPalette.DangerContainer
+            val udhaarFg = if (isDarkDock) Color(0xFFFCA5A5) else RetailPalette.Danger
             Surface(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                shape = RoundedCornerShape(RetailRadii.card),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize(),
+                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
                 color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 8.dp,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
-                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Total", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "Total",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         Text(
                             moneyPaise(total),
+                            fontSize = 24.sp,
                             style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
@@ -954,27 +1039,43 @@ fun MakeBillTab(
                                 if (sale != null) onReceipt(sale.id)
                             },
                             enabled = total > 0L,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).heightIn(min = RetailSpacing.fieldHeight),
                             shape = RoundedCornerShape(RetailRadii.field),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                            elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp, pressedElevation = 0.dp)
                         ) {
-                            Text("Cash", fontWeight = FontWeight.Bold)
+                            Icon(Icons.Rounded.Payments, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.size(4.dp))
+                            Text("Cash", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                         }
                         OutlinedButton(
                             onClick = { showUpiSheet = true },
                             enabled = total > 0L,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(RetailRadii.field)
+                            modifier = Modifier.weight(1f).heightIn(min = RetailSpacing.fieldHeight),
+                            shape = RoundedCornerShape(RetailRadii.field),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                            border = BorderStroke(1.dp, if (total > 0L) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
                         ) {
-                            Text("UPI", fontWeight = FontWeight.Bold)
+                            Icon(Icons.Rounded.QrCode2, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.size(4.dp))
+                            Text("UPI", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                         }
                         OutlinedButton(
                             onClick = { showUdhaarSheet = true },
                             enabled = total > 0L,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(RetailRadii.field)
+                            modifier = Modifier.weight(1f).heightIn(min = RetailSpacing.fieldHeight),
+                            shape = RoundedCornerShape(RetailRadii.field),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (total > 0L) udhaarBg else Color.Transparent,
+                                contentColor = if (total > 0L) udhaarFg else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                            ),
+                            border = BorderStroke(1.dp, if (total > 0L) udhaarFg.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant)
                         ) {
-                            Text("Udhaar", fontWeight = FontWeight.Bold)
+                            Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.size(4.dp))
+                            Text("Udhaar", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -1322,32 +1423,112 @@ fun MySalesTab(
                 }
 
                 item {
-                    // Monochrome hero KPI card
-                    SurfaceCard {
+                    val pendingUdhaar = store.totalReceivablePaise()
+                    val isDarkHero = MaterialTheme.colorScheme.background.luminance() < 0.5f
+                    val udhaarPillBg = if (pendingUdhaar > 0L) {
+                        if (isDarkHero) Color(0xFF7F1D1D) else Color(0xFFFEF2F2)
+                    } else {
+                        Color.White.copy(alpha = 0.16f)
+                    }
+                    val udhaarPillFg = if (pendingUdhaar > 0L) {
+                        if (isDarkHero) Color(0xFFFECACA) else RetailPalette.Danger
+                    } else {
+                        Color.White
+                    }
+                    HeroCard {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.Top
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("$reportRange Sales", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    "$reportRange Sales",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White.copy(alpha = 0.80f)
+                                )
                                 Text(
                                     moneyPaise(periodSales),
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    fontSize = 30.sp,
+                                    lineHeight = 36.sp,
+                                    style = MaterialTheme.typography.headlineLarge,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                                Text("${periodBills.size} bills · Collected ${moneyPaise(periodCollections)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    "Collected ${moneyPaise(periodCollections)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White.copy(alpha = 0.78f)
+                                )
                             }
-                            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("Known Profit", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.White.copy(alpha = 0.16f)
+                            ) {
+                                Text(
+                                    "${periodBills.size} ${if (periodBills.size == 1) "bill" else "bills"}",
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(Color.White.copy(alpha = 0.22f))
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    "Net Profit",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = 0.76f)
+                                )
                                 Text(
                                     moneyPaise(periodProfit),
                                     style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White
                                 )
-                                Text("$costCoverage% cost known", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    "$costCoverage% cost known",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = 0.70f)
+                                )
+                            }
+                            Surface(
+                                onClick = { segment = SalesSegment.Udhaar },
+                                shape = RoundedCornerShape(12.dp),
+                                color = udhaarPillBg
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    horizontalAlignment = Alignment.End,
+                                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                                ) {
+                                    Text(
+                                        "Pending Udhaar",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = udhaarPillFg.copy(alpha = 0.85f)
+                                    )
+                                    Text(
+                                        moneyPaise(pendingUdhaar),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = udhaarPillFg
+                                    )
+                                }
                             }
                         }
                     }

@@ -11,10 +11,12 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -297,7 +299,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Share digital bill").assertIsDisplayed()
         composeRule.onNodeWithText("Send via WhatsApp").assertIsDisplayed()
         composeRule.onNodeWithText("Cancel").performClick()
-        composeRule.onNodeWithText("Print / Save PDF").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Print").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -393,7 +395,8 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Selling price per piece (₹)").performScrollTo().performTextInput("10")
         composeRule.onNodeWithText("Add to shop stock").performScrollTo().performClick()
         composeRule.onNodeWithText("Search items, Hinglish or barcode").performTextInput("Coke 250ml")
-        composeRule.onAllNodesWithText("Coke 250ml")[1].assertIsDisplayed()
+        composeRule.onNodeWithTag("shop-scroll").performScrollToIndex(6)
+        composeRule.onAllNodesWithText("Coke 250ml").onLast().assertIsDisplayed()
 
         openShopAddOption("Stock Loose Items")
         captureScreen("loose-stock-entry")
@@ -403,7 +406,8 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Selling price per kg (₹)").performScrollTo().performTextInput("15")
         composeRule.onNodeWithText("Add loose item to stock").performScrollTo().performClick()
         composeRule.onNodeWithText("Search items, Hinglish or barcode").performTextReplacement("Sugar")
-        composeRule.onAllNodesWithText("Sugar")[1].assertIsDisplayed()
+        composeRule.onNodeWithTag("shop-scroll").performScrollToIndex(6)
+        composeRule.onAllNodesWithText("Sugar").onLast().assertIsDisplayed()
     }
 
     @Test

@@ -1879,7 +1879,7 @@ fun CaptureReviewPage(
                 else if (result == null) notice = "Enter valid stock, selling price and purchase cost."
                 else onSaved(result.id)
             }
-            SecondaryAction("Save and add to current bill (demo)", Modifier.fillMaxWidth()) {
+            SecondaryAction("Save and add to current bill", Modifier.fillMaxWidth()) {
                 val stockValue = openingStock.toDoubleOrNull()
                 val sellingValue = rupeesToPaise(selling)
                 val costValue = rupeesToPaise(cost)
@@ -1950,68 +1950,133 @@ fun ReceiptPage(store: RetailStoreContract, billId: String, onBack: () -> Unit, 
             EmptyPanel("Receipt not found", "This sample receipt is no longer available.")
         } else {
             val linkedCustomer = bill.customerId?.let { store.customer(it) }
-            SurfaceCard {
-                Text(store.shopName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                if (store.shopPhone.isNotBlank()) Text(store.shopPhone, style = MaterialTheme.typography.bodySmall)
-                if (store.receiptHeader.isNotBlank()) Text(store.receiptHeader, style = MaterialTheme.typography.bodySmall)
-                Text("RECEIPT · ${bill.number}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("${bill.dateLabel} · ${bill.timeLabel}")
-                Spacer(Modifier.height(8.dp))
-                bill.lines.forEach { line ->
-                    Row(modifier = Modifier.fillMaxWidth().padding(vertical = RetailSpacing.chipGap), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(line.name, fontWeight = FontWeight.SemiBold)
-                            Text("${quantityLabel(line.quantity)} ${line.unit} × ${moneyPaise(line.unitPricePaise)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Text(moneyPaise(com.retailpos.app.domain.RetailMoney.lineTotalPaise(line.unitPricePaise, line.quantity)), fontWeight = FontWeight.SemiBold)
+            PaperReceiptCard {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(store.shopName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+                    if (store.shopPhone.isNotBlank()) {
+                        Text(store.shopPhone, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (store.receiptHeader.isNotBlank()) {
+                        Text(store.receiptHeader, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+                Spacer(Modifier.height(10.dp))
+                ReceiptDashedDivider()
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("RECEIPT · ${bill.number}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${bill.dateLabel} · ${bill.timeLabel}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Spacer(Modifier.height(8.dp))
+                ReceiptDashedDivider()
+                Spacer(Modifier.height(6.dp))
+                bill.lines.forEach { line ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(line.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "${quantityLabel(line.quantity)} ${line.unit} × ${moneyPaise(line.unitPricePaise)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            moneyPaise(com.retailpos.app.domain.RetailMoney.lineTotalPaise(line.unitPricePaise, line.quantity)),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                ReceiptDashedDivider()
                 Spacer(Modifier.height(8.dp))
                 if (bill.discountPaise > 0L) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Bill discount")
-                        Text("−" + moneyPaise(bill.discountPaise), color = MaterialTheme.colorScheme.tertiary)
+                        Text("Bill discount", style = MaterialTheme.typography.bodyMedium)
+                        Text("−" + moneyPaise(bill.discountPaise), color = MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.SemiBold)
                     }
+                    Spacer(Modifier.height(4.dp))
                 }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text("Total", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(moneyPaise(bill.totalPaise), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(moneyPaise(bill.totalPaise), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
                 }
-                Text("Payment: ${bill.method}")
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Payment: ${bill.method}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                    StatusTag(
+                        if (bill.method == "Udhaar" && bill.id !in store.paidCreditBillIds) "Credit due" else "Paid",
+                        if (bill.method == "Udhaar" && bill.id !in store.paidCreditBillIds) TagTone.Danger else TagTone.Success
+                    )
+                }
                 bill.customerId?.let { customerId ->
                     store.customer(customerId)?.let { customer ->
+                        Spacer(Modifier.height(4.dp))
                         Text("Customer: ${customer.name} · ${customer.phone}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+                Spacer(Modifier.height(4.dp))
                 Text(
                     (if (store.isPrototypePreview) "Known gross profit (sample): " else "Known gross profit: ") +
                         moneyPaise(store.grossProfitPaise(listOf(bill))),
-                    color = MaterialTheme.colorScheme.tertiary
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.tertiary,
+                    fontWeight = FontWeight.SemiBold
                 )
-                if (store.receiptFooter.isNotBlank()) Text(store.receiptFooter, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (store.receiptFooter.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    ReceiptDashedDivider()
+                    Spacer(Modifier.height(6.dp))
+                    Text(store.receiptFooter, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
-            SecondaryAction("Share on WhatsApp", Modifier.fillMaxWidth()) {
-                shareConfirmText = BillShareFormatter.formatDigitalBill(
-                    shopName = store.shopName,
-                    shopPhone = store.shopPhone,
-                    receiptHeader = store.receiptHeader,
-                    receiptFooter = store.receiptFooter,
-                    bill = bill,
-                    customer = linkedCustomer,
-                )
-            }
-            SecondaryAction("Print / Save PDF", Modifier.fillMaxWidth()) {
-                val started = ReceiptPrintHelper.printReceipt(
-                    context = context,
-                    shopName = store.shopName,
-                    shopPhone = store.shopPhone,
-                    receiptHeader = store.receiptHeader,
-                    receiptFooter = store.receiptFooter,
-                    bill = bill,
-                    customer = linkedCustomer,
-                )
-                if (!started) {
-                    notice = "Android print service is unavailable on this device."
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SecondaryAction("Share on WhatsApp", Modifier.weight(1f)) {
+                    shareConfirmText = BillShareFormatter.formatDigitalBill(
+                        shopName = store.shopName,
+                        shopPhone = store.shopPhone,
+                        receiptHeader = store.receiptHeader,
+                        receiptFooter = store.receiptFooter,
+                        bill = bill,
+                        customer = linkedCustomer,
+                    )
+                }
+                SecondaryAction("Print", Modifier.weight(1f)) {
+                    val started = ReceiptPrintHelper.printReceipt(
+                        context = context,
+                        shopName = store.shopName,
+                        shopPhone = store.shopPhone,
+                        receiptHeader = store.receiptHeader,
+                        receiptFooter = store.receiptFooter,
+                        bill = bill,
+                        customer = linkedCustomer,
+                    )
+                    if (!started) {
+                        notice = "Android print service is unavailable on this device."
+                    }
                 }
             }
             SecondaryAction(

@@ -1,12 +1,14 @@
 package com.retailpos.app.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,6 +21,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.LocalCafe
+import androidx.compose.material.icons.rounded.LocalDrink
+import androidx.compose.material.icons.rounded.PendingActions
+import androidx.compose.material.icons.rounded.Scale
+import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -35,8 +43,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -123,6 +138,114 @@ fun SurfaceCard(
 }
 
 @Composable
+fun HeroCard(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val gradientColors = if (isDark) {
+        listOf(Color(0xFF064E3B), Color(0xFF04382B))
+    } else {
+        listOf(Color(0xFF057A55), Color(0xFF046244))
+    }
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+        elevation = CardDefaults.cardElevation(defaultElevation = RetailElevation.raised)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Brush.linearGradient(gradientColors))
+                .padding(horizontal = RetailSpacing.lg, vertical = RetailSpacing.md),
+            content = content
+        )
+    }
+}
+
+@Composable
+fun PaperReceiptCard(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val paperColor = if (isDark) MaterialTheme.colorScheme.surface else Color.White
+    val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 2.dp)
+    ) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomStart = 0.dp, bottomEnd = 0.dp),
+            colors = CardDefaults.cardColors(containerColor = paperColor),
+            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = RetailSpacing.lg, vertical = RetailSpacing.md),
+                content = content
+            )
+        }
+        // Subtle serrated thermal-receipt bottom edge (seamless join with body)
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(9.dp)
+        ) {
+            val toothWidth = 14.dp.toPx()
+            val toothCount = (size.width / toothWidth).toInt().coerceAtLeast(8)
+            val actualToothW = size.width / toothCount
+            val path = Path().apply {
+                moveTo(0f, -1f)
+                for (i in 0 until toothCount) {
+                    val xStart = i * actualToothW
+                    lineTo(xStart + actualToothW / 2f, size.height)
+                    lineTo(xStart + actualToothW, 0f)
+                }
+                lineTo(size.width, -1f)
+                close()
+            }
+            drawPath(path = path, color = paperColor)
+            val strokePath = Path().apply {
+                moveTo(0f, 0f)
+                for (i in 0 until toothCount) {
+                    val xStart = i * actualToothW
+                    lineTo(xStart + actualToothW / 2f, size.height)
+                    lineTo(xStart + actualToothW, 0f)
+                }
+            }
+            drawPath(
+                path = strokePath,
+                color = borderColor,
+                style = Stroke(width = 1.dp.toPx())
+            )
+        }
+    }
+}
+
+@Composable
+fun ReceiptDashedDivider(modifier: Modifier = Modifier) {
+    val lineColor = MaterialTheme.colorScheme.outlineVariant
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(1.dp)
+    ) {
+        drawLine(
+            color = lineColor,
+            start = Offset(0f, 0f),
+            end = Offset(size.width, 0f),
+            strokeWidth = 1.dp.toPx(),
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+        )
+    }
+}
+
+@Composable
 fun PrimaryAction(
     text: String,
     modifier: Modifier = Modifier,
@@ -134,7 +257,8 @@ fun PrimaryAction(
         enabled = enabled,
         modifier = modifier.heightIn(min = RetailSpacing.actionHeight),
         shape = RoundedCornerShape(RetailRadii.field),
-        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp, pressedElevation = 0.dp)
     ) {
         Text(text, fontWeight = FontWeight.SemiBold)
     }
@@ -172,11 +296,70 @@ fun SearchField(
 }
 
 @Composable
-fun ProductAvatar(emoji: String, modifier: Modifier = Modifier, size: Int = 48) {
+fun ProductAvatar(
+    emoji: String,
+    modifier: Modifier = Modifier,
+    size: Int = 48,
+    name: String = "",
+    unit: String = "",
+    isPending: Boolean = false
+) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val lower = name.lowercase()
+    val isLoose = unit in listOf("kg", "g", "L", "ml")
+    val isCafe = listOf("tea", "chai", "coffee", "bru", "nescafe", "bournvita", "horlicks").any { lower.contains(it) } || emoji == "☕" || emoji == "🍵"
+    val isDrink = listOf("milk", "cola", "pepsi", "coke", "frooti", "juice", "water", "soda", "drink", "thums", "sprite", "maaza", "lassi").any { lower.contains(it) } || emoji == "🥛" || emoji == "🥤"
+    val isSnackOrGrocery = listOf("biscuit", "chips", "maggi", "noodle", "soap", "shampoo", "bread", "chocolate", "snack", "namkeen", "oil", "atta", "rice", "dal", "sugar", "salt", "spice", "masala").any { lower.contains(it) } || emoji in listOf("🍪", "🍜", "🧼", "🍞", "🍫", "🛍️")
+
+    val (icon: ImageVector, bgColor: Color, fgColor: Color) = when {
+        isPending -> Triple(
+            Icons.Rounded.PendingActions,
+            if (isDark) Color(0xFF451A03) else RetailPalette.MarigoldContainer,
+            if (isDark) Color(0xFFFFB547) else RetailPalette.Marigold
+        )
+        isLoose -> Triple(
+            Icons.Rounded.Scale,
+            if (isDark) Color(0xFF451A03) else RetailPalette.MarigoldContainer,
+            if (isDark) Color(0xFFFFB547) else RetailPalette.Marigold
+        )
+        isCafe -> Triple(
+            Icons.Rounded.LocalCafe,
+            if (isDark) Color(0xFF2E2218) else Color(0xFFF6EFE7),
+            if (isDark) Color(0xFFE0B089) else Color(0xFF92400E)
+        )
+        isDrink -> Triple(
+            Icons.Rounded.LocalDrink,
+            if (isDark) Color(0xFF0C2D3E) else Color(0xFFEFF6FF),
+            if (isDark) Color(0xFF7DD3FC) else Color(0xFF0369A1)
+        )
+        isSnackOrGrocery -> Triple(
+            Icons.Rounded.ShoppingBag,
+            if (isDark) Color(0xFF1F2937) else RetailPalette.SurfaceMuted,
+            if (isDark) Color(0xFFD1D5DB) else Color(0xFF44403C)
+        )
+        else -> Triple(
+            Icons.Rounded.Inventory2,
+            if (isDark) Color(0xFF064E3B).copy(alpha = 0.7f) else Color(0xFFECFDF5),
+            if (isDark) Color(0xFF6EE7B7) else RetailPalette.EmeraldDeep
+        )
+    }
+
     Box(
-        modifier = modifier.size(size.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(RetailRadii.field)),
+        modifier = modifier
+            .size(size.dp)
+            .clip(RoundedCornerShape(RetailRadii.field))
+            .background(bgColor),
         contentAlignment = Alignment.Center
-    ) { Text(emoji, modifier = Modifier.clearAndSetSemantics {}, fontSize = (size * 0.46f).sp) }
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = fgColor,
+            modifier = Modifier
+                .size((size * 0.50f).dp)
+                .clearAndSetSemantics {}
+        )
+    }
 }
 
 @Composable
@@ -264,7 +447,7 @@ fun ItemRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            ProductAvatar(emoji, size = 44)
+            ProductAvatar(emoji, size = 44, name = title)
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

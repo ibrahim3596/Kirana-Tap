@@ -8,8 +8,12 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.retailpos.app.R
 
 /**
  * KiranaTap visual language (Warm Kirana Daylight + Deep Emerald & Marigold Accents).
@@ -111,16 +115,31 @@ private val DarkColors = darkColorScheme(
     onErrorContainer = Color(0xFFFEE2E2)
 )
 
+val KiranaTapFontFamily = FontFamily(
+    Font(R.font.plus_jakarta_sans_regular, FontWeight.Normal),
+    Font(R.font.plus_jakarta_sans_medium, FontWeight.Medium),
+    Font(R.font.plus_jakarta_sans_semibold, FontWeight.SemiBold),
+    Font(R.font.plus_jakarta_sans_bold, FontWeight.Bold),
+    Font(R.font.plus_jakarta_sans_extrabold, FontWeight.ExtraBold)
+)
+
 private val AppTypography = Typography().run {
     copy(
-        headlineLarge = headlineLarge.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
-        headlineMedium = headlineMedium.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
-        headlineSmall = headlineSmall.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
-        titleLarge = titleLarge.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
-        titleMedium = titleMedium.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
-        bodyLarge = bodyLarge.copy(fontFeatureSettings = "tnum"),
-        bodyMedium = bodyMedium.copy(fontFeatureSettings = "tnum"),
-        labelLarge = labelLarge.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
+        displayLarge = displayLarge.copy(fontFamily = KiranaTapFontFamily, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.4).sp, fontFeatureSettings = "tnum"),
+        displayMedium = displayMedium.copy(fontFamily = KiranaTapFontFamily, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.4).sp, fontFeatureSettings = "tnum"),
+        displaySmall = displaySmall.copy(fontFamily = KiranaTapFontFamily, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp, fontFeatureSettings = "tnum"),
+        headlineLarge = headlineLarge.copy(fontFamily = KiranaTapFontFamily, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.4).sp, fontFeatureSettings = "tnum"),
+        headlineMedium = headlineMedium.copy(fontFamily = KiranaTapFontFamily, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp, fontFeatureSettings = "tnum"),
+        headlineSmall = headlineSmall.copy(fontFamily = KiranaTapFontFamily, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp, fontFeatureSettings = "tnum"),
+        titleLarge = titleLarge.copy(fontFamily = KiranaTapFontFamily, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp, fontFeatureSettings = "tnum"),
+        titleMedium = titleMedium.copy(fontFamily = KiranaTapFontFamily, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+        titleSmall = titleSmall.copy(fontFamily = KiranaTapFontFamily, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+        bodyLarge = bodyLarge.copy(fontFamily = KiranaTapFontFamily, fontFeatureSettings = "tnum"),
+        bodyMedium = bodyMedium.copy(fontFamily = KiranaTapFontFamily, fontFeatureSettings = "tnum"),
+        bodySmall = bodySmall.copy(fontFamily = KiranaTapFontFamily, fontFeatureSettings = "tnum"),
+        labelLarge = labelLarge.copy(fontFamily = KiranaTapFontFamily, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+        labelMedium = labelMedium.copy(fontFamily = KiranaTapFontFamily, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+        labelSmall = labelSmall.copy(fontFamily = KiranaTapFontFamily, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum")
     )
 }
 

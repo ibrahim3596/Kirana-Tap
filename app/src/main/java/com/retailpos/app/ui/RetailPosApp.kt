@@ -2,6 +2,7 @@ package com.retailpos.app.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -122,6 +123,7 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
                 val navLabelFontSize = if (config.screenWidthDp < 360 || config.fontScale > 1.15f) 10.sp else 12.sp
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 6.dp,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Row(
@@ -168,6 +170,7 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
                                 }
                             } else {
                                 val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                val pillBg = if (selected) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent
                                 Column(
                                     modifier = Modifier
                                         .weight(1f)
@@ -175,16 +178,23 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
                                             selectedTab = tab
                                             store.searchQuery = ""
                                         }
-                                        .padding(vertical = 6.dp),
+                                        .padding(vertical = 2.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
-                                    Icon(
-                                        tab.icon,
-                                        contentDescription = null,
-                                        tint = tint,
-                                        modifier = Modifier.size(21.dp).clearAndSetSemantics {}
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .background(pillBg, RoundedCornerShape(100.dp))
+                                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            tab.icon,
+                                            contentDescription = null,
+                                            tint = tint,
+                                            modifier = Modifier.size(21.dp).clearAndSetSemantics {}
+                                        )
+                                    }
                                     Text(
                                         tab.label,
                                         maxLines = 1,
