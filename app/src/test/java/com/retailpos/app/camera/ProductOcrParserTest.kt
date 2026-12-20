@@ -48,4 +48,45 @@ class ProductOcrParserTest {
         assertEquals("08/2027", merged.expiryDate)
         assertEquals("8901063010017", merged.barcode)
     }
+
+    @Test
+    fun parseHandlesInclTaxesTwoLineMrpAndRejectsUnitRate() {
+        val singleLine = ProductOcrParser.parse(
+            rawLines = listOf("Santoor Sandal Soap", "MRP (Incl. of all taxes) ₹140.00", "₹0.28/g")
+        )
+        assertEquals("Santoor", singleLine.brand)
+        assertEquals(14_000L, singleLine.mrpPaise)
+        assertEquals(0.95f, singleLine.fieldConfidence["mrp"] ?: 0f, 0.001f)
+
+        val twoLine = ProductOcrParser.parse(
+            rawLines = listOf("Aachi Sambar Powder", "MRP (Incl. of all taxes)", "Rs. 45/-")
+        )
+        assertEquals("Aachi", twoLine.brand)
+        assertEquals(4_500L, twoLine.mrpPaise)
+        assertEquals(0.95f, twoLine.fieldConfidence["mrp"] ?: 0f, 0.001f)
+
+        val onlyUnitRate = ProductOcrParser.parse(
+            rawLines = listOf("MTR Masala", "₹0.28/g", "Rs. 1.5 per ml")
+        )
+        assertEquals("MTR", onlyUnitRate.brand)
+        assertEquals(null, onlyUnitRate.mrpPaise)
+    }
+
+    @Test
+    fun parsePrioritizesNetWtOverNutritionTableLines() {
+        val parsed = ProductOcrParser.parse(
+            rawLines = listOf(
+                "Bournvita Health Drink",
+                "Energy 390 kcal",
+                "Sugar 15g",
+                "Protein 7g",
+                "Net Wt 100g",
+                "₹ 20/-"
+            )
+        )
+        assertEquals("Bournvita", parsed.brand)
+        assertEquals("100 g", parsed.packVariant)
+        assertEquals(2_000L, parsed.mrpPaise)
+        assertEquals(0.75f, parsed.fieldConfidence["mrp"] ?: 0f, 0.001f)
+    }
 }

@@ -63,20 +63,40 @@ class GlobalCatalogRepository(
             if (!targetFile.exists() || targetFile.length() == 0L) {
                 targetFile.parentFile?.mkdirs()
                 val tmpFile = File(targetFile.parentFile, "$DB_NAME.tmp")
-                runCatching {
-                    context.assets.open(ASSET_PATH).use { raw ->
-                        GZIPInputStream(raw).use { gz ->
-                            tmpFile.outputStream().use { out ->
-                                gz.copyTo(out)
+                val candidates = listOf(RAW_ASSET_PATH, ASSET_PATH)
+                var extracted = false
+                for (assetName in candidates) {
+                    val result = runCatching {
+                        context.assets.open(assetName).use { raw ->
+                            val buffered = raw.buffered()
+                            buffered.mark(2)
+                            val b0 = buffered.read()
+                            val b1 = buffered.read()
+                            buffered.reset()
+                            val isGzip = (b0 == 0x1F && b1 == 0x8B)
+                            if (isGzip) {
+                                GZIPInputStream(buffered).use { gz ->
+                                    tmpFile.outputStream().use { out -> gz.copyTo(out) }
+                                }
+                            } else {
+                                tmpFile.outputStream().use { out -> buffered.copyTo(out) }
                             }
                         }
+                        if (tmpFile.exists() && tmpFile.length() > 0L) {
+                            if (targetFile.exists()) targetFile.delete()
+                            extracted = tmpFile.renameTo(targetFile)
+                        }
                     }
-                    if (tmpFile.exists() && tmpFile.length() > 0L) {
-                        tmpFile.renameTo(targetFile)
+                    if (extracted) {
+                        Log.d(TAG, "Prepared global catalog from asset '$assetName'")
+                        break
                     }
-                }.onFailure { e ->
-                    Log.e(TAG, "Failed to decompress $ASSET_PATH to ${targetFile.absolutePath}", e)
-                    tmpFile.delete()
+                    result.exceptionOrNull()?.let { e ->
+                        if (e !is java.io.FileNotFoundException) {
+                            Log.e(TAG, "Failed to extract $assetName to ${targetFile.absolutePath}", e)
+                        }
+                        tmpFile.delete()
+                    }
                 }
             }
             if (!targetFile.exists() || targetFile.length() == 0L) {
@@ -126,12 +146,91 @@ class GlobalCatalogRepository(
             candidates.toTypedArray(),
         ).use { cursor ->
             if (cursor.moveToFirst()) {
-                cursor.toEntry().also { Log.d(TAG, "Barcode hit '$clean' -> ${it.productName}") }
+                val baseEntry = cursor.toEntry()
+                val enriched = if (baseEntry.mrpPaise == null || baseEntry.mrpPaise <= 0L) {
+                    val fallbackMrp = findMrpFallbackPaise(baseEntry.brand, baseEntry.productName, baseEntry.packSize)
+                    if (fallbackMrp != null && fallbackMrp > 0L) {
+                        baseEntry.copy(
+                            mrpPaise = fallbackMrp,
+                            sellingPricePaise = baseEntry.sellingPricePaise ?: fallbackMrp,
+                        )
+                    } else {
+                        baseEntry
+                    }
+                } else {
+                    baseEntry
+                }
+                enriched.also { Log.d(TAG, "Barcode hit '$clean' -> ${it.productName} (mrp=${it.mrpPaise}, src=${it.source})") }
             } else {
                 Log.d(TAG, "Barcode miss '$clean'")
                 null
             }
         }
+    }
+
+    /**
+     * Looks up a likely MRP in paise from rows with known `mrp_paise > 0`
+     * (e.g. `BIGBASKET_INDIA` / `PACKSENSE_PLUS_BIGBASKET_MRP`) when a barcode hit
+     * has no MRP in the offline asset.
+     */
+    suspend fun findMrpFallbackPaise(
+        brand: String,
+        productName: String,
+        packSize: String,
+    ): Long? = withContext(Dispatchers.IO) {
+        val database = ensureOpen() ?: return@withContext null
+        val cleanBrand = brand.trim()
+        val cleanPack = packSize.trim().lowercase().replace(" ", "")
+        val stopWords = setOf("the", "and", "for", "with", "pack", "new", "india", "indian", "gms", "gm", "kg", "ml", "ltr", "pc", "pcs")
+        val tokens = productName.lowercase()
+            .replace(Regex("[^a-z0-9\\s]"), " ")
+            .split(Regex("\\s+"))
+            .filter { it.length >= 3 && it !in stopWords && !it.all(Char::isDigit) }
+            .distinct()
+            .take(3)
+        if (tokens.isEmpty() && cleanBrand.isBlank()) return@withContext null
+
+        val conditions = mutableListOf("mrp_paise > 0")
+        val args = mutableListOf<String>()
+        if (cleanBrand.isNotBlank()) {
+            conditions.add("LOWER(brand) LIKE ?")
+            args.add("%${cleanBrand.lowercase()}%")
+        }
+        if (tokens.isNotEmpty()) {
+            conditions.add("LOWER(product_name) LIKE ?")
+            args.add("%${tokens.first()}%")
+        }
+        val sql = """
+            SELECT mrp_paise, product_name, pack_size, brand
+            FROM global_catalog
+            WHERE ${conditions.joinToString(" AND ")}
+            ORDER BY CASE WHEN source = 'PACKSENSE_PLUS_BIGBASKET_MRP' THEN 0 WHEN source = 'BIGBASKET_INDIA' THEN 1 ELSE 2 END
+            LIMIT 25
+        """.trimIndent()
+        var bestMrp: Long? = null
+        var bestScore = 0
+        runCatching {
+            database.rawQuery(sql, args.toTypedArray()).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val mrp = cursor.getLong(0)
+                    if (mrp <= 0L) continue
+                    val rowName = cursor.getString(1).orEmpty().lowercase()
+                    val rowPack = cursor.getString(2).orEmpty().lowercase().replace(" ", "")
+                    val rowBrand = cursor.getString(3).orEmpty().lowercase()
+                    var score = 0
+                    if (cleanBrand.isNotBlank() && rowBrand.contains(cleanBrand.lowercase())) score += 3
+                    tokens.forEach { t -> if (rowName.contains(t)) score += 2 }
+                    if (cleanPack.isNotBlank() && (rowPack == cleanPack || rowName.replace(" ", "").contains(cleanPack))) {
+                        score += 4
+                    }
+                    if (score > bestScore && score >= 4) {
+                        bestScore = score
+                        bestMrp = mrp
+                    }
+                }
+            }
+        }
+        bestMrp
     }
 
     suspend fun search(
@@ -290,6 +389,7 @@ class GlobalCatalogRepository(
     companion object {
         private const val TAG = "GlobalCatalogRepo"
         const val DB_NAME = "global_catalog.db"
+        const val RAW_ASSET_PATH = "catalog/global_catalog.sqlite"
         const val ASSET_PATH = "catalog/global_catalog.sqlite.gz"
 
         @Volatile

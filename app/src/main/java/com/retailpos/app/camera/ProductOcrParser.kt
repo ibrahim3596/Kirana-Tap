@@ -23,11 +23,25 @@ data class ParsedProductSuggestion(
  * from Indian kirana/FMCG packaging into editable product capture fields.
  */
 object ProductOcrParser {
-    private val mrpRegex = Regex(
-        pattern = """(?i)(?:M\.?R\.?P\.?|PRICE|RS\.?|INR|₹)\s*[:.\-]?\s*(\d{1,5}(?:\.\d{1,2})?)"""
+    private val explicitMrpRegex = Regex(
+        pattern = """(?i)M\.?\s*R\.?\s*P\.?(?:\s*\([^)]*\)|\s*(?:incl\.?\s*(?:of\s*)?all\s*taxes|rs\.?|inr|₹|price))*[\s:.\-]*(\d{1,5}(?:\.\d{1,2})?)\s*(?:/-)?"""
     )
+    private val mrpKeywordRegex = Regex("""(?i)\bM\.?\s*R\.?\s*P\.?\b""")
+    private val mrpRegex = Regex(
+        pattern = """(?i)(?:M\.?\s*R\.?\s*P\.?|PRICE|RS\.?|INR|₹)\s*[:.\-]?\s*(\d{1,5}(?:\.\d{1,2})?)\s*(?:/-)?"""
+    )
+    private val unitRateRegex = Regex(
+        pattern = """(?i)(?:/\s*(?:g|gm|gms|kg|ml|l|ltr|pc|pcs|unit)\b|per\s+(?:g|gm|gms|kg|ml|l|ltr|pc|pcs|unit)\b)"""
+    )
+    private val barePriceRegex = Regex("""(?i)(?:₹|RS\.?|INR)?\s*(\d{1,5}(?:\.\d{1,2})?)\s*(?:/-)?""")
     private val packRegex = Regex(
         pattern = """(?i)\b(\d+(?:\.\d+)?)\s*(kg|g|gm|gms|ml|l|ltr|litre|litres|pcs|pc|pack)\b"""
+    )
+    private val packPriorityRegex = Regex(
+        pattern = """(?i)\b(?:NET\s*WT\.?|NET\s*WEIGHT|NET\s*QTY\.?|NET\s*VOL\.?|WEIGHT|QTY\.?)\b"""
+    )
+    private val nutritionLineRegex = Regex(
+        pattern = """(?i)\b(?:energy|kcal|calories?|protein|carbohydrates?|carbs?|sugar|sugars|fat|saturated|trans|sodium|fiber|fibre|cholesterol)\b"""
     )
     private val expiryRegex = Regex(
         pattern = """(?i)(?:EXP(?:IRY)?|BEST\s*BEFORE|USE\s*BY)\s*[:.\-]?\s*([A-Z0-9/\-]{4,12}(?:\s+\d{2,4})?)"""
@@ -47,7 +61,14 @@ object ProductOcrParser {
         "Lay's", "Lays", "Kurkure", "Pepsi", "Coca-Cola", "Sprite", "Thums Up",
         "Frooti", "Maaza", "Bisleri", "Bru", "Red Label", "Taj Mahal", "Colgate",
         "Pepsodent", "Dettol", "Savlon", "Pampers", "Whisper", "Fortune", "Saffola",
-        "Dhara", "MDH", "Everest", "Catch", "Kissan", "Cadbury", "Dairy Milk", "Oreo"
+        "Dhara", "MDH", "Everest", "Catch", "Kissan", "Cadbury", "Dairy Milk", "Oreo",
+        "Santoor", "Medimix", "Clinic Plus", "Sunsilk", "Rin", "Tide", "Ariel",
+        "Wheel", "Ghadi", "Good Knight", "All Out", "Aachi", "MTR", "Priya",
+        "Freedom", "Gold Drop", "India Gate", "Daawat", "24 Mantra", "Paper Boat",
+        "Real", "Tropicana", "Sting", "Milky Mist", "Heritage", "Dodla", "Nandini",
+        "Hatsun", "Arokya", "Kellogg's", "Yippee", "Top Ramen", "Ching's", "Knorr",
+        "Bournvita", "Horlicks", "Boost", "Glucon-D", "Vicks", "Eno", "Stayfree",
+        "Sofy", "Huggies"
     )
 
     private val categoryKeywords = listOf(
@@ -79,12 +100,16 @@ object ProductOcrParser {
         } else null
         val resolvedBarcode = validDetectedBarcode ?: textBarcode.orEmpty()
 
-        val mrpPaise = cleanedLines.firstNotNullOfOrNull { line ->
-            val rawNum = mrpRegex.find(line)?.groupValues?.getOrNull(1) ?: return@firstNotNullOfOrNull null
-            RetailMoney.parseRupeesToPaise(rawNum)?.takeIf { it > 0L }
-        }
+        val (mrpPaise, mrpConfidence) = extractMrp(cleanedLines)
 
-        val packMatch = cleanedLines.firstNotNullOfOrNull { line -> packRegex.find(line) }
+        val nonNutritionLines = cleanedLines.filter { !nutritionLineRegex.containsMatchIn(it) }
+        val packMatch = nonNutritionLines.firstNotNullOfOrNull { line ->
+            if (packPriorityRegex.containsMatchIn(line)) packRegex.find(line) else null
+        } ?: nonNutritionLines.firstNotNullOfOrNull { line ->
+            packRegex.find(line)
+        } ?: cleanedLines.firstNotNullOfOrNull { line ->
+            packRegex.find(line)
+        }
         val normalizedPackUnit = packMatch?.groupValues?.getOrNull(2)?.lowercase()?.let { rawUnit ->
             when (rawUnit) {
                 "gm", "gms" -> "g"
@@ -141,7 +166,7 @@ object ProductOcrParser {
             if (matchedBrand != null) put("brand", 0.95f) else if (brand.isNotBlank()) put("brand", 0.55f)
             if (packVariant.isNotBlank()) put("packVariant", 0.9f)
             if (validDetectedBarcode != null) put("barcode", 1.0f) else if (resolvedBarcode.isNotBlank()) put("barcode", 0.75f)
-            if (mrpPaise != null) put("mrp", 0.9f)
+            if (mrpPaise != null) put("mrp", mrpConfidence)
             if (category.isNotBlank()) put("category", 0.8f)
             if (expiryDate.isNotBlank()) put("expiryDate", 0.85f)
             if (batchNumber.isNotBlank()) put("batchNumber", 0.85f)
@@ -180,6 +205,35 @@ object ProductOcrParser {
             isLowConfidence = isLowConfidence,
             fieldConfidence = fieldConfidence
         )
+    }
+
+    private fun extractMrp(cleanedLines: List<String>): Pair<Long?, Float> {
+        // Pass 1: explicit MRP on same line (reject unit-rate prices like ₹0.28/g).
+        for (line in cleanedLines) {
+            val match = explicitMrpRegex.find(line) ?: continue
+            val after = line.substring(match.range.last + 1)
+            val fullMatch = match.value + after.take(12)
+            if (unitRateRegex.containsMatchIn(fullMatch)) continue
+            val paise = RetailMoney.parseRupeesToPaise(match.groupValues[1])?.takeIf { it > 0L }
+            if (paise != null) return paise to 0.95f
+        }
+        // Pass 2: 2-line split where line i contains MRP and line i+1 contains the price.
+        for (i in 0 until cleanedLines.size - 1) {
+            if (!mrpKeywordRegex.containsMatchIn(cleanedLines[i])) continue
+            val next = cleanedLines[i + 1]
+            if (unitRateRegex.containsMatchIn(next)) continue
+            val match = barePriceRegex.find(next) ?: continue
+            val paise = RetailMoney.parseRupeesToPaise(match.groupValues[1])?.takeIf { it > 0L }
+            if (paise != null) return paise to 0.95f
+        }
+        // Pass 3: bare Rs./₹/PRICE hit (reject unit-rate prices).
+        for (line in cleanedLines) {
+            if (unitRateRegex.containsMatchIn(line)) continue
+            val match = mrpRegex.find(line) ?: continue
+            val paise = RetailMoney.parseRupeesToPaise(match.groupValues[1])?.takeIf { it > 0L }
+            if (paise != null) return paise to 0.75f
+        }
+        return null to 0f
     }
 
     /**

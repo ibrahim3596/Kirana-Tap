@@ -1071,7 +1071,8 @@ fun BarcodeStockEntryPage(
     initialBarcode: String?,
     onBack: () -> Unit,
     onSaved: () -> Unit,
-    onOpenPending: () -> Unit
+    onOpenPending: () -> Unit,
+    onScanMrpFromPack: (String) -> Unit = {}
 ) {
     var name by remember(initialBarcode) { mutableStateOf("") }
     var barcode by remember(initialBarcode) { mutableStateOf(initialBarcode.orEmpty()) }
@@ -1086,51 +1087,139 @@ fun BarcodeStockEntryPage(
 
     val context = LocalContext.current
     val globalCatalog = remember(context) { com.retailpos.app.data.GlobalCatalogRepository.getInstance(context) }
+    val collectiveCatalog = remember(context) { CollectiveCatalogRepository(context) }
     var catalogHitSource by remember { mutableStateOf<String?>(null) }
     var catalogBrand by remember { mutableStateOf("") }
+    var catalogPack by remember { mutableStateOf("") }
+    var catalogUnit by remember { mutableStateOf("pc") }
+    var catalogCategory by remember { mutableStateOf("") }
+    var catalogMrpPaise by remember { mutableStateOf<Long?>(null) }
     var isLookingUp by remember { mutableStateOf(false) }
+
+    fun emojiForCategory(category: String): String {
+        val c = category.lowercase()
+        return when {
+            "dairy" in c || "milk" in c || "ghee" in c -> "🥛"
+            "biscuit" in c || "cookie" in c || "bakery" in c -> "🍪"
+            "snack" in c || "chip" in c || "namkeen" in c -> "🥨"
+            "beverage" in c || "drink" in c || "juice" in c || "tea" in c || "coffee" in c -> "🥤"
+            "chocolate" in c || "sweet" in c || "confection" in c -> "🍫"
+            "spice" in c || "masala" in c -> "🌶️"
+            "noodle" in c || "instant" in c || "pasta" in c -> "🍜"
+            "staple" in c || "grain" in c || "rice" in c || "dal" in c || "oil" in c -> "🌾"
+            "personal" in c || "soap" in c || "shampoo" in c || "hygiene" in c -> "🧴"
+            "clean" in c || "detergent" in c || "home" in c -> "🧼"
+            else -> "📦"
+        }
+    }
 
     LaunchedEffect(barcode) {
         val match = store.productByBarcode(barcode)
         val pendingMatch = store.pendingProductByBarcode(barcode)
         catalogHitSource = null
         catalogBrand = ""
+        catalogPack = ""
+        catalogUnit = "pc"
+        catalogCategory = ""
+        catalogMrpPaise = null
         isLookingUp = false
         when {
             match != null -> {
                 name = match.name
+                catalogBrand = match.brand
+                catalogPack = match.variant
+                catalogUnit = match.unit
+                catalogMrpPaise = match.mrpPaise
                 sellingPrice = formatRupeesInput(match.sellingPricePaise)
                 autoFilledFromMatch = true
             }
             pendingMatch != null -> {
                 name = pendingMatch.name
+                catalogBrand = pendingMatch.brand
+                catalogPack = pendingMatch.variant
+                catalogUnit = pendingMatch.unit
+                catalogMrpPaise = pendingMatch.mrpPaise
                 sellingPrice = formatRupeesInput(pendingMatch.sellingPricePaise)
                 autoFilledFromMatch = true
             }
             isValidRetailBarcode(barcode) -> {
                 isLookingUp = true
                 val globalMatch = globalCatalog.findByBarcode(barcode)
-                    ?: globalCatalog.fetchFromOpenFoodFacts(barcode)
+                val collectiveMatch = if (globalMatch == null || globalMatch.mrpPaise == null) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        collectiveCatalog.lookupByBarcode(barcode)
+                    }
+                } else null
+                val onlineMatch = if (globalMatch == null && collectiveMatch == null) {
+                    globalCatalog.fetchFromOpenFoodFacts(barcode)
+                } else null
                 isLookingUp = false
-                if (globalMatch != null) {
-                    val normalizedName = globalMatch.productName.lowercase().replace(" ", "")
-                    val normalizedPack = globalMatch.packSize.lowercase().replace(" ", "")
-                    name = if (normalizedPack.isNotBlank() && !normalizedName.contains(normalizedPack)) {
-                        "${globalMatch.productName} · ${globalMatch.packSize}"
-                    } else {
-                        globalMatch.productName
+                when {
+                    globalMatch != null -> {
+                        val normalizedName = globalMatch.productName.lowercase().replace(" ", "")
+                        val normalizedPack = globalMatch.packSize.lowercase().replace(" ", "")
+                        name = if (normalizedPack.isNotBlank() && !normalizedName.contains(normalizedPack)) {
+                            "${globalMatch.productName} · ${globalMatch.packSize}"
+                        } else {
+                            globalMatch.productName
+                        }
+                        catalogBrand = globalMatch.brand.trim().ifBlank { collectiveMatch?.brand.orEmpty() }
+                        catalogPack = globalMatch.packSize.trim().ifBlank { collectiveMatch?.packVariant.orEmpty() }
+                        catalogUnit = globalMatch.billingUnit.takeIf { it in listOf("pc", "kg", "g", "L", "ml") } ?: "pc"
+                        catalogCategory = globalMatch.category
+                        val resolvedMrp = globalMatch.mrpPaise ?: collectiveMatch?.mrpPaise
+                        val pricePaise = globalMatch.sellingPricePaise ?: resolvedMrp
+                        catalogMrpPaise = resolvedMrp
+                        if (pricePaise != null && pricePaise > 0L) {
+                            sellingPrice = formatRupeesInput(pricePaise)
+                        }
+                        catalogHitSource = globalMatch.source
+                        autoFilledFromMatch = true
                     }
-                    catalogBrand = globalMatch.brand.trim()
-                    val pricePaise = globalMatch.sellingPricePaise ?: globalMatch.mrpPaise
-                    if (pricePaise != null && pricePaise > 0L) {
-                        sellingPrice = formatRupeesInput(pricePaise)
+                    collectiveMatch != null -> {
+                        val normalizedName = collectiveMatch.name.lowercase().replace(" ", "")
+                        val normalizedPack = collectiveMatch.packVariant.lowercase().replace(" ", "")
+                        name = if (normalizedPack.isNotBlank() && !normalizedName.contains(normalizedPack)) {
+                            "${collectiveMatch.name} · ${collectiveMatch.packVariant}"
+                        } else {
+                            collectiveMatch.name
+                        }
+                        catalogBrand = collectiveMatch.brand
+                        catalogPack = collectiveMatch.packVariant
+                        catalogUnit = collectiveMatch.unit.takeIf { it in listOf("pc", "kg", "g", "L", "ml") } ?: "pc"
+                        catalogCategory = collectiveMatch.category
+                        catalogMrpPaise = collectiveMatch.mrpPaise
+                        if (collectiveMatch.mrpPaise != null && collectiveMatch.mrpPaise > 0L) {
+                            sellingPrice = formatRupeesInput(collectiveMatch.mrpPaise)
+                        }
+                        catalogHitSource = "COLLECTIVE_LOCAL"
+                        autoFilledFromMatch = true
                     }
-                    catalogHitSource = globalMatch.source
-                    autoFilledFromMatch = true
-                } else if (autoFilledFromMatch) {
-                    name = ""
-                    sellingPrice = ""
-                    autoFilledFromMatch = false
+                    onlineMatch != null -> {
+                        val normalizedName = onlineMatch.productName.lowercase().replace(" ", "")
+                        val normalizedPack = onlineMatch.packSize.lowercase().replace(" ", "")
+                        name = if (normalizedPack.isNotBlank() && !normalizedName.contains(normalizedPack)) {
+                            "${onlineMatch.productName} · ${onlineMatch.packSize}"
+                        } else {
+                            onlineMatch.productName
+                        }
+                        catalogBrand = onlineMatch.brand.trim()
+                        catalogPack = onlineMatch.packSize.trim()
+                        catalogUnit = onlineMatch.billingUnit.takeIf { it in listOf("pc", "kg", "g", "L", "ml") } ?: "pc"
+                        catalogCategory = onlineMatch.category
+                        val pricePaise = onlineMatch.sellingPricePaise ?: onlineMatch.mrpPaise
+                        catalogMrpPaise = onlineMatch.mrpPaise
+                        if (pricePaise != null && pricePaise > 0L) {
+                            sellingPrice = formatRupeesInput(pricePaise)
+                        }
+                        catalogHitSource = onlineMatch.source
+                        autoFilledFromMatch = true
+                    }
+                    autoFilledFromMatch -> {
+                        name = ""
+                        sellingPrice = ""
+                        autoFilledFromMatch = false
+                    }
                 }
             }
             autoFilledFromMatch -> {
@@ -1161,10 +1250,31 @@ fun BarcodeStockEntryPage(
                     StatusTag("Matched online (Open Food Facts)", TagTone.Success)
                     Spacer(Modifier.height(6.dp))
                 }
+                catalogHitSource == "COLLECTIVE_LOCAL" -> {
+                    StatusTag("Matched in collective catalog (Offline)", TagTone.Success)
+                    Spacer(Modifier.height(6.dp))
+                }
                 catalogHitSource != null -> {
                     StatusTag("Matched in KiranaTap Catalog (Offline)", TagTone.Success)
                     Spacer(Modifier.height(6.dp))
                 }
+            }
+            if (catalogHitSource != null) {
+                val summaryParts = buildList {
+                    if (catalogBrand.isNotBlank()) add(catalogBrand)
+                    if (catalogPack.isNotBlank()) add(catalogPack)
+                    if (catalogMrpPaise != null && catalogMrpPaise!! > 0L) {
+                        add("MRP ${moneyPaise(catalogMrpPaise!!)}")
+                    } else {
+                        add("MRP not in catalog")
+                    }
+                }
+                Text(
+                    summaryParts.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(4.dp))
             }
             if (store.isPrototypePreview) {
                 SecondaryAction("Simulate scan · Unknown item", Modifier.fillMaxWidth()) {
@@ -1183,6 +1293,11 @@ fun BarcodeStockEntryPage(
             FormField("Total amount paid to distributor (₹)", totalCost, { totalCost = it }, "Total for this entire purchase", numeric = true)
             FormField("Number of pieces purchased", quantity, { quantity = it }, "e.g. 24", numeric = true)
             FormField("Selling price per piece (₹)", sellingPrice, { sellingPrice = it }, "Per piece", numeric = true)
+            if (isValidRetailBarcode(barcode) && (catalogMrpPaise == null || catalogMrpPaise!! <= 0L) && existing == null && pending == null) {
+                SecondaryAction("Scan MRP from pack", Modifier.fillMaxWidth()) {
+                    onScanMrpFromPack(barcode.trim())
+                }
+            }
             if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
             if (pending != null) {
                 SecondaryAction("Complete in Pending Items", Modifier.fillMaxWidth(), onOpenPending)
@@ -1205,10 +1320,40 @@ fun BarcodeStockEntryPage(
                         } else error = "Stock could not be updated."
                     }
                     else -> {
-                        val saved = store.saveProduct(null, name, catalogBrand, barcode, "pc", selling, 0L, 0.0, maxOf(1.0, qty * 0.1), "📦")
+                        val resolvedEmoji = emojiForCategory(catalogCategory)
+                        val resolvedMrp = catalogMrpPaise ?: selling
+                        val saved = store.saveProduct(
+                            id = null,
+                            name = name,
+                            brand = catalogBrand,
+                            barcode = barcode,
+                            unit = catalogUnit,
+                            sellingPricePaise = selling,
+                            unitCostPaise = 0L,
+                            stock = 0.0,
+                            lowStockAt = maxOf(1.0, qty * 0.1),
+                            image = resolvedEmoji,
+                            mrpPaise = resolvedMrp,
+                            variant = catalogPack,
+                        )
                         if (saved == null) error = "A product with this barcode may already exist."
-                        else if (store.receiveStockBatch(saved.id, qty, batchCost)) onSaved()
-                        else error = "The product was created but its opening stock could not be added."
+                        else {
+                            collectiveCatalog.upsertFromScan(
+                                ParsedProductSuggestion(
+                                    name = name.trim(),
+                                    brand = catalogBrand,
+                                    packVariant = catalogPack,
+                                    barcode = barcode.trim(),
+                                    mrpPaise = resolvedMrp,
+                                    unit = catalogUnit,
+                                    category = catalogCategory,
+                                    confidenceLabel = "Saved from Barcode Stock-In",
+                                    isLowConfidence = false,
+                                )
+                            )
+                            if (store.receiveStockBatch(saved.id, qty, batchCost)) onSaved()
+                            else error = "The product was created but its opening stock could not be added."
+                        }
                     }
                 }
             }
@@ -1564,7 +1709,7 @@ fun CaptureReviewPage(
         SurfaceCard {
             Text("Capture a product pack", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             LiveProductCaptureCard(
-                title = "Camera preview placeholder",
+                title = "Smart Pack Camera",
                 subtitle = "Point at a product pack and tap Capture & recognize.",
                 captureTriggerSeq = captureTriggerSeq,
                 accumulatedSuggestion = mergedSuggestion,
@@ -1624,7 +1769,8 @@ fun CaptureReviewPage(
                 },
                 onCaptureUnavailable = {
                     recognitionReady = false
-                    recognitionRunning = true
+                    recognitionRunning = false
+                    notice = "Camera unavailable — enter barcode or details below"
                 }
             )
             PrimaryAction("Capture & recognize pack", Modifier.fillMaxWidth(), enabled = !recognitionRunning) {

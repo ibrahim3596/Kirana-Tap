@@ -280,7 +280,8 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
                     initialBarcode = null,
                     onBack = popOverlay,
                     onSaved = { clearOverlays(); selectedTab = MainTab.Shop },
-                    onOpenPending = { pushOverlay(RetailOverlay.PendingItems) }
+                    onOpenPending = { pushOverlay(RetailOverlay.PendingItems) },
+                    onScanMrpFromPack = { barcode -> pushOverlay(RetailOverlay.Capture(barcode)) }
                 )
                 RetailOverlay.LooseStockEntry -> LooseStockEntryPage(
                     store = store,
