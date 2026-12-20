@@ -227,7 +227,7 @@ internal fun OverlayFrame(
             if (showBack) TextButton(onClick = onBack, modifier = Modifier.semantics { contentDescription = "Back" }) { Text("‹ Back") }
             else Spacer(Modifier.width(56.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                 if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -631,7 +631,13 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
         )
         SurfaceCard {
             SectionTitle("Help and privacy")
-            Text("The app is designed for a shop owner and trusted people who join with an owner-generated code. Shared data sync is not connected in this prototype.")
+            Text(
+                if (store.isPrototypePreview) {
+                    "The app is designed for a shop owner and trusted people who join with an owner-generated code. Shared data sync is not connected in this prototype."
+                } else {
+                    "Offline-first on your phone with optional encrypted backup and cloud sync."
+                }
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SecondaryAction("Help", Modifier.weight(1f)) { noticeTitle = "Preview only"; notice = "Help preview: product setup, billing, stock, customer balances and returns." }
                 SecondaryAction("Privacy", Modifier.weight(1f)) { noticeTitle = "Preview only"; notice = "Privacy preview: shop joining and cross-device sync are not connected yet; invitation verification and sync will be implemented in the shared-shop stage." }
@@ -1081,12 +1087,14 @@ fun BarcodeStockEntryPage(
     val context = LocalContext.current
     val globalCatalog = remember(context) { com.retailpos.app.data.GlobalCatalogRepository.getInstance(context) }
     var catalogHitSource by remember { mutableStateOf<String?>(null) }
+    var catalogBrand by remember { mutableStateOf("") }
     var isLookingUp by remember { mutableStateOf(false) }
 
     LaunchedEffect(barcode) {
         val match = store.productByBarcode(barcode)
         val pendingMatch = store.pendingProductByBarcode(barcode)
         catalogHitSource = null
+        catalogBrand = ""
         isLookingUp = false
         when {
             match != null -> {
@@ -1105,9 +1113,14 @@ fun BarcodeStockEntryPage(
                     ?: globalCatalog.fetchFromOpenFoodFacts(barcode)
                 isLookingUp = false
                 if (globalMatch != null) {
-                    name = listOf(globalMatch.productName, globalMatch.packSize)
-                        .filter { it.isNotBlank() }
-                        .joinToString(" · ")
+                    val normalizedName = globalMatch.productName.lowercase().replace(" ", "")
+                    val normalizedPack = globalMatch.packSize.lowercase().replace(" ", "")
+                    name = if (normalizedPack.isNotBlank() && !normalizedName.contains(normalizedPack)) {
+                        "${globalMatch.productName} · ${globalMatch.packSize}"
+                    } else {
+                        globalMatch.productName
+                    }
+                    catalogBrand = globalMatch.brand.trim()
                     val pricePaise = globalMatch.sellingPricePaise ?: globalMatch.mrpPaise
                     if (pricePaise != null && pricePaise > 0L) {
                         sellingPrice = formatRupeesInput(pricePaise)
@@ -1140,9 +1153,18 @@ fun BarcodeStockEntryPage(
             }
             FormField("Barcode", barcode, { barcode = it }, "Scan or enter barcode")
             when {
-                isLookingUp -> StatusTag("Looking up barcode…", TagTone.Neutral)
-                catalogHitSource == "OPEN_FOOD_FACTS_LIVE" -> StatusTag("Matched online (Open Food Facts)", TagTone.Success)
-                catalogHitSource != null -> StatusTag("Matched in Kirana Catalog", TagTone.Success)
+                isLookingUp -> {
+                    StatusTag("Looking up barcode…", TagTone.Neutral)
+                    Spacer(Modifier.height(6.dp))
+                }
+                catalogHitSource == "OPEN_FOOD_FACTS_LIVE" -> {
+                    StatusTag("Matched online (Open Food Facts)", TagTone.Success)
+                    Spacer(Modifier.height(6.dp))
+                }
+                catalogHitSource != null -> {
+                    StatusTag("Matched in KiranaTap Catalog (Offline)", TagTone.Success)
+                    Spacer(Modifier.height(6.dp))
+                }
             }
             if (store.isPrototypePreview) {
                 SecondaryAction("Simulate scan · Unknown item", Modifier.fillMaxWidth()) {
@@ -1183,7 +1205,7 @@ fun BarcodeStockEntryPage(
                         } else error = "Stock could not be updated."
                     }
                     else -> {
-                        val saved = store.saveProduct(null, name, "", barcode, "pc", selling, 0L, 0.0, maxOf(1.0, qty * 0.1), "📦")
+                        val saved = store.saveProduct(null, name, catalogBrand, barcode, "pc", selling, 0L, 0.0, maxOf(1.0, qty * 0.1), "📦")
                         if (saved == null) error = "A product with this barcode may already exist."
                         else if (store.receiveStockBatch(saved.id, qty, batchCost)) onSaved()
                         else error = "The product was created but its opening stock could not be added."
@@ -1431,26 +1453,28 @@ fun BarcodeScannerPage(
                 }
             }
         }
-        SectionTitle("Try sample scans")
-        store.filteredProducts().filter { it.barcode.isNotBlank() }.take(4).forEach { product ->
-            SurfaceCard {
-                ItemRow(product.image, product.name, product.barcode, moneyPaise(product.sellingPricePaise)) {
-                    barcode = product.barcode
-                    error = null
+        if (com.retailpos.app.BuildConfig.DEBUG || store.isPrototypePreview) {
+            SectionTitle("Try sample scans")
+            store.filteredProducts().filter { it.barcode.isNotBlank() }.take(4).forEach { product ->
+                SurfaceCard {
+                    ItemRow(product.image, product.name, product.barcode, moneyPaise(product.sellingPricePaise)) {
+                        barcode = product.barcode
+                        error = null
+                    }
                 }
             }
-        }
-        store.pendingProducts().take(3).forEach { pending ->
-            SurfaceCard {
-                ItemRow("📦", pending.name, "Pending stock setup · ${pending.barcode}", moneyPaise(pending.sellingPricePaise)) {
-                    barcode = pending.barcode
-                    error = null
+            store.pendingProducts().take(3).forEach { pending ->
+                SurfaceCard {
+                    ItemRow("📦", pending.name, "Pending stock setup · ${pending.barcode}", moneyPaise(pending.sellingPricePaise)) {
+                        barcode = pending.barcode
+                        error = null
+                    }
                 }
             }
-        }
-        SecondaryAction("Simulate an unknown barcode", Modifier.fillMaxWidth()) {
-            barcode = "8900000000005"
-            onUnknownBarcode(barcode)
+            SecondaryAction("Simulate an unknown barcode", Modifier.fillMaxWidth()) {
+                barcode = "8900000000005"
+                onUnknownBarcode(barcode)
+            }
         }
         if (pendingMatch != null) InfoBanner("This item is already in Pending Items. It can be billed at its saved price without creating a duplicate; complete its cost and remaining stock later.")
         else InfoBanner("A known barcode adds the existing product. An unknown barcode opens a quick-sale setup; arbitrary QR/payment payloads are not treated as products.")
@@ -1515,7 +1539,7 @@ fun CaptureReviewPage(
                 confidence = if (globalHit.source == "OPEN_FOOD_FACTS_LIVE") {
                     "Matched online (Open Food Facts)"
                 } else {
-                    "Matched in Kirana Catalog"
+                    "Matched in KiranaTap Catalog (Offline)"
                 }
             } else if (collectiveHit != null) {
                 verifiedCatalogHit = true
@@ -2174,7 +2198,7 @@ fun StockReceivePage(store: RetailStoreContract, productId: String?, onBack: () 
             FormField("Selling price per ${product.unit} (₹)", sellingPrice, { sellingPrice = it }, numeric = true)
         }
         if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
-        PrimaryAction("Add stock (demo)", Modifier.fillMaxWidth()) {
+        PrimaryAction("Add stock", Modifier.fillMaxWidth()) {
             val qty = quantity.toDoubleOrNull()
             val batchCost = rupeesToPaise(totalCost)
             val price = rupeesToPaise(sellingPrice)
@@ -2220,7 +2244,7 @@ fun StockAdjustPage(store: RetailStoreContract, productId: String?, onBack: () -
             }
         }
         if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
-        PrimaryAction("Save adjustment (demo)", Modifier.fillMaxWidth()) {
+        PrimaryAction("Save adjustment", Modifier.fillMaxWidth()) {
             val qty = quantity.toDoubleOrNull()
             val delta = if (direction == "Increase") qty else qty?.let { -it }
             if (product == null || delta == null || delta == 0.0 || !delta.isFinite()) error = "Enter a valid quantity."
@@ -2265,7 +2289,7 @@ fun ExpensePage(store: RetailStoreContract, onBack: () -> Unit, onSaved: () -> U
                 }
             }
             if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
-            PrimaryAction("Save expense (demo)", Modifier.fillMaxWidth()) {
+            PrimaryAction("Save expense", Modifier.fillMaxWidth()) {
                 val value = rupeesToPaise(amount)
                 if (value == null || value <= 0 || !store.addExpense(title, category, value, paymentMethod)) error = "Enter an expense name and a valid amount."
                 else onSaved()
@@ -2280,8 +2304,14 @@ fun ReturnPage(store: RetailStoreContract, initialBillId: String?, onBack: () ->
     val firstBillId = initialBillId ?: store.bills.firstOrNull()?.id.orEmpty()
     var selectedBillId by remember(initialBillId) { mutableStateOf(firstBillId) }
     var billQuery by remember { mutableStateOf("") }
-    var selectedProductId by remember(selectedBillId) { mutableStateOf(store.bill(selectedBillId)?.lines?.firstOrNull()?.productId.orEmpty()) }
-    var quantity by remember { mutableStateOf("1") }
+    val initialProductId = store.bill(firstBillId)?.lines?.firstOrNull()?.productId.orEmpty()
+    var selectedProductId by remember(selectedBillId) { mutableStateOf(initialProductId) }
+    val defaultReturnQty: (String, String) -> String = { billId, productId ->
+        val line = store.bill(billId)?.lines?.firstOrNull { it.productId == productId }
+        val rem = line?.let { (it.quantity - store.returnedQuantity(billId, it.productId)).coerceAtLeast(0.0) } ?: 0.0
+        quantityLabel(if (rem <= 0.0) 0.0 else minOf(1.0, rem))
+    }
+    var quantity by remember(selectedBillId, selectedProductId) { mutableStateOf(defaultReturnQty(selectedBillId, selectedProductId)) }
     var reason by remember { mutableStateOf("Customer returned item") }
     var refundMethod by remember(initialBillId) {
         mutableStateOf(
@@ -2382,7 +2412,7 @@ fun ReturnPage(store: RetailStoreContract, initialBillId: String?, onBack: () ->
         }
         val selectedLine = bill?.lines?.firstOrNull { it.productId == selectedProductId }
         val selectedRemaining = selectedLine?.let { (it.quantity - store.returnedQuantity(bill.id, it.productId)).coerceAtLeast(0.0) } ?: 0.0
-        PrimaryAction("Record demo return", Modifier.fillMaxWidth(), enabled = bill != null && selectedRemaining > 0.0) {
+        PrimaryAction("Record return", Modifier.fillMaxWidth(), enabled = bill != null && selectedRemaining > 0.0) {
             val qty = quantity.toDoubleOrNull()
             if (bill == null || qty == null || qty <= 0.0 || reason.isBlank()) {
                 notice = "Select a valid bill, return quantity and reason."

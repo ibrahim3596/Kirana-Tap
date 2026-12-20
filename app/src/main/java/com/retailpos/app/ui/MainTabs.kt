@@ -58,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -348,6 +349,9 @@ fun MyShopTab(
 
             if (lowStock.isNotEmpty()) {
                 item {
+                    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+                    val marigoldBg = if (isDark) Color(0xFF451A03) else RetailPalette.MarigoldContainer
+                    val marigoldFg = if (isDark) Color(0xFFFFB547) else RetailPalette.Marigold
                     OutlinedButton(
                         onClick = {
                             distributorPhone = localPrefs.getString("distributor_phone", "").orEmpty()
@@ -358,10 +362,10 @@ fun MyShopTab(
                             .heightIn(min = RetailSpacing.actionHeight),
                         shape = RoundedCornerShape(RetailRadii.field),
                         colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = RetailPalette.MarigoldContainer,
-                            contentColor = RetailPalette.Marigold
+                            containerColor = marigoldBg,
+                            contentColor = marigoldFg
                         ),
-                        border = BorderStroke(1.dp, RetailPalette.Marigold)
+                        border = BorderStroke(1.dp, marigoldFg)
                     ) {
                         Text("WhatsApp Reorder (${lowStock.size})", fontWeight = FontWeight.SemiBold)
                     }
@@ -672,18 +676,21 @@ fun MakeBillTab(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+                    val marigoldBg = if (isDark) Color(0xFF451A03) else RetailPalette.MarigoldContainer
+                    val marigoldFg = if (isDark) Color(0xFFFFB547) else RetailPalette.Marigold
                     Surface(
                         onClick = { showLooseSheet = true },
                         shape = CircleShape,
-                        color = RetailPalette.MarigoldContainer,
-                        border = BorderStroke(1.dp, RetailPalette.Marigold)
+                        color = marigoldBg,
+                        border = BorderStroke(1.dp, marigoldFg)
                     ) {
                         Text(
                             "+ Loose",
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            color = RetailPalette.Marigold
+                            color = marigoldFg
                         )
                     }
                     IconButton(onClick = { showSearch = !showSearch }, modifier = Modifier.size(36.dp)) {
@@ -776,18 +783,21 @@ fun MakeBillTab(
                                         listOf("0.25", "0.5", "1", "2").forEach { preset ->
                                             val q = preset.toDouble()
                                             val selected = line.quantity == q
+                                            val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+                                            val marigoldBg = if (isDark) Color(0xFF451A03) else RetailPalette.MarigoldContainer
+                                            val marigoldFg = if (isDark) Color(0xFFFFB547) else RetailPalette.Marigold
                                             Surface(
                                                 onClick = { store.setCartQuantity(product.id, q) },
                                                 shape = CircleShape,
-                                                color = if (selected) RetailPalette.Marigold else RetailPalette.MarigoldContainer,
-                                                border = BorderStroke(1.dp, RetailPalette.Marigold)
+                                                color = if (selected) marigoldFg else marigoldBg,
+                                                border = BorderStroke(1.dp, marigoldFg)
                                             ) {
                                                 Text(
                                                     preset,
                                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     fontWeight = FontWeight.SemiBold,
-                                                    color = if (selected) Color.White else RetailPalette.Marigold
+                                                    color = if (selected) (if (isDark) Color(0xFF1F1200) else Color.White) else marigoldFg
                                                 )
                                             }
                                         }

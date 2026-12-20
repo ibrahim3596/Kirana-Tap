@@ -232,7 +232,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Start return").performScrollTo().performClick()
         composeRule.onNodeWithText("Process return").assertIsDisplayed()
         captureScreen("walkthrough-return")
-        composeRule.onNodeWithText("Record demo return").performScrollTo().performClick()
+        composeRule.onNodeWithText("Record return").performScrollTo().performClick()
         composeRule.onNodeWithText("Return recorded").assertIsDisplayed()
         composeRule.onNodeWithText("Done").performClick()
         composeRule.onNodeWithText("Make Bill").assertIsDisplayed()
@@ -416,13 +416,13 @@ class RetailPosJourneyTest {
         captureScreen("stock-receive")
         composeRule.onNodeWithText("Quantity purchased (pc)").performScrollTo().performTextInput("2")
         composeRule.onNodeWithText("Total amount paid (₹)").performScrollTo().performTextInput("30")
-        composeRule.onNodeWithText("Add stock (demo)").performScrollTo().performClick()
+        composeRule.onNodeWithText("Add stock").performScrollTo().performClick()
 
         openShopAddOption("Adjust Stock")
         composeRule.onNodeWithText("Adjust stock").assertIsDisplayed()
         captureScreen("stock-adjust")
         composeRule.onNodeWithText("Physical count correction").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Save adjustment (demo)").performScrollTo().performClick()
+        composeRule.onNodeWithText("Save adjustment").performScrollTo().performClick()
         composeRule.onNodeWithText("My Shop").assertIsDisplayed()
     }
 
@@ -437,7 +437,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Expense name").performScrollTo().performTextInput("Internet bill")
         composeRule.onNodeWithText("Amount (₹)").performScrollTo().performTextInput("799")
         composeRule.onNodeWithText("UPI").performClick()
-        composeRule.onNodeWithText("Save expense (demo)").performScrollTo().performClick()
+        composeRule.onNodeWithText("Save expense").performScrollTo().performClick()
         composeRule.onAllNodesWithText("My Sales")[0].assertIsDisplayed()
     }
 
@@ -565,7 +565,7 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Search receipt, date or customer").performScrollTo().performTextInput("INV-1048")
         composeRule.onAllNodesWithText("INV-1048")[1].assertIsDisplayed()
         captureScreen("return-review")
-        composeRule.onNodeWithText("Record demo return").performScrollTo().performClick()
+        composeRule.onNodeWithText("Record return").performScrollTo().performClick()
         composeRule.onNodeWithText("Return recorded").assertIsDisplayed()
         composeRule.onNodeWithText("Done").performClick()
 

@@ -11,6 +11,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,39 +42,41 @@ fun AppLockGate(store: RetailStoreContract) {
     var error by remember { mutableStateOf<String?>(null) }
     val activity = findFragmentActivity(LocalContext.current)
 
-    OverlayFrame("Unlock ${store.shopName}", "Owner app lock is active", onBack = {}, showBack = false) {
-        SurfaceCard {
-            Text("Enter your 4-digit owner PIN", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            FormField("4-digit PIN", pin, { pin = it.filter(Char::isDigit).take(4) }, "••••", numeric = true, secure = true)
-            if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
-            PrimaryAction("Unlock", Modifier.fillMaxWidth()) {
-                val cooldownMs = store.pinLockCooldownRemainingMs
-                when {
-                    cooldownMs > 0L -> error = "Too many wrong attempts. Wait ${(cooldownMs / 1000L) + 1} seconds."
-                    !PinHasher.isValidFourDigitPin(pin) -> error = "Enter your 4-digit PIN."
-                    store.verifyAppLockPin(pin) -> error = null
-                    else -> {
-                        pin = ""
-                        val postCooldown = store.pinLockCooldownRemainingMs
-                        error = if (postCooldown > 0L) {
-                            "Too many wrong attempts. Locked for 30 seconds."
-                        } else {
-                            "Incorrect PIN. Try again."
+    Surface(color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground) {
+        OverlayFrame("Unlock ${store.shopName}", "Owner app lock is active", onBack = {}, showBack = false) {
+            SurfaceCard {
+                Text("Enter your 4-digit owner PIN", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                FormField("4-digit PIN", pin, { pin = it.filter(Char::isDigit).take(4) }, "••••", numeric = true, secure = true)
+                if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
+                PrimaryAction("Unlock", Modifier.fillMaxWidth()) {
+                    val cooldownMs = store.pinLockCooldownRemainingMs
+                    when {
+                        cooldownMs > 0L -> error = "Too many wrong attempts. Wait ${(cooldownMs / 1000L) + 1} seconds."
+                        !PinHasher.isValidFourDigitPin(pin) -> error = "Enter your 4-digit PIN."
+                        store.verifyAppLockPin(pin) -> error = null
+                        else -> {
+                            pin = ""
+                            val postCooldown = store.pinLockCooldownRemainingMs
+                            error = if (postCooldown > 0L) {
+                                "Too many wrong attempts. Locked for 30 seconds."
+                            } else {
+                                "Incorrect PIN. Try again."
+                            }
                         }
                     }
                 }
-            }
-            if (activity != null && BiometricUnlockHelper.canUseDeviceUnlock(activity)) {
-                SecondaryAction("Use phone lock / biometric", Modifier.fillMaxWidth()) {
-                    BiometricUnlockHelper.promptDeviceUnlock(
-                        activity = activity,
-                        onAuthenticated = { store.unlockWithDeviceCredential() },
-                        onError = { error = it }
-                    )
+                if (activity != null && BiometricUnlockHelper.canUseDeviceUnlock(activity)) {
+                    SecondaryAction("Use phone lock / biometric", Modifier.fillMaxWidth()) {
+                        BiometricUnlockHelper.promptDeviceUnlock(
+                            activity = activity,
+                            onAuthenticated = { store.unlockWithDeviceCredential() },
+                            onError = { error = it }
+                        )
+                    }
                 }
             }
+            InfoBanner("Offline shop security: if you forget your PIN, unlock with your Android device lock or restore an encrypted backup.")
         }
-        InfoBanner("Offline shop security: if you forget your PIN, unlock with your Android device lock or restore an encrypted backup.")
     }
 }
 
