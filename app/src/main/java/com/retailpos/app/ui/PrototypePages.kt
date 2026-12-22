@@ -7,9 +7,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -23,17 +26,42 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.PlayCircleOutline
+import androidx.compose.material.icons.rounded.Print
+import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -276,10 +304,116 @@ internal fun FormField(
 private fun rupeesToPaise(value: String): Long? =
     com.retailpos.app.domain.RetailMoney.parseRupeesToPaise(value)
 
+private enum class SettingsSheet {
+    Plan,
+    ReceiptUpi,
+    ThermalPrinter,
+    CloudSync,
+    AppLock,
+    BackupRestore,
+    HelpPrivacy,
+}
+
+@Composable
+private fun SettingsMenuRow(
+    icon: ImageVector,
+    iconTint: Color,
+    title: String,
+    subtitle: String,
+    badge: String? = null,
+    badgeTone: TagTone = TagTone.Neutral,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = RetailSpacing.md, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(iconTint.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(19.dp),
+            )
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (badge != null) {
+            StatusTag(badge, badgeTone)
+        }
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+
+@Composable
+private fun SettingsGroupCard(content: @Composable ColumnScope.() -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(RetailRadii.card),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth(), content = content)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: () -> Unit, onTutorial: () -> Unit) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val emeraldAccent = MaterialTheme.colorScheme.primary
+    val marigoldAccent = if (isDark) Color(0xFFFFB547) else Color(0xFFD97706)
+    val slateAccent = MaterialTheme.colorScheme.onSurfaceVariant
+
+    val coordinator = remember(store.isPrototypePreview) {
+        if (store.isPrototypePreview) null else com.retailpos.app.data.RetailStoreProvider.cloudCoordinator(context)
+    }
+    val cloudState = coordinator?.state?.collectAsState()?.value
+    val isSignedIn = cloudState?.session != null
+    val isLinked = cloudState?.linkedShop != null
+    val evaluation = cloudState?.entitlement()
+        ?: com.retailpos.app.domain.SubscriptionPolicy.evaluate(null, System.currentTimeMillis())
+    val (planBadge, planTone) = when (evaluation.state) {
+        com.retailpos.app.domain.EntitlementState.Trial -> "Trial · ${evaluation.daysRemaining}d left" to TagTone.Neutral
+        com.retailpos.app.domain.EntitlementState.Active -> "Active" to TagTone.Success
+        com.retailpos.app.domain.EntitlementState.GracePeriod -> "Grace Period" to TagTone.Warning
+        com.retailpos.app.domain.EntitlementState.SoftExpired -> "Sync Paused" to TagTone.Danger
+    }
+
+    var activeSheet by remember { mutableStateOf<SettingsSheet?>(null) }
+    var cloudBannerMessage by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     var noticeTitle by remember { mutableStateOf("Preview only") }
     var showJoiningCode by remember { mutableStateOf(false) }
@@ -354,307 +488,593 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
         }
     }
 
+    val startPlanCheckout: (String) -> Unit = { planCode ->
+        when {
+            store.isPrototypePreview -> {
+                noticeTitle = "Preview only"
+                notice = "Subscription checkout is disabled in preview mode. Offline billing is always free."
+            }
+            coordinator == null || cloudState == null || !cloudState.isConfigured -> {
+                noticeTitle = "Cloud not configured"
+                notice = "Configure Supabase URL and anon key to enable Razorpay subscription checkout."
+            }
+            cloudState.session == null || cloudState.linkedShop == null -> {
+                cloudBannerMessage = "Sign in and link your shop to activate your plan."
+                activeSheet = SettingsSheet.CloudSync
+            }
+            else -> {
+                coroutineScope.launch {
+                    when (val res = coordinator.startSubscriptionCheckout(planCode)) {
+                        is com.retailpos.app.cloud.CloudResult.Success<*> -> {
+                            val checkout = res.value as com.retailpos.app.cloud.SubscriptionCheckoutResponse
+                            runCatching {
+                                context.startActivity(
+                                    android.content.Intent(
+                                        android.content.Intent.ACTION_VIEW,
+                                        android.net.Uri.parse(checkout.shortUrl)
+                                    ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }.onFailure {
+                                noticeTitle = "Checkout link ready"
+                                notice = "Open this Razorpay link to complete your subscription: ${checkout.shortUrl}"
+                            }
+                        }
+                        is com.retailpos.app.cloud.CloudResult.Error -> {
+                            noticeTitle = "Subscription checkout"
+                            notice = res.message
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val cloudIdentity = cloudState?.session?.let { s ->
+        s.email.ifBlank { s.phone }.ifBlank { s.displayIdentity }
+    }
+    val cloudStatusLine = when {
+        isSignedIn && isLinked -> {
+            val pending = cloudState?.pendingOutboxCount ?: 0
+            val base = "Synced · $cloudIdentity"
+            if (pending > 0) "$base · $pending pending" else base
+        }
+        isSignedIn -> "Signed in · Tap Cloud Sync to link shop"
+        else -> "Offline mode · Sign in for family sync & backup"
+    }
+
     OverlayFrame("Profile", "Shop account and preferences", onBack) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            SectionTitle("Shop & UPI")
-            Text("Identity, receipt format, and direct UPI QR", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        // Unified Shop & Cloud Hero Card
         SurfaceCard {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                KiranaTapBrandBadge(size = 40.dp)
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(store.shopName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text(if (store.joinedShopCode == null) "Shop owner account" else "Joined shop · code ${store.joinedShopCode}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        store.shopName,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        cloudStatusLine,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                StatusTag("Owner", TagTone.Success)
+                StatusTag(if (store.joinedShopCode == null) "Owner" else "Staff", TagTone.Success)
             }
-            PrimaryAction("Edit shop profile", Modifier.fillMaxWidth(), onClick = onShopProfile)
-            SecondaryAction("Generate sample joining code", Modifier.fillMaxWidth()) {
-                generatedCode = store.makeJoiningCode()
-                showJoiningCode = true
-            }
-            Text("Preview only: real invitations need server verification and shared-shop sync before another phone can access this shop.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        SurfaceCard {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Receipt & UPI", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                StatusTag(if (shopUpiVpa.isNotBlank()) "UPI ready" else "UPI optional", if (shopUpiVpa.isNotBlank()) TagTone.Success else TagTone.Neutral)
-            }
-            Text("Shop name: ${store.shopName}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FormField("Receipt header (optional)", receiptHeader, { receiptHeader = it }, "Store contact or short note")
-            FormField("Receipt footer", receiptFooter, { receiptFooter = it }, "Thank you for shopping with us!")
-            FormField("Shop UPI ID (VPA, optional)", shopUpiVpa, { shopUpiVpa = it }, "e.g. sharmakirana@okaxis")
-            PrimaryAction("Save receipt preferences", Modifier.fillMaxWidth()) {
-                store.updateReceiptPreferences(receiptHeader, receiptFooter)
-                store.shopUpiVpa = shopUpiVpa
-                if (store.isPrototypePreview) {
-                    noticeTitle = "Preview only"
-                    notice = "Receipt preferences updated in temporary preview data."
-                } else {
-                    noticeTitle = "Preferences saved"
-                    notice = "Receipt header, footer, and shop UPI ID saved locally."
-                }
-            }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            SectionTitle("Printer & Counter")
-            Text("Bluetooth thermal printer, language, and quick tour", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        SurfaceCard {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Thermal printer", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                StatusTag(if (printerConfig.isConfigured) "${printerConfig.paperWidth.mm}mm" else "Not paired", if (printerConfig.isConfigured) TagTone.Success else TagTone.Neutral)
-            }
-            Text(
-                if (printerConfig.isConfigured) {
-                    "${printerConfig.name} (${printerConfig.address})"
-                } else {
-                    "No Bluetooth printer selected"
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Spacer(Modifier.height(10.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                ThermalPaperWidth.entries.forEach { width ->
-                    val selected = printerConfig.paperWidth == width
-                    if (selected) {
-                        Button(
-                            onClick = {
-                                val updated = printerConfig.copy(paperWidth = width)
-                                printerConfig = updated
-                                BluetoothThermalPrinterHelper.saveConfig(context, updated)
-                            },
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text("${width.mm}mm")
-                        }
-                    } else {
-                        OutlinedButton(
-                            onClick = {
-                                val updated = printerConfig.copy(paperWidth = width)
-                                printerConfig = updated
-                                BluetoothThermalPrinterHelper.saveConfig(context, updated)
-                            },
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text("${width.mm}mm")
-                        }
-                    }
-                }
-            }
-            SecondaryAction("Select paired printer", Modifier.fillMaxWidth()) {
-                if (!BluetoothThermalPrinterHelper.hasConnectPermission(context) &&
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-                ) {
-                    bluetoothPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
-                } else {
-                    pairedPrinters = BluetoothThermalPrinterHelper.listPairedPrinters(context)
-                    showPrinterPicker = true
-                }
-            }
-            OutlinedButton(
-                onClick = {
-                    printerBusy = true
-                    coroutineScope.launch {
-                        val payload = EscPosReceiptEncoder.encodeTestPrint(store.shopName, printerConfig.paperWidth)
-                        val result = BluetoothThermalPrinterHelper.printBytes(context, printerConfig.address, payload)
-                        printerBusy = false
-                        noticeTitle = if (result.isSuccess) "Test print sent" else "Print failed"
-                        notice = result.fold(
-                            onSuccess = { "Test receipt sent to ${printerConfig.name}." },
-                            onFailure = { it.message ?: "Unable to print." },
-                        )
-                    }
-                },
-                enabled = printerConfig.isConfigured && !printerBusy,
-                modifier = Modifier.fillMaxWidth().height(RetailSpacing.actionHeight),
-                shape = RoundedCornerShape(RetailRadii.field),
-            ) {
-                Text(if (printerBusy) "Printing..." else "Test print", fontWeight = FontWeight.SemiBold)
-            }
-        }
-        SurfaceCard {
-            SectionTitle("Language")
-            Text("Choose a preferred language.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            MutedText("Language selection is preview-only; translated interface strings will be connected in the localization stage.")
-            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
-                listOf("English", "हिन्दी", "తెలుగు").forEach { language ->
-                    if (store.selectedLanguage == language) Button(onClick = { store.selectedLanguage = language }) { Text(language) }
-                    else OutlinedButton(onClick = { store.selectedLanguage = language }) { Text(language) }
-                }
-            }
-            SecondaryAction("Watch tutorial again", Modifier.fillMaxWidth(), onTutorial)
-        }
-        SurfaceCard {
-            val coordinator = remember(store.isPrototypePreview) {
-                if (store.isPrototypePreview) null else com.retailpos.app.data.RetailStoreProvider.cloudCoordinator(context)
-            }
-            val cloudState = coordinator?.state?.collectAsState()?.value
-            val evaluation = cloudState?.entitlement()
-                ?: com.retailpos.app.domain.SubscriptionPolicy.evaluate(null, System.currentTimeMillis())
-            val (statusLabel, statusTone) = when (evaluation.state) {
-                com.retailpos.app.domain.EntitlementState.Trial -> "Trial · ${evaluation.daysRemaining}d left" to TagTone.Neutral
-                com.retailpos.app.domain.EntitlementState.Active -> "Active" to TagTone.Success
-                com.retailpos.app.domain.EntitlementState.GracePeriod -> "Grace Period · ${evaluation.daysRemaining}d left" to TagTone.Warning
-                com.retailpos.app.domain.EntitlementState.SoftExpired -> "Sync Paused" to TagTone.Danger
-            }
-            SectionTitle("KiranaTap Plan")
-            StatusTag(statusLabel, statusTone)
-            Text("₹199/month (Shop Standard) · ₹1,999/year (Shop Annual · 2 months free)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text("₹0 commission on customer UPI sales. Offline billing is never locked.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            evaluation.bannerText?.let { banner ->
-                Text(banner, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            }
-            val startPlanCheckout: (String) -> Unit = { planCode ->
-                when {
-                    store.isPrototypePreview -> {
-                        noticeTitle = "Preview only"
-                        notice = "Subscription checkout is disabled in preview mode. Offline billing is always free."
-                    }
-                    coordinator == null || cloudState == null || !cloudState.isConfigured -> {
-                        noticeTitle = "Cloud not configured"
-                        notice = "Configure Supabase URL and anon key to enable Razorpay subscription checkout."
-                    }
-                    cloudState.session == null || cloudState.linkedShop == null -> {
-                        noticeTitle = "Sign in & link shop"
-                        notice = "Sign in to your Cloud Account and link a shop below before starting a subscription."
-                    }
-                    else -> {
+                SecondaryAction("Edit shop", Modifier.weight(1f), onClick = onShopProfile)
+                if (isSignedIn && isLinked && coordinator != null) {
+                    PrimaryAction("Sync now", Modifier.weight(1f)) {
                         coroutineScope.launch {
-                            when (val res = coordinator.startSubscriptionCheckout(planCode)) {
-                                is com.retailpos.app.cloud.CloudResult.Success<*> -> {
-                                    val checkout = res.value as com.retailpos.app.cloud.SubscriptionCheckoutResponse
-                                    runCatching {
-                                        context.startActivity(
-                                            android.content.Intent(
-                                                android.content.Intent.ACTION_VIEW,
-                                                android.net.Uri.parse(checkout.shortUrl)
-                                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        )
-                                    }.onFailure {
-                                        noticeTitle = "Checkout link ready"
-                                        notice = "Open this Razorpay link to complete your subscription: ${checkout.shortUrl}"
-                                    }
+                            when (val res = coordinator.syncNow()) {
+                                is com.retailpos.app.cloud.CloudResult.Success -> {
+                                    store.refreshFromStore()
+                                    noticeTitle = "Cloud sync"
+                                    notice = res.value
                                 }
                                 is com.retailpos.app.cloud.CloudResult.Error -> {
-                                    noticeTitle = "Subscription checkout"
+                                    noticeTitle = "Cloud sync"
                                     notice = res.message
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    PrimaryAction("Sign in", Modifier.weight(1f)) {
+                        cloudBannerMessage = null
+                        activeSheet = SettingsSheet.CloudSync
+                    }
+                }
+            }
+        }
+
+        // Group 1 — Billing & Plan
+        SectionTitle("Billing & Plan")
+        SettingsGroupCard {
+            SettingsMenuRow(
+                icon = Icons.Rounded.WorkspacePremium,
+                iconTint = marigoldAccent,
+                title = "KiranaTap Plan",
+                subtitle = "₹199/mo or ₹1,999/yr · ₹0 UPI fee",
+                badge = planBadge,
+                badgeTone = planTone,
+                onClick = { activeSheet = SettingsSheet.Plan },
+            )
+            ListDivider()
+            SettingsMenuRow(
+                icon = Icons.Rounded.ReceiptLong,
+                iconTint = emeraldAccent,
+                title = "Receipt & UPI QR",
+                subtitle = if (shopUpiVpa.isNotBlank()) shopUpiVpa else "Header, footer & shop UPI ID",
+                badge = if (shopUpiVpa.isNotBlank()) "UPI ready" else "UPI optional",
+                badgeTone = if (shopUpiVpa.isNotBlank()) TagTone.Success else TagTone.Neutral,
+                onClick = { activeSheet = SettingsSheet.ReceiptUpi },
+            )
+            ListDivider()
+            SettingsMenuRow(
+                icon = Icons.Rounded.Print,
+                iconTint = slateAccent,
+                title = "Thermal Printer",
+                subtitle = if (printerConfig.isConfigured) printerConfig.name else "No Bluetooth printer selected",
+                badge = if (printerConfig.isConfigured) "${printerConfig.paperWidth.mm}mm" else "Not paired",
+                badgeTone = if (printerConfig.isConfigured) TagTone.Success else TagTone.Neutral,
+                onClick = { activeSheet = SettingsSheet.ThermalPrinter },
+            )
+        }
+
+        // Group 2 — Family Sync & Security
+        SectionTitle("Family Sync & Security")
+        SettingsGroupCard {
+            SettingsMenuRow(
+                icon = if (isSignedIn && isLinked) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff,
+                iconTint = if (isSignedIn && isLinked) emeraldAccent else slateAccent,
+                title = "Cloud Sync & Family",
+                subtitle = if (isLinked) "Linked · ${cloudState?.linkedShop?.name.orEmpty()}" else "Phone OTP, Google & family invites",
+                badge = if (isLinked) "Linked" else "Sign in",
+                badgeTone = if (isLinked) TagTone.Success else TagTone.Neutral,
+                onClick = {
+                    cloudBannerMessage = null
+                    activeSheet = SettingsSheet.CloudSync
+                },
+            )
+            ListDivider()
+            SettingsMenuRow(
+                icon = Icons.Rounded.Lock,
+                iconTint = emeraldAccent,
+                title = "App Lock",
+                subtitle = if (store.appLockEnabled) "PIN lock enabled" else "Optional owner PIN protection",
+                badge = if (store.appLockEnabled) "On" else "Off",
+                badgeTone = if (store.appLockEnabled) TagTone.Success else TagTone.Neutral,
+                onClick = { activeSheet = SettingsSheet.AppLock },
+            )
+            ListDivider()
+            SettingsMenuRow(
+                icon = Icons.Rounded.Security,
+                iconTint = marigoldAccent,
+                title = "Encrypted Backup (.rpos)",
+                subtitle = "AES-256 local backup & restore",
+                onClick = { activeSheet = SettingsSheet.BackupRestore },
+            )
+        }
+
+        // Group 3 — App & Support
+        SectionTitle("App & Support")
+        SettingsGroupCard {
+            SettingsMenuRow(
+                icon = Icons.Rounded.PlayCircleOutline,
+                iconTint = emeraldAccent,
+                title = "Watch tutorial again",
+                subtitle = "Replay quick counter walkthrough",
+                onClick = onTutorial,
+            )
+            ListDivider()
+            SettingsMenuRow(
+                icon = Icons.Rounded.HelpOutline,
+                iconTint = slateAccent,
+                title = "Help & Privacy",
+                subtitle = "Offline-first privacy & support",
+                onClick = { activeSheet = SettingsSheet.HelpPrivacy },
+            )
+        }
+
+        if (store.isPrototypePreview) {
+            SurfaceCard {
+                SectionTitle("Language (preview)")
+                MutedText("Language selection is preview-only; translated interface strings will be connected in the localization stage.")
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
+                    listOf("English", "हिन्दी", "తెలుగు").forEach { language ->
+                        if (store.selectedLanguage == language) Button(onClick = { store.selectedLanguage = language }) { Text(language) }
+                        else OutlinedButton(onClick = { store.selectedLanguage = language }) { Text(language) }
+                    }
+                }
+            }
+        }
+
+        Text(
+            "KiranaTap · V3 · Offline-first POS",
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+
+        // Focused ModalBottomSheets
+        when (activeSheet) {
+            SettingsSheet.Plan -> {
+                ModalBottomSheet(
+                    onDismissRequest = { activeSheet = null },
+                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = RetailSpacing.screenHorizontal)
+                            .padding(bottom = 28.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("KiranaTap Plan", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            StatusTag(planBadge, planTone)
+                        }
+                        evaluation.bannerText?.let { banner ->
+                            InfoBanner(banner)
+                        }
+                        SurfaceCard {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Shop Standard", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Text("Multi-device cloud sync & family access", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Text("₹199/mo", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            SecondaryAction("₹199/month", Modifier.fillMaxWidth()) { startPlanCheckout("monthly_199") }
+                        }
+                        SurfaceCard {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text("Shop Annual", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        StatusTag("Save ₹389", TagTone.Success)
+                                    }
+                                    Text("Best value · 2 months free", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Text("₹1,999/yr", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            PrimaryAction("₹1,999/year", Modifier.fillMaxWidth()) { startPlanCheckout("annual_1999") }
+                        }
+                        Text(
+                            "₹0 commission on customer UPI sales. Offline billing is never locked.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+            SettingsSheet.ReceiptUpi -> {
+                ModalBottomSheet(
+                    onDismissRequest = { activeSheet = null },
+                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = RetailSpacing.screenHorizontal)
+                            .padding(bottom = 28.dp)
+                            .imePadding()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Receipt & UPI QR", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            StatusTag(if (shopUpiVpa.isNotBlank()) "UPI ready" else "UPI optional", if (shopUpiVpa.isNotBlank()) TagTone.Success else TagTone.Neutral)
+                        }
+                        Text("Shop name: ${store.shopName}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        FormField("Receipt header (optional)", receiptHeader, { receiptHeader = it }, "Store contact or short note")
+                        FormField("Receipt footer", receiptFooter, { receiptFooter = it }, "Thank you for shopping with us!")
+                        FormField("Shop UPI ID (VPA, optional)", shopUpiVpa, { shopUpiVpa = it }, "e.g. sharmakirana@okaxis")
+                        PrimaryAction("Save receipt preferences", Modifier.fillMaxWidth()) {
+                            store.updateReceiptPreferences(receiptHeader, receiptFooter)
+                            store.shopUpiVpa = shopUpiVpa
+                            activeSheet = null
+                            if (store.isPrototypePreview) {
+                                noticeTitle = "Preview only"
+                                notice = "Receipt preferences updated in temporary preview data."
+                            } else {
+                                noticeTitle = "Preferences saved"
+                                notice = "Receipt header, footer, and shop UPI ID saved locally."
+                            }
+                        }
+                    }
+                }
+            }
+            SettingsSheet.ThermalPrinter -> {
+                ModalBottomSheet(
+                    onDismissRequest = { activeSheet = null },
+                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = RetailSpacing.screenHorizontal)
+                            .padding(bottom = 28.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Thermal Printer", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            StatusTag(if (printerConfig.isConfigured) "${printerConfig.paperWidth.mm}mm" else "Not paired", if (printerConfig.isConfigured) TagTone.Success else TagTone.Neutral)
+                        }
+                        Text(
+                            if (printerConfig.isConfigured) "${printerConfig.name} (${printerConfig.address})" else "No Bluetooth printer selected",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            ThermalPaperWidth.entries.forEach { width ->
+                                val selected = printerConfig.paperWidth == width
+                                if (selected) {
+                                    Button(
+                                        onClick = {
+                                            val updated = printerConfig.copy(paperWidth = width)
+                                            printerConfig = updated
+                                            BluetoothThermalPrinterHelper.saveConfig(context, updated)
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                    ) { Text("${width.mm}mm") }
+                                } else {
+                                    OutlinedButton(
+                                        onClick = {
+                                            val updated = printerConfig.copy(paperWidth = width)
+                                            printerConfig = updated
+                                            BluetoothThermalPrinterHelper.saveConfig(context, updated)
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                    ) { Text("${width.mm}mm") }
+                                }
+                            }
+                        }
+                        SecondaryAction("Select paired printer", Modifier.fillMaxWidth()) {
+                            if (!BluetoothThermalPrinterHelper.hasConnectPermission(context) &&
+                                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                            ) {
+                                bluetoothPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                            } else {
+                                pairedPrinters = BluetoothThermalPrinterHelper.listPairedPrinters(context)
+                                showPrinterPicker = true
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                printerBusy = true
+                                coroutineScope.launch {
+                                    val payload = EscPosReceiptEncoder.encodeTestPrint(store.shopName, printerConfig.paperWidth)
+                                    val result = BluetoothThermalPrinterHelper.printBytes(context, printerConfig.address, payload)
+                                    printerBusy = false
+                                    noticeTitle = if (result.isSuccess) "Test print sent" else "Print failed"
+                                    notice = result.fold(
+                                        onSuccess = { "Test receipt sent to ${printerConfig.name}." },
+                                        onFailure = { it.message ?: "Unable to print." },
+                                    )
+                                }
+                            },
+                            enabled = printerConfig.isConfigured && !printerBusy,
+                            modifier = Modifier.fillMaxWidth().height(RetailSpacing.actionHeight),
+                            shape = RoundedCornerShape(RetailRadii.field),
+                        ) {
+                            Text(if (printerBusy) "Printing..." else "Test print", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+            SettingsSheet.CloudSync -> {
+                ModalBottomSheet(
+                    onDismissRequest = {
+                        activeSheet = null
+                        cloudBannerMessage = null
+                    },
+                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = RetailSpacing.screenHorizontal)
+                            .padding(bottom = 28.dp)
+                            .imePadding()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text("Cloud Sync & Family", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        cloudBannerMessage?.let { banner ->
+                            InfoBanner(banner)
+                        }
+                        CloudAccountSyncCard(
+                            shopName = store.shopName,
+                            shopPhone = store.shopPhone,
+                            receiptHeader = store.receiptHeader,
+                            receiptFooter = store.receiptFooter,
+                            isPrototypePreview = store.isPrototypePreview,
+                            onSyncApplied = { store.refreshFromStore() },
+                        )
+                        if (store.isPrototypePreview) {
+                            SecondaryAction("Generate sample joining code", Modifier.fillMaxWidth()) {
+                                generatedCode = store.makeJoiningCode()
+                                showJoiningCode = true
+                            }
+                            MutedText("Preview only: real invitations need server verification and shared-shop sync.")
+                        }
+                    }
+                }
+            }
+            SettingsSheet.AppLock -> {
+                ModalBottomSheet(
+                    onDismissRequest = { activeSheet = null },
+                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = RetailSpacing.screenHorizontal)
+                            .padding(bottom = 28.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("App Lock", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            StatusTag(if (store.appLockEnabled) "On" else "Off", if (store.appLockEnabled) TagTone.Success else TagTone.Neutral)
+                        }
+                        Text(
+                            if (store.isPrototypePreview) {
+                                "A secure local owner lock will be connected during the data/security stage."
+                            } else if (store.appLockEnabled) {
+                                "App lock is enabled. KiranaTap asks for your 4-digit PIN (or phone lock) when opened."
+                            } else {
+                                "Optional owner app lock is currently off so billing stays fast. Enable it anytime with your 4-digit PIN."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        PrimaryAction(
+                            if (store.isPrototypePreview) "Configure app lock (preview)" else "Configure app lock",
+                            Modifier.fillMaxWidth(),
+                        ) {
+                            activeSheet = null
+                            if (store.isPrototypePreview) {
+                                noticeTitle = "Preview only"
+                                notice = "Owner app lock is a planned production feature. No PIN has been saved in this UI prototype."
+                            } else {
+                                showAppLockDialog = true
+                            }
+                        }
+                    }
+                }
+            }
+            SettingsSheet.BackupRestore -> {
+                ModalBottomSheet(
+                    onDismissRequest = { activeSheet = null },
+                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = RetailSpacing.screenHorizontal)
+                            .padding(bottom = 28.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text("Encrypted Backup (.rpos)", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(
+                            if (store.isPrototypePreview) {
+                                "Backup and restore will be implemented after the UI is frozen. No data is uploaded in this preview."
+                            } else {
+                                "Create a passphrase-protected AES-256-GCM (.rpos) backup file or restore an existing backup cleanly."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PrimaryAction("Create backup", Modifier.weight(1f)) {
+                                activeSheet = null
+                                if (store.isPrototypePreview) {
+                                    noticeTitle = "Preview only"
+                                    notice = "Demo only: no backup file has been created."
+                                } else {
+                                    backupError = null
+                                    showCreatePassphraseDialog = true
+                                }
+                            }
+                            SecondaryAction("Restore", Modifier.weight(1f)) {
+                                activeSheet = null
+                                if (store.isPrototypePreview) {
+                                    noticeTitle = "Preview only"
+                                    notice = "Demo only: no file was selected and no data was changed."
+                                } else {
+                                    openRestoreLauncher.launch(arrayOf("*/*"))
                                 }
                             }
                         }
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SecondaryAction("₹199/month", Modifier.weight(1f)) { startPlanCheckout("monthly_199") }
-                SecondaryAction("₹1,999/year", Modifier.weight(1f)) { startPlanCheckout("annual_1999") }
-            }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            SectionTitle("Security & Backup")
-            Text("Owner PIN protection and encrypted .rpos backups", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        SurfaceCard {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("App lock", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                StatusTag(if (store.appLockEnabled) "On" else "Off", if (store.appLockEnabled) TagTone.Success else TagTone.Neutral)
-            }
-            Text("Owner-only access", fontWeight = FontWeight.SemiBold)
-            Text(
-                if (store.isPrototypePreview) {
-                    "A secure local owner lock will be connected during the data/security stage."
-                } else if (store.appLockEnabled) {
-                    "App lock is enabled. KiranaTap asks for your 4-digit PIN (or phone lock) when opened."
-                } else {
-                    "Optional owner app lock is currently off so billing stays fast. Enable it anytime with your 4-digit PIN."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            SecondaryAction(
-                if (store.isPrototypePreview) "Configure app lock (preview)" else "Configure app lock",
-                Modifier.fillMaxWidth()
-            ) {
-                if (store.isPrototypePreview) {
-                    noticeTitle = "Preview only"
-                    notice = "Owner app lock is a planned production feature. No PIN has been saved in this UI prototype."
-                } else {
-                    showAppLockDialog = true
-                }
-            }
-        }
-        SurfaceCard {
-            SectionTitle("Backup and restore")
-            Text("Encrypted local backup", fontWeight = FontWeight.SemiBold)
-            Text(
-                if (store.isPrototypePreview) {
-                    "Backup and restore will be implemented after the UI is frozen. No data is uploaded in this preview."
-                } else {
-                    "Create a passphrase-protected AES-256-GCM (.rpos) backup file or restore an existing backup cleanly."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SecondaryAction("Create backup", Modifier.weight(1f)) {
-                    if (store.isPrototypePreview) {
-                        noticeTitle = "Preview only"
-                        notice = "Demo only: no backup file has been created."
-                    } else {
-                        backupError = null
-                        showCreatePassphraseDialog = true
-                    }
-                }
-                SecondaryAction("Restore", Modifier.weight(1f)) {
-                    if (store.isPrototypePreview) {
-                        noticeTitle = "Preview only"
-                        notice = "Demo only: no file was selected and no data was changed."
-                    } else {
-                        openRestoreLauncher.launch(arrayOf("*/*"))
+            SettingsSheet.HelpPrivacy -> {
+                ModalBottomSheet(
+                    onDismissRequest = { activeSheet = null },
+                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = RetailSpacing.screenHorizontal)
+                            .padding(bottom = 28.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text("Help & Privacy", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(
+                            if (store.isPrototypePreview) {
+                                "The app is designed for a shop owner and trusted people who join with an owner-generated code. Shared data sync is not connected in this prototype."
+                            } else {
+                                "Offline-first on your phone with optional encrypted backup and cloud sync. Your bills, stock, and khata stay private to your shop."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SecondaryAction("Help", Modifier.weight(1f)) {
+                                activeSheet = null
+                                noticeTitle = "Help"
+                                notice = "Product setup, billing, stock, customer balances, returns, and encrypted backups all work offline."
+                            }
+                            SecondaryAction("Privacy", Modifier.weight(1f)) {
+                                activeSheet = null
+                                noticeTitle = "Privacy"
+                                notice = "Your shop data lives locally on this phone. Cloud sync and family invites are opt-in and protected by Supabase Row Level Security."
+                            }
+                        }
                     }
                 }
             }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            SectionTitle("Sync & App")
-            Text("Family sync, help, privacy, and app info", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        CloudAccountSyncCard(
-            shopName = store.shopName,
-            shopPhone = store.shopPhone,
-            receiptHeader = store.receiptHeader,
-            receiptFooter = store.receiptFooter,
-            isPrototypePreview = store.isPrototypePreview,
-            onSyncApplied = { store.refreshFromStore() },
-        )
-        SurfaceCard {
-            SectionTitle("Help and privacy")
-            Text(
-                if (store.isPrototypePreview) {
-                    "The app is designed for a shop owner and trusted people who join with an owner-generated code. Shared data sync is not connected in this prototype."
-                } else {
-                    "Offline-first on your phone with optional encrypted backup and cloud sync."
-                }
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SecondaryAction("Help", Modifier.weight(1f)) { noticeTitle = "Preview only"; notice = "Help preview: product setup, billing, stock, customer balances and returns." }
-                SecondaryAction("Privacy", Modifier.weight(1f)) { noticeTitle = "Preview only"; notice = "Privacy preview: shop joining and cross-device sync are not connected yet; invitation verification and sync will be implemented in the shared-shop stage." }
-            }
-        }
-        SurfaceCard {
-            SectionTitle("About")
-            Text(if (store.isPrototypePreview) "KiranaTap · V3 UI prototype" else "KiranaTap · V3")
-            Text(
-                if (store.isPrototypePreview) {
-                    "This build uses temporary in-memory sample data."
-                } else {
-                    "Local-first execution. Auto-syncs to cloud database when online."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            null -> Unit
         }
         if (showPrinterPicker) {
             AlertDialog(
