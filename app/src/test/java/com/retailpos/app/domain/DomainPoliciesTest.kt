@@ -221,4 +221,42 @@ class DomainPoliciesTest {
         assertFalse(softExpired.canExportCsv)
         assertTrue(softExpired.canUseOfflineBilling)
     }
+
+    @Test
+    fun moneyPoliciesAvoidLongOverflowAndDoubleFallbackAndCapPartialReturnRefunds() {
+        // Extreme subtraction must not wrap negative via Long overflow
+        assertEquals(Long.MAX_VALUE, RetailMoney.lineMarginPaise(Long.MAX_VALUE, -10L, 1.0))
+        assertEquals(Long.MIN_VALUE, RetailMoney.lineMarginPaise(Long.MIN_VALUE, 10L, 1.0))
+        // Extreme multiplication clamps cleanly to Long bounds
+        assertEquals(Long.MAX_VALUE, RetailMoney.lineTotalPaise(Long.MAX_VALUE, 2.0))
+        assertEquals(Long.MIN_VALUE, RetailMoney.lineTotalPaise(Long.MIN_VALUE, 2.0))
+        // Exact decimal precision preserved
+        assertEquals(999L, RetailMoney.lineMarginPaise(4000L, 1000L, 0.333))
+
+        // costCoveragePercent rounds rather than truncating (2 / 3 = 66.67% -> 67)
+        val threeLines = listOf(
+            SaleLineSnapshot("p1", "A", 1.0, "pc", 1000L, 500L, costKnown = true),
+            SaleLineSnapshot("p2", "B", 1.0, "pc", 1000L, 500L, costKnown = true),
+            SaleLineSnapshot("p3", "C", 1.0, "pc", 1000L, 0L, costKnown = false),
+        )
+        assertEquals(67, RetailCosting.computeBillTotals(threeLines, 0L).costCoveragePercent)
+
+        // Cumulative partial-return refund cap: bill total = 3000 - 100 = 2900
+        val cappedRefund = RetailCosting.previewReturnRefundPaise(
+            lines = threeLines,
+            billDiscountPaise = 100L,
+            targetProductId = "p3",
+            returnQuantity = 1.0,
+            alreadyRefundedPaise = 2000L,
+        )
+        assertEquals(900L, cappedRefund)
+        val zeroRefund = RetailCosting.previewReturnRefundPaise(
+            lines = threeLines,
+            billDiscountPaise = 100L,
+            targetProductId = "p3",
+            returnQuantity = 1.0,
+            alreadyRefundedPaise = 2900L,
+        )
+        assertEquals(0L, zeroRefund)
+    }
 }

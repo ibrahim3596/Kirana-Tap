@@ -68,10 +68,17 @@ class GlobalCatalogRepository(
                     }
                 }
             }
-            if (!targetFile.exists() || targetFile.length() == 0L) {
+            val stampFile = if (dbFileOverride == null) File(context.filesDir, STAMP_FILE_NAME) else null
+            val resolvedAsset = if (dbFileOverride == null) resolveAssetStamp() else null
+            val expectedStamp = resolvedAsset?.let { "${it.first}:${it.second}" }
+            val currentStamp = stampFile?.takeIf { it.exists() }?.let { runCatching { it.readText().trim() }.getOrNull() }
+            val needsExtract = !targetFile.exists() || targetFile.length() == 0L ||
+                (expectedStamp != null && currentStamp != expectedStamp)
+            if (needsExtract) {
                 targetFile.parentFile?.mkdirs()
                 val tmpFile = File(targetFile.parentFile, "$DB_NAME.tmp")
-                val candidates = listOf(RAW_ASSET_PATH, ASSET_PATH)
+                val candidates = listOfNotNull(resolvedAsset?.first) +
+                    listOf(RAW_ASSET_PATH, ASSET_PATH).filterNot { it == resolvedAsset?.first }
                 var extracted = false
                 for (assetName in candidates) {
                     val result = runCatching {
@@ -96,6 +103,9 @@ class GlobalCatalogRepository(
                         }
                     }
                     if (extracted) {
+                        if (stampFile != null && expectedStamp != null && assetName == resolvedAsset?.first) {
+                            writeStampAtomically(stampFile, expectedStamp)
+                        }
                         Log.d(TAG, "Prepared global catalog from asset '$assetName'")
                         break
                     }
@@ -201,12 +211,12 @@ class GlobalCatalogRepository(
         val conditions = mutableListOf("mrp_paise > 0")
         val args = mutableListOf<String>()
         if (cleanBrand.isNotBlank()) {
-            conditions.add("LOWER(brand) LIKE ?")
-            args.add("%${cleanBrand.lowercase()}%")
+            conditions.add("LOWER(brand) LIKE ? ESCAPE '\\'")
+            args.add("%${escapeLike(cleanBrand.lowercase())}%")
         }
         if (tokens.isNotEmpty()) {
-            conditions.add("LOWER(product_name) LIKE ?")
-            args.add("%${tokens.first()}%")
+            conditions.add("LOWER(product_name) LIKE ? ESCAPE '\\'")
+            args.add("%${escapeLike(tokens.first())}%")
         }
         val sql = """
             SELECT mrp_paise, product_name, pack_size, brand
@@ -249,8 +259,9 @@ class GlobalCatalogRepository(
         val q = query.trim()
         if (q.isEmpty()) return@withContext emptyList()
         val database = ensureOpen() ?: return@withContext emptyList()
-        val like = "%$q%"
-        val prefix = "$q%"
+        val escapedQ = escapeLike(q)
+        val like = "%$escapedQ%"
+        val prefix = "$escapedQ%"
         val sql = buildString {
             append(
                 """
@@ -259,7 +270,7 @@ class GlobalCatalogRepository(
                        mrp_paise, selling_price_paise, estimated_purchase_cost_paise,
                        is_cost_estimated, gst_slab_pct, hsn_code, search_aliases_en_hi, source
                 FROM global_catalog
-                WHERE (product_name LIKE ? OR brand LIKE ? OR search_aliases_en_hi LIKE ?)
+                WHERE (product_name LIKE ? ESCAPE '\' OR brand LIKE ? ESCAPE '\' OR search_aliases_en_hi LIKE ? ESCAPE '\')
                 """.trimIndent()
             )
             if (itemType != null) {
@@ -270,9 +281,9 @@ class GlobalCatalogRepository(
                 ORDER BY
                     CASE WHEN LOWER(product_name) = LOWER(?) THEN 0
                          WHEN source = 'KIRANA_LOOSE_STAPLE' THEN 1
-                         WHEN LOWER(product_name) LIKE LOWER(?) THEN 2
-                         WHEN LOWER(search_aliases_en_hi) = LOWER(?) OR LOWER(search_aliases_en_hi) LIKE LOWER(?) THEN 2
-                         WHEN LOWER(search_aliases_en_hi) LIKE LOWER(?) THEN 3
+                         WHEN LOWER(product_name) LIKE LOWER(?) ESCAPE '\' THEN 2
+                         WHEN LOWER(search_aliases_en_hi) = LOWER(?) OR LOWER(search_aliases_en_hi) LIKE LOWER(?) ESCAPE '\' THEN 2
+                         WHEN LOWER(search_aliases_en_hi) LIKE LOWER(?) ESCAPE '\' THEN 3
                          ELSE 4 END,
                     CASE WHEN mrp_paise > 0 THEN 0 ELSE 1 END,
                     CASE WHEN COALESCE(pack_size, '') != '' AND COALESCE(brand, '') != '' THEN 0
@@ -293,7 +304,7 @@ class GlobalCatalogRepository(
             add(prefix)
             add(q)
             add(prefix)
-            add("%,$q%")
+            add("%,$escapedQ%")
             add(queryLimit.toString())
         }.toTypedArray()
 
@@ -419,12 +430,55 @@ class GlobalCatalogRepository(
         )
     }
 
+    private fun resolveAssetStamp(): Pair<String, Long>? {
+        for (assetName in listOf(RAW_ASSET_PATH, ASSET_PATH)) {
+            val fdResult = runCatching {
+                context.assets.openFd(assetName).use { it.length }
+            }
+            val size = fdResult.getOrElse { err ->
+                if (err is java.io.FileNotFoundException) {
+                    -1L
+                } else {
+                    runCatching {
+                        context.assets.open(assetName).use { stream ->
+                            var total = 0L
+                            val buf = ByteArray(8192)
+                            while (true) {
+                                val n = stream.read(buf)
+                                if (n < 0) break
+                                total += n
+                            }
+                            total
+                        }
+                    }.getOrDefault(-1L)
+                }
+            }
+            if (size > 0L) return assetName to size
+        }
+        return null
+    }
+
+    private fun writeStampAtomically(stampFile: File, stamp: String) {
+        runCatching {
+            stampFile.parentFile?.mkdirs()
+            val tmp = File(stampFile.parentFile, "${stampFile.name}.tmp")
+            tmp.writeText(stamp)
+            if (!tmp.renameTo(stampFile)) {
+                tmp.delete()
+            }
+        }
+    }
+
     companion object {
         private const val TAG = "GlobalCatalogRepo"
         private const val LEGACY_DB_NAME = "global_catalog.db"
         const val DB_NAME = "global_catalog_v2.db"
+        const val STAMP_FILE_NAME = "global_catalog_v2.stamp"
         const val RAW_ASSET_PATH = "catalog/global_catalog.sqlite"
         const val ASSET_PATH = "catalog/global_catalog.sqlite.gz"
+
+        internal fun escapeLike(raw: String): String =
+            raw.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
         @Volatile
         private var instance: GlobalCatalogRepository? = null

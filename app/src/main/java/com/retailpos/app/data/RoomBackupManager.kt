@@ -1,5 +1,6 @@
 package com.retailpos.app.data
 
+import com.retailpos.app.cloud.SyncOutboxWriter
 import com.retailpos.app.database.ActiveCartLineEntity
 import com.retailpos.app.database.ActiveCartMetaEntity
 import com.retailpos.app.database.CustomerEntity
@@ -13,6 +14,7 @@ import com.retailpos.app.database.SaleBillEntity
 import com.retailpos.app.database.SaleBillLineEntity
 import com.retailpos.app.database.ShopProfileEntity
 import com.retailpos.app.database.StockMovementEntity
+import com.retailpos.app.database.SyncStateEntity
 import com.retailpos.app.security.BackupBarcodeAlias
 import com.retailpos.app.security.BackupBill
 import com.retailpos.app.security.BackupBillLine
@@ -172,6 +174,9 @@ object RoomBackupManager {
 
     fun restoreSnapshotAtomically(database: RetailPosDatabase, snapshot: BackupSnapshot) {
         database.runInTransaction {
+            val preservedUpiVpa = database.syncDao().getState("shop_upi_vpa")
+            val preservedDeviceId = database.syncDao().getState(SyncOutboxWriter.STATE_DEVICE_ID)
+
             database.cartDao().clearLines()
             database.cartDao().clearMeta()
             database.returnDao().clearAll()
@@ -186,6 +191,13 @@ object RoomBackupManager {
             database.shopProfileDao().clearAll()
             database.syncDao().clearOutbox()
             database.syncDao().clearAllState()
+
+            if (preservedUpiVpa != null) {
+                database.syncDao().putState(SyncStateEntity("shop_upi_vpa", preservedUpiVpa))
+            }
+            if (!preservedDeviceId.isNullOrBlank()) {
+                database.syncDao().putState(SyncStateEntity(SyncOutboxWriter.STATE_DEVICE_ID, preservedDeviceId))
+            }
 
             val p = snapshot.shopProfile
             database.shopProfileDao().upsert(

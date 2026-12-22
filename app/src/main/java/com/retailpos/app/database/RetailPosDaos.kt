@@ -169,6 +169,9 @@ interface ReturnDao {
     @Query("SELECT * FROM returns ORDER BY sortOrder DESC")
     fun getAllReturns(): List<ReturnEntity>
 
+    @Query("SELECT * FROM returns WHERE billId = :billId")
+    fun getReturnsForBill(billId: String): List<ReturnEntity>
+
     @Query("SELECT COALESCE(SUM(quantity), 0.0) FROM returns WHERE billId = :billId AND productId = :productId")
     fun returnedQuantity(billId: String, productId: String): Double
 

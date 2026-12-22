@@ -10,6 +10,8 @@ object RetailMoney {
     private val unsignedDecimalPattern = Regex("""^(?:\d+(?:\.\d+)?|\.\d+)$""")
     private val inLocale: Locale = Locale.forLanguageTag("en-IN")
     private val hundred = BigDecimal(100)
+    private val minLongBd = BigDecimal.valueOf(Long.MIN_VALUE)
+    private val maxLongBd = BigDecimal.valueOf(Long.MAX_VALUE)
 
     /**
      * Parses a user-entered rupee string into integer paise using HALF_UP rounding.
@@ -31,27 +33,22 @@ object RetailMoney {
     /** Computes `unitPricePaise * quantity` rounded HALF_UP to integer paise. */
     fun lineTotalPaise(unitPricePaise: Long, quantity: Double): Long {
         if (!quantity.isFinite()) return 0L
-        return try {
-            BigDecimal.valueOf(unitPricePaise)
-                .multiply(BigDecimal.valueOf(quantity))
-                .setScale(0, RoundingMode.HALF_UP)
-                .longValueExact()
-        } catch (_: ArithmeticException) {
-            (unitPricePaise * quantity).roundToLong()
-        }
+        return BigDecimal.valueOf(unitPricePaise)
+            .multiply(BigDecimal.valueOf(quantity))
+            .setScale(0, RoundingMode.HALF_UP)
+            .coerceIn(minLongBd, maxLongBd)
+            .longValueExact()
     }
 
     /** Computes `(unitPricePaise - unitCostPaise) * quantity` rounded HALF_UP to integer paise. */
     fun lineMarginPaise(unitPricePaise: Long, unitCostPaise: Long, quantity: Double): Long {
         if (!quantity.isFinite()) return 0L
-        return try {
-            BigDecimal.valueOf(unitPricePaise - unitCostPaise)
-                .multiply(BigDecimal.valueOf(quantity))
-                .setScale(0, RoundingMode.HALF_UP)
-                .longValueExact()
-        } catch (_: ArithmeticException) {
-            ((unitPricePaise - unitCostPaise) * quantity).roundToLong()
-        }
+        return BigDecimal.valueOf(unitPricePaise)
+            .subtract(BigDecimal.valueOf(unitCostPaise))
+            .multiply(BigDecimal.valueOf(quantity))
+            .setScale(0, RoundingMode.HALF_UP)
+            .coerceIn(minLongBd, maxLongBd)
+            .longValueExact()
     }
 
     /** Formats signed integer paise with explicit minus prefix ("−₹") and Indian grouping. */

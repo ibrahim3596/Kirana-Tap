@@ -195,6 +195,7 @@ object BackupCryptoCodec {
     private const val GCM_TAG_BITS = 128
     const val SUPPORTED_SCHEMA_VERSION = 2
     const val MAX_BACKUP_BYTES = 32 * 1024 * 1024
+    const val MIN_ENCRYPT_PASSPHRASE_LENGTH = 6
 
     private val json = Json {
         ignoreUnknownKeys = false
@@ -203,7 +204,9 @@ object BackupCryptoCodec {
     private val random = SecureRandom()
 
     fun encrypt(snapshot: BackupSnapshot, passphrase: String): ByteArray {
-        require(passphrase.length >= 4) { "Backup passphrase must be at least 4 characters." }
+        require(passphrase.length >= MIN_ENCRYPT_PASSPHRASE_LENGTH) {
+            "Use a backup passphrase of at least 6 characters."
+        }
         require(snapshot.schemaVersion in 1..SUPPORTED_SCHEMA_VERSION) {
             "Unsupported backup schema version ${snapshot.schemaVersion}."
         }
@@ -277,17 +280,44 @@ object BackupCryptoCodec {
         val productIds = snapshot.products.mapTo(HashSet()) { it.id }
         val customerIds = snapshot.customers.mapTo(HashSet()) { it.id }
         val billIds = snapshot.bills.mapTo(HashSet()) { it.id }
+        if (snapshot.products.any { !it.stock.isFinite() || it.stock < 0.0 || it.sellingPricePaise < 0L }) {
+            throw BackupFormatException("Backup contains invalid negative or non-finite product values.")
+        }
         if (snapshot.barcodes.any { it.productId !in productIds }) {
             throw BackupFormatException("Backup barcode index references missing products.")
+        }
+        if (snapshot.movements.any { it.productId !in productIds }) {
+            throw BackupFormatException("Backup stock movements reference missing products.")
         }
         if (snapshot.ledgerEntries.any { it.customerId !in customerIds }) {
             throw BackupFormatException("Backup customer ledger references missing customers.")
         }
+        if (snapshot.bills.any { it.customerId != null && it.customerId !in customerIds }) {
+            throw BackupFormatException("Backup bills reference missing customers.")
+        }
         if (snapshot.billLines.any { it.billId !in billIds }) {
             throw BackupFormatException("Backup bill lines reference missing bills.")
         }
+        if (snapshot.billLines.any { it.productId.isNotBlank() && it.productId !in productIds }) {
+            throw BackupFormatException("Backup bill lines reference missing products.")
+        }
+        if (snapshot.billLines.any { !it.quantity.isFinite() || it.quantity < 0.0 }) {
+            throw BackupFormatException("Backup bill lines contain invalid quantities.")
+        }
         if (snapshot.returns.any { it.billId !in billIds }) {
             throw BackupFormatException("Backup returns reference missing bills.")
+        }
+        if (snapshot.returns.any { it.productId.isNotBlank() && it.productId !in productIds }) {
+            throw BackupFormatException("Backup returns reference missing products.")
+        }
+        if (snapshot.returns.any { !it.quantity.isFinite() || it.quantity < 0.0 }) {
+            throw BackupFormatException("Backup returns contain invalid quantities.")
+        }
+        if (snapshot.cartLines.any { it.productId !in productIds }) {
+            throw BackupFormatException("Backup cart lines reference missing products.")
+        }
+        if (snapshot.cartLines.any { !it.quantity.isFinite() || it.quantity < 0.0 }) {
+            throw BackupFormatException("Backup cart lines contain invalid quantities.")
         }
     }
 

@@ -50,9 +50,11 @@ import com.retailpos.app.ui.DemoMovement
 import com.retailpos.app.ui.DemoProduct
 import com.retailpos.app.ui.DemoReturn
 import com.retailpos.app.ui.RetailStoreContract
+import java.security.SecureRandom
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Production local-first Room-backed implementation of [RetailStoreContract].
@@ -63,6 +65,9 @@ class RoomRetailStore(
     private val database: RetailPosDatabase,
     private val nowProvider: () -> Long = { System.currentTimeMillis() },
     private val pinLockoutPrefs: SharedPreferences? = null,
+    private val elapsedMsProvider: () -> Long = {
+        runCatching { android.os.SystemClock.elapsedRealtime() }.getOrDefault(0L)
+    },
 ) : RetailStoreContract {
     override val isPrototypePreview: Boolean = false
 
@@ -89,8 +94,11 @@ class RoomRetailStore(
 
     private var _appLockEnabled by mutableStateOf(false)
     private var _isAppLocked by mutableStateOf(false)
-    private var failedPinAttempts = pinLockoutPrefs?.getInt("pin_failed_attempts", 0) ?: 0
-    private var cooldownUntilMs = pinLockoutPrefs?.getLong("pin_cooldown_until_ms", 0L) ?: 0L
+    private val secureRandom = SecureRandom()
+    private var failedPinAttempts = pinLockoutPrefs?.getInt(PREF_PIN_FAILED_ATTEMPTS, 0) ?: 0
+    private var cooldownUntilMs = pinLockoutPrefs?.getLong(PREF_PIN_COOLDOWN_UNTIL_MS, 0L) ?: 0L
+    private var cooldownRemainingMs = pinLockoutPrefs?.getLong(PREF_PIN_COOLDOWN_REMAINING_MS, 0L) ?: 0L
+    private var cooldownElapsedDeadlineMs = initCooldownElapsedDeadline()
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val dbDispatcher = Dispatchers.IO.limitedParallelism(1)
@@ -100,6 +108,7 @@ class RoomRetailStore(
         isHydrating = false
     }
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + ioExceptionHandler)
+    private val profileWriteScope = CoroutineScope(SupervisorJob() + dbDispatcher + ioExceptionHandler)
 
     var isHydrating by mutableStateOf(false)
         private set
@@ -121,10 +130,24 @@ class RoomRetailStore(
         }
     }
 
+    private fun initCooldownElapsedDeadline(): Long {
+        val savedElapsedDeadline = pinLockoutPrefs?.getLong(PREF_PIN_COOLDOWN_ELAPSED_MS, 0L) ?: 0L
+        val remaining = PinLockoutPolicy.initialCooldownRemainingMs(
+            elapsedNow = elapsedMsProvider(),
+            wallNow = nowProvider(),
+            savedElapsedDeadline = savedElapsedDeadline,
+            savedWallUntil = cooldownUntilMs,
+            savedRemaining = cooldownRemainingMs,
+        )
+        return if (remaining > 0L) elapsedMsProvider() + remaining else 0L
+    }
+
     private fun persistPinLockoutState() {
         pinLockoutPrefs?.edit()
-            ?.putInt("pin_failed_attempts", failedPinAttempts)
-            ?.putLong("pin_cooldown_until_ms", cooldownUntilMs)
+            ?.putInt(PREF_PIN_FAILED_ATTEMPTS, failedPinAttempts)
+            ?.putLong(PREF_PIN_COOLDOWN_UNTIL_MS, cooldownUntilMs)
+            ?.putLong(PREF_PIN_COOLDOWN_ELAPSED_MS, cooldownElapsedDeadlineMs)
+            ?.putLong(PREF_PIN_COOLDOWN_REMAINING_MS, cooldownRemainingMs)
             ?.apply()
     }
 
@@ -144,13 +167,13 @@ class RoomRetailStore(
         get() = _receiptHeader
         set(value) {
             _receiptHeader = value
-            persistProfile { it.copy(receiptHeader = value) }
+            persistProfileAsync(enqueueOutbox = true) { it.copy(receiptHeader = value) }
         }
     override var receiptFooter: String
         get() = _receiptFooter
         set(value) {
             _receiptFooter = value
-            persistProfile { it.copy(receiptFooter = value) }
+            persistProfileAsync(enqueueOutbox = true) { it.copy(receiptFooter = value) }
         }
     override var setupComplete: Boolean
         get() = _setupComplete
@@ -174,13 +197,13 @@ class RoomRetailStore(
         get() = _tutorialSeen
         set(value) {
             _tutorialSeen = value
-            persistProfile { it.copy(tutorialSeen = value) }
+            persistProfileAsync { it.copy(tutorialSeen = value) }
         }
     override var selectedLanguage: String
         get() = _selectedLanguage
         set(value) {
             _selectedLanguage = value
-            persistProfile { it.copy(selectedLanguage = value) }
+            persistProfileAsync { it.copy(selectedLanguage = value) }
         }
     override var joiningCode: String?
         get() = _joiningCode
@@ -232,7 +255,9 @@ class RoomRetailStore(
         set(value) {
             val clean = value.trim()
             _shopUpiVpa = clean
-            runDb { database.syncDao().putState(SyncStateEntity("shop_upi_vpa", clean)) }
+            profileWriteScope.launch {
+                database.syncDao().putState(SyncStateEntity("shop_upi_vpa", clean))
+            }
         }
 
     override fun refreshFromStore() {
@@ -286,7 +311,11 @@ class RoomRetailStore(
     override val appLockEnabled: Boolean get() = _appLockEnabled
     override val isAppLocked: Boolean get() = _isAppLocked
     override val pinLockCooldownRemainingMs: Long
-        get() = (cooldownUntilMs - nowProvider()).coerceAtLeast(0L)
+        get() = if (cooldownElapsedDeadlineMs > 0L) {
+            (cooldownElapsedDeadlineMs - elapsedMsProvider()).coerceAtLeast(0L)
+        } else {
+            0L
+        }
 
     override val products = mutableStateListOf<DemoProduct>()
     override val customers = mutableStateListOf<DemoCustomer>()
@@ -471,13 +500,42 @@ class RoomRetailStore(
         }
     }
 
-    private fun persistProfile(transform: (ShopProfileEntity) -> ShopProfileEntity) {
+    private fun persistProfile(
+        enqueueOutbox: Boolean = false,
+        transform: (ShopProfileEntity) -> ShopProfileEntity,
+    ) {
         runDb {
             database.runInTransaction {
                 val current = database.shopProfileDao().getProfile() ?: profileEntity
                 val updated = transform(current)
                 database.shopProfileDao().upsert(updated)
+                if (enqueueOutbox) {
+                    outboxWriter.enqueueShop(updated, nowProvider())
+                }
                 profileEntity = updated
+            }
+        }
+    }
+
+    private fun persistProfileAsync(
+        enqueueOutbox: Boolean = false,
+        transform: (ShopProfileEntity) -> ShopProfileEntity,
+    ) {
+        profileEntity = transform(profileEntity)
+        profileWriteScope.launch {
+            onDbThread.set(true)
+            try {
+                database.runInTransaction {
+                    val current = database.shopProfileDao().getProfile() ?: profileEntity
+                    val updated = transform(current)
+                    database.shopProfileDao().upsert(updated)
+                    if (enqueueOutbox) {
+                        outboxWriter.enqueueShop(updated, nowProvider())
+                    }
+                    profileEntity = updated
+                }
+            } finally {
+                onDbThread.set(false)
             }
         }
     }
@@ -901,12 +959,16 @@ class RoomRetailStore(
                 )
                 database.saleDao().getAllSalesWithLines().forEach { sale ->
                     var changed = false
+                    val updatedLines = mutableListOf<SaleBillLineEntity>()
                     val updatedSnapshots = sale.lines.sortedBy { it.lineIndex }.map { line ->
                         val resolvedCostKnown = if (line.productId == productId && !line.costKnown) {
                             changed = true
-                            database.saleDao().updateLine(
-                                line.copy(unitCostPaiseSnapshot = purchasePricePerPiecePaise, costKnown = true)
+                            val updatedLine = line.copy(
+                                unitCostPaiseSnapshot = purchasePricePerPiecePaise,
+                                costKnown = true,
                             )
+                            database.saleDao().updateLine(updatedLine)
+                            updatedLines += updatedLine
                             true
                         } else line.costKnown
                         val resolvedUnitCost = if (line.productId == productId && !line.costKnown) {
@@ -924,7 +986,12 @@ class RoomRetailStore(
                     }
                     if (changed) {
                         val recomputed = RetailCosting.computeBillTotals(updatedSnapshots, sale.bill.discountPaise)
-                        database.saleDao().updateBill(sale.bill.copy(profitPaise = recomputed.profitPaise))
+                        val updatedBill = sale.bill.copy(profitPaise = recomputed.profitPaise)
+                        database.saleDao().updateBill(updatedBill)
+                        outboxWriter.enqueueSaleBill(updatedBill)
+                        updatedLines.forEach { line ->
+                            outboxWriter.enqueueSaleBillLine(line, updatedBill.createdAtEpochMs)
+                        }
                     }
                 }
                 insertAndQueueMovement(
@@ -1002,8 +1069,45 @@ class RoomRetailStore(
         }
         val existing = findLooseProduct(name, unit)
         if (existing != null) {
-            if (!receiveStockBatch(existing.id, quantity, totalPurchaseCostPaise)) return null
-            updateProductSellingPrice(existing.id, sellingPricePaise)
+            val now = nowProvider()
+            var mergedOk = false
+            runDb {
+                database.runInTransaction {
+                    val item = database.productDao().getById(existing.id) ?: return@runInTransaction
+                    if (item.pendingSetup || !RetailUnits.hasValidPrecision(item.unit, quantity)) {
+                        return@runInTransaction
+                    }
+                    val newStock = item.stock + quantity
+                    if (!newStock.isFinite()) return@runInTransaction
+                    val averageCost = RetailCosting.movingAverageUnitCostPaise(
+                        currentStock = item.stock,
+                        currentUnitCostPaise = item.unitCostPaise,
+                        addedQuantity = quantity,
+                        totalBatchCostPaise = totalPurchaseCostPaise,
+                    ) ?: return@runInTransaction
+                    upsertAndQueueProduct(
+                        item.copy(
+                            stock = newStock,
+                            unitCostPaise = averageCost,
+                            sellingPricePaise = sellingPricePaise,
+                        )
+                    )
+                    insertAndQueueMovement(
+                        StockMovementEntity(
+                            id = "m_${UUID.randomUUID()}",
+                            productId = item.id,
+                            productName = item.name,
+                            description = "Stock received",
+                            quantityDelta = quantity,
+                            createdAtEpochMs = now,
+                            sortOrder = database.productDao().maxMovementSortOrder() + 1L,
+                        )
+                    )
+                    mergedOk = true
+                }
+            }
+            if (!mergedOk) return null
+            hydrateFromDatabase(applyStartupLock = false)
             return product(existing.id)
         }
         val unitCost = RetailCosting.movingAverageUnitCostPaise(0.0, 0L, quantity, totalPurchaseCostPaise) ?: return null
@@ -1256,16 +1360,16 @@ class RoomRetailStore(
                         outboxWriter.enqueueSaleBill(bill.copy(isCreditPaid = true))
                     }
                 } else {
-                    val unpaidBillsTotal = unpaidBills.sumOf { it.totalPaise }
-                    var alreadyCoveredPaise = (unpaidBillsTotal - newBalance).coerceAtLeast(0L)
-                    for (bill in unpaidBills) {
-                        if (alreadyCoveredPaise >= bill.totalPaise) {
-                            database.saleDao().markBillPaid(bill.id)
-                            outboxWriter.enqueueSaleBill(bill.copy(isCreditPaid = true))
-                            alreadyCoveredPaise -= bill.totalPaise
-                        } else {
-                            break
-                        }
+                    val returnsByBillId = database.returnDao().getAllReturns()
+                        .groupBy { it.billId }
+                        .mapValues { (_, list) -> list.sumOf { it.refundPaise } }
+                    val billNetDues = unpaidBills.map { bill ->
+                        bill to netBillDuePaise(bill.totalPaise, returnsByBillId[bill.id] ?: 0L)
+                    }
+                    val settledBills = selectFifoPaidBills(billNetDues, newBalance)
+                    for (bill in settledBills) {
+                        database.saleDao().markBillPaid(bill.id)
+                        outboxWriter.enqueueSaleBill(bill.copy(isCreditPaid = true))
                     }
                 }
                 ok = true
@@ -1316,7 +1420,7 @@ class RoomRetailStore(
     }
 
     override fun makeJoiningCode(): String {
-        val code = (100000..999999).random().toString()
+        val code = (100000 + secureRandom.nextInt(900000)).toString()
         joiningCode = code
         return code
     }
@@ -1334,7 +1438,15 @@ class RoomRetailStore(
                 val sale = database.saleDao().findById(billId)?.bill ?: return@runInTransaction
                 if (sale.isCreditPaid || sale.method != "Udhaar" || sale.customerId == null) return@runInTransaction
                 val cust = database.customerDao().getById(sale.customerId) ?: return@runInTransaction
-                val amount = sale.totalPaise.coerceAtMost(cust.balancePaise)
+                val returnedPaise = database.returnDao().getReturnsForBill(billId).sumOf { it.refundPaise }
+                val netBillDue = netBillDuePaise(sale.totalPaise, returnedPaise)
+                if (netBillDue == 0L) {
+                    database.saleDao().markBillPaid(billId)
+                    outboxWriter.enqueueSaleBill(sale.copy(isCreditPaid = true))
+                    ok = true
+                    return@runInTransaction
+                }
+                val amount = netBillDue.coerceAtMost(cust.balancePaise)
                 if (amount <= 0L) return@runInTransaction
                 val newBalance = cust.balancePaise - amount
                 upsertAndQueueCustomer(cust.copy(balancePaise = newBalance, lastActivity = "Payment received just now"))
@@ -1382,11 +1494,13 @@ class RoomRetailStore(
 
     override fun previewReturnRefund(billId: String, productId: String, quantity: Double): Long {
         val sale = bill(billId) ?: return 0L
+        val alreadyRefunded = returns.filter { it.billId == billId }.sumOf { it.refundPaise }
         return RetailCosting.previewReturnRefundPaise(
             lines = sale.lines.map { it.toSnapshot() },
             billDiscountPaise = sale.discountPaise,
             targetProductId = productId,
-            returnQuantity = quantity
+            returnQuantity = quantity,
+            alreadyRefundedPaise = alreadyRefunded,
         )
     }
 
@@ -1412,11 +1526,13 @@ class RoomRetailStore(
                 val alreadyReturned = database.returnDao().returnedQuantity(billId, productId)
                 val remaining = (line.quantity - alreadyReturned).coerceAtLeast(0.0)
                 if (quantity > remaining + 1e-9) return@runInTransaction
+                val alreadyRefunded = database.returnDao().getReturnsForBill(billId).sumOf { it.refundPaise }
                 val refund = RetailCosting.previewReturnRefundPaise(
                     lines = saleWithLines.lines.map { it.toSnapshot() },
                     billDiscountPaise = sale.discountPaise,
                     targetProductId = productId,
-                    returnQuantity = quantity
+                    returnQuantity = quantity,
+                    alreadyRefundedPaise = alreadyRefunded,
                 )
                 insertAndQueueReturn(
                     ReturnEntity(
@@ -1469,7 +1585,13 @@ class RoomRetailStore(
                         )
                     )
                     if (updatedBal == 0L) {
+                        val unpaidBills = database.saleDao().getAllSalesWithLines()
+                            .map { it.bill }
+                            .filter { it.customerId == sale.customerId && it.method == "Udhaar" && !it.isCreditPaid }
                         database.saleDao().markCustomerCreditBillsPaid(sale.customerId)
+                        unpaidBills.forEach { bill ->
+                            outboxWriter.enqueueSaleBill(bill.copy(isCreditPaid = true))
+                        }
                     }
                 }
                 ok = true
@@ -1505,7 +1627,7 @@ class RoomRetailStore(
     override fun knownCostCoveragePercent(periodBills: List<DemoBill>): Int {
         val lines = periodBills.flatMap { it.lines }
         if (lines.isEmpty()) return 100
-        return ((lines.count { it.costKnown }.toDouble() / lines.size.toDouble()) * 100.0).toInt()
+        return ((lines.count { it.costKnown }.toDouble() / lines.size.toDouble()) * 100.0).roundToInt()
     }
 
     override fun grossProfitPaise(periodBills: List<DemoBill>): Long {
@@ -1600,7 +1722,7 @@ class RoomRetailStore(
         _shopName = cleanName
         _shopPhone = cleanPhone
         _setupComplete = true
-        persistProfile {
+        persistProfile(enqueueOutbox = true) {
             it.copy(shopName = cleanName, shopPhone = cleanPhone, setupComplete = true)
         }
     }
@@ -1610,15 +1732,41 @@ class RoomRetailStore(
         val cleanFooter = footer.trim()
         _receiptHeader = cleanHeader
         _receiptFooter = cleanFooter
-        persistProfile {
+        persistProfile(enqueueOutbox = true) {
             it.copy(receiptHeader = cleanHeader, receiptFooter = cleanFooter)
         }
     }
 
-    override fun setAppLockEnabled(enabled: Boolean, verificationPin: String): Boolean {
-        val profile = runDb { database.shopProfileDao().getProfile() } ?: profileEntity
+    private fun verifyPinWithLockout(pin: String): Boolean {
+        if (pinLockCooldownRemainingMs > 0L) return false
+        val profile = if (profileEntity.pinConfigured) {
+            profileEntity
+        } else {
+            runDb { database.shopProfileDao().getProfile() } ?: profileEntity
+        }
         if (!profile.pinConfigured) return false
-        if (!PinHasher.verifyPin(verificationPin, profile.pinSaltBase64, profile.pinHashBase64)) return false
+        val valid = PinHasher.verifyPin(pin, profile.pinSaltBase64, profile.pinHashBase64)
+        if (valid) {
+            failedPinAttempts = 0
+            cooldownUntilMs = 0L
+            cooldownElapsedDeadlineMs = 0L
+            cooldownRemainingMs = 0L
+            persistPinLockoutState()
+        } else {
+            failedPinAttempts += 1
+            val lockoutMs = PinLockoutPolicy.lockoutDurationMs(failedPinAttempts)
+            if (lockoutMs > 0L) {
+                cooldownRemainingMs = lockoutMs
+                cooldownElapsedDeadlineMs = elapsedMsProvider() + lockoutMs
+                cooldownUntilMs = nowProvider() + lockoutMs
+            }
+            persistPinLockoutState()
+        }
+        return valid
+    }
+
+    override fun setAppLockEnabled(enabled: Boolean, verificationPin: String): Boolean {
+        if (!verifyPinWithLockout(verificationPin)) return false
         persistProfile { it.copy(appLockEnabled = enabled) }
         _appLockEnabled = enabled
         if (!enabled) _isAppLocked = false
@@ -1626,10 +1774,7 @@ class RoomRetailStore(
     }
 
     override fun changeOwnerPin(currentPin: String, newPin: String): Boolean {
-        val profile = runDb { database.shopProfileDao().getProfile() } ?: profileEntity
-        if (!profile.pinConfigured || !PinHasher.verifyPin(currentPin, profile.pinSaltBase64, profile.pinHashBase64)) {
-            return false
-        }
+        if (!verifyPinWithLockout(currentPin)) return false
         if (!PinHasher.isValidFourDigitPin(newPin)) return false
         val hashed = PinHasher.hashPin(newPin)
         persistProfile {
@@ -1639,22 +1784,9 @@ class RoomRetailStore(
     }
 
     override fun verifyAppLockPin(pin: String): Boolean {
-        val now = nowProvider()
-        if (now < cooldownUntilMs) return false
-        val profile = runDb { database.shopProfileDao().getProfile() } ?: profileEntity
-        val valid = PinHasher.verifyPin(pin, profile.pinSaltBase64, profile.pinHashBase64)
+        val valid = verifyPinWithLockout(pin)
         if (valid) {
-            failedPinAttempts = 0
-            cooldownUntilMs = 0L
-            persistPinLockoutState()
             _isAppLocked = false
-        } else {
-            failedPinAttempts += 1
-            if (failedPinAttempts >= 5) {
-                cooldownUntilMs = now + 30_000L
-                failedPinAttempts = 0
-            }
-            persistPinLockoutState()
         }
         return valid
     }
@@ -1662,6 +1794,8 @@ class RoomRetailStore(
     override fun unlockWithDeviceCredential() {
         failedPinAttempts = 0
         cooldownUntilMs = 0L
+        cooldownElapsedDeadlineMs = 0L
+        cooldownRemainingMs = 0L
         persistPinLockoutState()
         _isAppLocked = false
     }
@@ -1674,6 +1808,8 @@ class RoomRetailStore(
         }
         failedPinAttempts = 0
         cooldownUntilMs = 0L
+        cooldownElapsedDeadlineMs = 0L
+        cooldownRemainingMs = 0L
         persistPinLockoutState()
         _isAppLocked = false
         return true
@@ -1682,16 +1818,24 @@ class RoomRetailStore(
     override fun createEncryptedBackupBytes(passphrase: String): ByteArray =
         RoomBackupManager.exportEncrypted(database, passphrase)
 
+    private fun applyPostRestoreLockState() {
+        if (!_appLockEnabled) {
+            _isAppLocked = false
+        } else if (profileEntity.pinConfigured) {
+            _isAppLocked = true
+        }
+    }
+
     override fun restoreFromEncryptedBackupBytes(encryptedBytes: ByteArray, passphrase: String) {
         RoomBackupManager.restoreEncrypted(database, encryptedBytes, passphrase)
         hydrateFromDatabase(applyStartupLock = false)
-        _isAppLocked = false
+        applyPostRestoreLockState()
     }
 
     override fun restoreVerifiedSnapshot(snapshot: com.retailpos.app.security.BackupSnapshot) {
         RoomBackupManager.restoreSnapshotAtomically(database, snapshot)
         hydrateFromDatabase(applyStartupLock = false)
-        _isAppLocked = false
+        applyPostRestoreLockState()
     }
 
     override suspend fun restoreVerifiedSnapshotAsync(snapshot: com.retailpos.app.security.BackupSnapshot) {
@@ -1699,7 +1843,7 @@ class RoomRetailStore(
             RoomBackupManager.restoreSnapshotAtomically(database, snapshot)
         }
         hydrateAsync(applyStartupLock = false)
-        _isAppLocked = false
+        applyPostRestoreLockState()
     }
 
     private fun rotateCheckoutToken(discount: Long, notice: String?) {
@@ -1830,4 +1974,57 @@ class RoomRetailStore(
         timeLabel = RetailTime.dateTimeLabel(createdAtEpochMs, nowEpochMs = now),
         productId = productId
     )
+
+    companion object {
+        internal const val PREF_PIN_FAILED_ATTEMPTS = "pin_failed_attempts"
+        internal const val PREF_PIN_COOLDOWN_UNTIL_MS = "pin_cooldown_until_ms"
+        internal const val PREF_PIN_COOLDOWN_ELAPSED_MS = "pin_cooldown_elapsed_deadline_ms"
+        internal const val PREF_PIN_COOLDOWN_REMAINING_MS = "pin_cooldown_remaining_ms"
+    }
+}
+
+internal object PinLockoutPolicy {
+    fun lockoutDurationMs(failedAttempts: Int): Long = when {
+        failedAttempts >= 11 -> 30L * 60_000L
+        failedAttempts >= 9 -> 10L * 60_000L
+        failedAttempts >= 7 -> 2L * 60_000L
+        failedAttempts >= 5 -> 30_000L
+        else -> 0L
+    }
+
+    fun initialCooldownRemainingMs(
+        elapsedNow: Long,
+        wallNow: Long,
+        savedElapsedDeadline: Long,
+        savedWallUntil: Long,
+        savedRemaining: Long,
+    ): Long {
+        if (savedElapsedDeadline > 0L && elapsedNow > 0L && savedElapsedDeadline > elapsedNow) {
+            val remaining = savedElapsedDeadline - elapsedNow
+            return if (savedRemaining > 0L) remaining.coerceAtMost(savedRemaining) else remaining
+        }
+        val wallRemaining = (savedWallUntil - wallNow).coerceAtLeast(0L)
+        return if (savedRemaining > 0L) wallRemaining.coerceAtMost(savedRemaining) else wallRemaining
+    }
+}
+
+internal fun netBillDuePaise(billTotalPaise: Long, returnedPaise: Long): Long =
+    (billTotalPaise - returnedPaise.coerceAtLeast(0L)).coerceAtLeast(0L)
+
+internal fun selectFifoPaidBills(
+    billsWithNetDue: List<Pair<SaleBillEntity, Long>>,
+    newBalancePaise: Long,
+): List<SaleBillEntity> {
+    val unpaidBillsTotal = billsWithNetDue.sumOf { it.second }
+    var alreadyCoveredPaise = (unpaidBillsTotal - newBalancePaise.coerceAtLeast(0L)).coerceAtLeast(0L)
+    val settled = mutableListOf<SaleBillEntity>()
+    for ((bill, billNetDue) in billsWithNetDue) {
+        if (alreadyCoveredPaise >= billNetDue) {
+            settled += bill
+            alreadyCoveredPaise -= billNetDue
+        } else {
+            break
+        }
+    }
+    return settled
 }

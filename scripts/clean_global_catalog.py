@@ -29,7 +29,7 @@ PRESERVE_UPPER = {
 
 SMALL_WORDS = {"of", "and", "in", "for", "with", "to", "by", "on", "at", "a", "an", "the", "per"}
 
-IMPERIAL_PACK_RE = re.compile(r"(?:\bfl\.?\s*oz\b|\boz\b|\blbs?\b|\bpounds?\b)", re.I)
+IMPERIAL_PACK_RE = re.compile(r"(?:\bfl\.?[\s_]*oz\b|\boz\b|\blbs?\b|\bpounds?\b)", re.I)
 IMPERIAL_NAME_RE = re.compile(r"\b\d+(?:\.\d+)?\s*(?:fl\.?\s*oz|oz|lbs?)\b", re.I)
 BOGUS_PACK_SET = {
     "0", "0 g", "0g", "0 ml", "0ml", "0 kg", "0kg", "0 l", "0l", "0 pc", "0 pcs",

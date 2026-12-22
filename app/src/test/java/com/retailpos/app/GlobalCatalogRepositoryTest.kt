@@ -1,6 +1,8 @@
 package com.retailpos.app
 
+import com.retailpos.app.data.GlobalCatalogRepository
 import com.retailpos.app.domain.RetailUnits
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -68,5 +70,12 @@ class GlobalCatalogRepositoryTest {
             found = lines.drop(1).any { it.startsWith("$missing,") }
         }
         assertFalse("Unknown barcode should not be in catalog", found)
+    }
+
+    @Test
+    fun escapeLikeNeutralizesSqlWildcardsAndBackslashes() {
+        assertEquals("""100\%""", GlobalCatalogRepository.escapeLike("100%"))
+        assertEquals("""a\_b""", GlobalCatalogRepository.escapeLike("a_b"))
+        assertEquals("""x\\y\%z\_w""", GlobalCatalogRepository.escapeLike("""x\y%z_w"""))
     }
 }

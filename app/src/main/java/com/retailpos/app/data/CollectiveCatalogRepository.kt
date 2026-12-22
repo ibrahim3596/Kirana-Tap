@@ -30,6 +30,7 @@ data class CollectiveProductEntry(
 class CollectiveCatalogRepository(
     private val context: Context,
 ) {
+    private val lock = Any()
     private val cacheFile = File(context.filesDir, "collective_catalog.json")
     private val entries = linkedMapOf<String, CollectiveProductEntry>()
 
@@ -40,10 +41,10 @@ class CollectiveCatalogRepository(
     fun lookupByBarcode(barcode: String): CollectiveProductEntry? {
         val clean = barcode.trim()
         if (clean.isBlank()) return null
-        return entries[clean]
+        return synchronized(lock) { entries[clean] }
     }
 
-    fun allEntries(): List<CollectiveProductEntry> = entries.values.toList()
+    fun allEntries(): List<CollectiveProductEntry> = synchronized(lock) { entries.values.toList() }
 
     fun upsertFromScan(
         suggestion: ParsedProductSuggestion,
@@ -52,51 +53,55 @@ class CollectiveCatalogRepository(
         val cleanBarcode = suggestion.barcode.trim()
         if (cleanBarcode.isBlank()) return null
 
-        val existing = entries[cleanBarcode]
-        val merged = CollectiveProductEntry(
-            barcode = cleanBarcode,
-            name = suggestion.name.takeIf { it.isNotBlank() && it != "Possible product name" }
-                ?: existing?.name.orEmpty(),
-            brand = suggestion.brand.ifBlank { existing?.brand.orEmpty() },
-            packVariant = suggestion.packVariant.ifBlank { existing?.packVariant.orEmpty() },
-            unit = suggestion.unit.ifBlank { existing?.unit ?: "pc" },
-            category = suggestion.category.ifBlank { existing?.category.orEmpty() },
-            mrpPaise = suggestion.mrpPaise ?: existing?.mrpPaise,
-            iconPath = iconPath ?: existing?.iconPath,
-            contributorShopCount = (existing?.contributorShopCount ?: 0) + 1,
-            updatedAtMillis = System.currentTimeMillis(),
-        )
-        entries[cleanBarcode] = merged
-        saveToDisk()
-        return merged
+        return synchronized(lock) {
+            val existing = entries[cleanBarcode]
+            val merged = CollectiveProductEntry(
+                barcode = cleanBarcode,
+                name = suggestion.name.takeIf { it.isNotBlank() && it != "Possible product name" }
+                    ?: existing?.name.orEmpty(),
+                brand = suggestion.brand.ifBlank { existing?.brand.orEmpty() },
+                packVariant = suggestion.packVariant.ifBlank { existing?.packVariant.orEmpty() },
+                unit = suggestion.unit.ifBlank { existing?.unit ?: "pc" },
+                category = suggestion.category.ifBlank { existing?.category.orEmpty() },
+                mrpPaise = suggestion.mrpPaise ?: existing?.mrpPaise,
+                iconPath = iconPath ?: existing?.iconPath,
+                contributorShopCount = (existing?.contributorShopCount ?: 0) + 1,
+                updatedAtMillis = System.currentTimeMillis(),
+            )
+            entries[cleanBarcode] = merged
+            saveToDiskLocked()
+            merged
+        }
     }
 
     private fun loadFromDisk() {
-        if (!cacheFile.exists()) return
-        runCatching {
-            val arr = JSONArray(cacheFile.readText())
-            for (i in 0 until arr.length()) {
-                val obj = arr.getJSONObject(i)
-                val barcode = obj.optString("barcode").trim()
-                if (barcode.isNotBlank()) {
-                    entries[barcode] = CollectiveProductEntry(
-                        barcode = barcode,
-                        name = obj.optString("name"),
-                        brand = obj.optString("brand"),
-                        packVariant = obj.optString("packVariant"),
-                        unit = obj.optString("unit", "pc"),
-                        category = obj.optString("category"),
-                        mrpPaise = if (obj.has("mrpPaise") && !obj.isNull("mrpPaise")) obj.getLong("mrpPaise") else null,
-                        iconPath = obj.optString("iconPath").takeIf { it.isNotBlank() },
-                        contributorShopCount = obj.optInt("contributorShopCount", 1),
-                        updatedAtMillis = obj.optLong("updatedAtMillis", 0L),
-                    )
+        synchronized(lock) {
+            if (!cacheFile.exists()) return
+            runCatching {
+                val arr = JSONArray(cacheFile.readText())
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    val barcode = obj.optString("barcode").trim()
+                    if (barcode.isNotBlank()) {
+                        entries[barcode] = CollectiveProductEntry(
+                            barcode = barcode,
+                            name = obj.optString("name"),
+                            brand = obj.optString("brand"),
+                            packVariant = obj.optString("packVariant"),
+                            unit = obj.optString("unit", "pc"),
+                            category = obj.optString("category"),
+                            mrpPaise = if (obj.has("mrpPaise") && !obj.isNull("mrpPaise")) obj.getLong("mrpPaise") else null,
+                            iconPath = obj.optString("iconPath").takeIf { it.isNotBlank() },
+                            contributorShopCount = obj.optInt("contributorShopCount", 1),
+                            updatedAtMillis = obj.optLong("updatedAtMillis", 0L),
+                        )
+                    }
                 }
             }
         }
     }
 
-    private fun saveToDisk() {
+    private fun saveToDiskLocked() {
         runCatching {
             val arr = JSONArray()
             entries.values.forEach { entry ->
@@ -115,7 +120,12 @@ class CollectiveCatalogRepository(
                     }
                 )
             }
-            cacheFile.writeText(arr.toString())
+            cacheFile.parentFile?.mkdirs()
+            val tmpFile = File(cacheFile.parentFile, "${cacheFile.name}.tmp")
+            tmpFile.writeText(arr.toString())
+            if (!tmpFile.renameTo(cacheFile)) {
+                tmpFile.delete()
+            }
         }
     }
 }

@@ -2,6 +2,7 @@ package com.retailpos.app.domain
 
 import java.math.BigDecimal
 import java.math.RoundingMode
+import kotlin.math.roundToInt
 
 object RetailCosting {
     /**
@@ -67,7 +68,7 @@ object RetailCosting {
         val coverage = if (lines.isEmpty()) {
             100
         } else {
-            ((knownLines.size.toDouble() / lines.size.toDouble()) * 100.0).toInt()
+            ((knownLines.size.toDouble() / lines.size.toDouble()) * 100.0).roundToInt()
         }
         return ComputedBillTotals(
             subtotalPaise = subtotal,
@@ -78,19 +79,26 @@ object RetailCosting {
         )
     }
 
-    /** Calculates the refund amount for returning [returnQuantity] of [targetProductId], net of proportional bill discount. */
+    /**
+     * Calculates the refund amount for returning [returnQuantity] of [targetProductId],
+     * net of proportional bill discount and capped so cumulative refunds never exceed the bill total.
+     */
     fun previewReturnRefundPaise(
         lines: List<SaleLineSnapshot>,
         billDiscountPaise: Long,
         targetProductId: String,
-        returnQuantity: Double
+        returnQuantity: Double,
+        alreadyRefundedPaise: Long = 0L,
     ): Long {
         if (!returnQuantity.isFinite() || returnQuantity <= 0.0) return 0L
         val line = lines.firstOrNull { it.productId == targetProductId } ?: return 0L
         val subtotal = lines.sumOf { RetailMoney.lineTotalPaise(it.unitPricePaise, it.quantity) }
+        val clampedDiscount = billDiscountPaise.coerceIn(0L, subtotal.coerceAtLeast(0L))
+        val billTotal = (subtotal - clampedDiscount).coerceAtLeast(0L)
+        val maxRefundable = (billTotal - alreadyRefundedPaise.coerceAtLeast(0L)).coerceAtLeast(0L)
         val gross = RetailMoney.lineTotalPaise(line.unitPricePaise, returnQuantity)
-        val discountShare = allocateProRataSharePaise(billDiscountPaise, gross, subtotal)
-        return (gross - discountShare).coerceAtLeast(0L)
+        val discountShare = allocateProRataSharePaise(clampedDiscount, gross, subtotal)
+        return (gross - discountShare).coerceIn(0L, maxRefundable)
     }
 
     /** Margin reversed when [returnedQuantity] of [originalLine] is refunded at [refundPaise]. */
