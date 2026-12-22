@@ -265,4 +265,56 @@ class SupabaseClientTest {
         assertTrue(res is CloudResult.Error)
         assertEquals("User cancelled sign-in", (res as CloudResult.Error).message)
     }
+
+    @Test
+    fun createShopInviteParsesJsonObjectAndSingleElementArrayWithShopIdFallback() = runBlocking {
+        var returnArray = false
+        val transport = FakeSupabaseTransport { _, url, _, _ ->
+            assertTrue(url.endsWith("/rpc/create_shop_invite"))
+            if (returnArray) {
+                HttpResponse(200, """[{"code":"AB12CD34EF","expires_at":"2026-12-23T12:00:00Z"}]""")
+            } else {
+                HttpResponse(200, """{"code":"99AABBCCDD","shop_id":"s-obj","expires_at":"2026-12-23T12:00:00Z"}""")
+            }
+        }
+        val client = SupabaseClient(configured, transport)
+        val session = SupabaseSession("jwt-1", "ref-1", "u-1", "+919876543210")
+
+        val objRes = client.createShopInvite(session, "s-fallback")
+        assertTrue(objRes is CloudResult.Success)
+        val objInvite = (objRes as CloudResult.Success).value
+        assertEquals("99AABBCCDD", objInvite.code)
+        assertEquals("s-obj", objInvite.shopId)
+
+        returnArray = true
+        val arrRes = client.createShopInvite(session, "s-fallback")
+        assertTrue(arrRes is CloudResult.Success)
+        val arrInvite = (arrRes as CloudResult.Success).value
+        assertEquals("AB12CD34EF", arrInvite.code)
+        assertEquals("s-fallback", arrInvite.shopId)
+        assertEquals("2026-12-23T12:00:00Z", arrInvite.expiresAt)
+    }
+
+    @Test
+    fun pullTableSinceUsesGteFilterWithLimitAndOffset() = runBlocking {
+        val transport = FakeSupabaseTransport { _, _, _, _ ->
+            HttpResponse(200, """[{"id":"m-1","created_at_ms":1000}]""")
+        }
+        val client = SupabaseClient(configured, transport)
+        val session = SupabaseSession("jwt-1", "ref-1", "u-1", "+919876543210")
+
+        val res = client.pullTableSince(
+            session = session,
+            table = "stock_movements",
+            shopId = "s-1",
+            timeColumn = "created_at_ms",
+            sinceEpochMs = 1000L,
+            offset = 500,
+            pageSize = 250,
+        )
+        assertTrue(res is CloudResult.Success)
+        assertTrue(transport.lastUrl.contains("created_at_ms=gte.1000"))
+        assertTrue(transport.lastUrl.contains("limit=250"))
+        assertTrue(transport.lastUrl.contains("offset=500"))
+    }
 }

@@ -30,17 +30,23 @@ interface SyncDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun enqueue(item: SyncOutboxEntity)
 
-    @Query("SELECT * FROM sync_outbox ORDER BY createdAtEpochMs ASC LIMIT :limit")
-    fun pending(limit: Int = 100): List<SyncOutboxEntity>
+    @Query("SELECT * FROM sync_outbox WHERE attempts < :maxAttempts ORDER BY createdAtEpochMs ASC LIMIT :limit")
+    fun pending(limit: Int = 100, maxAttempts: Int = 5): List<SyncOutboxEntity>
 
     @Query("SELECT COUNT(*) FROM sync_outbox")
     fun pendingCount(): Int
+
+    @Query("SELECT COUNT(*) FROM sync_outbox WHERE attempts >= :maxAttempts")
+    fun deadLetterCount(maxAttempts: Int = 5): Int
 
     @Query("DELETE FROM sync_outbox WHERE id IN (:ids)")
     fun deleteByIds(ids: List<String>)
 
     @Query("UPDATE sync_outbox SET attempts = attempts + 1, lastError = :error WHERE id = :id")
     fun markFailed(id: String, error: String)
+
+    @Query("UPDATE sync_outbox SET attempts = :maxAttempts, lastError = :error WHERE id = :id")
+    fun markPermanentlyFailed(id: String, error: String, maxAttempts: Int = 5)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun putState(state: SyncStateEntity)
@@ -50,6 +56,9 @@ interface SyncDao {
 
     @Query("DELETE FROM sync_state WHERE key = :key")
     fun clearState(key: String)
+
+    @Query("DELETE FROM sync_state WHERE key LIKE 'last_pull_%' OR key LIKE 'lww_%'")
+    fun clearPullAndLwwCursors()
 
     @Query("DELETE FROM sync_outbox")
     fun clearOutbox()

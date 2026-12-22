@@ -11,7 +11,9 @@ import com.retailpos.app.ui.theme.RetailPosTheme
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        intent?.data?.let(OAuthCallbackBus::emit)
+        if (savedInstanceState == null) {
+            emitIfOAuthCallback(intent)
+        }
         setContent {
             RetailPosTheme {
                 RetailPosApp()
@@ -22,6 +24,18 @@ class MainActivity : FragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        intent.data?.let(OAuthCallbackBus::emit)
+        emitIfOAuthCallback(intent)
+    }
+
+    private fun emitIfOAuthCallback(intent: Intent?) {
+        val uri = intent?.data ?: return
+        val isOAuthCallback =
+            uri.scheme == "retailpos" &&
+                uri.host == "auth" &&
+                uri.path?.startsWith("/callback") == true
+        if (isOAuthCallback) {
+            OAuthCallbackBus.emit(uri)
+            intent.data = null
+        }
     }
 }

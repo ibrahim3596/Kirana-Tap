@@ -5,9 +5,14 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
+  }
+  if (req.method !== "POST") {
+    return json({ error: "Method not allowed" }, 405);
   }
 
   try {
@@ -36,10 +41,15 @@ Deno.serve(async (req: Request) => {
       return json({ error: "Unauthorized" }, 401);
     }
 
-    const body = await req.json();
+    let body: Record<string, unknown>;
+    try {
+      body = await req.json();
+    } catch {
+      return json({ error: "Invalid JSON payload" }, 400);
+    }
     const shopId = String(body?.shop_id ?? "").trim();
     const planCode = String(body?.plan_code ?? "").trim();
-    if (!shopId || (planCode !== "monthly_199" && planCode !== "annual_1999")) {
+    if (!UUID_REGEX.test(shopId) || (planCode !== "monthly_199" && planCode !== "annual_1999")) {
       return json({ error: "Invalid shop_id or plan_code" }, 400);
     }
 
@@ -50,9 +60,31 @@ Deno.serve(async (req: Request) => {
       return json({ error: "Only the shop owner can manage subscriptions" }, 403);
     }
 
+    const admin = createClient(supabaseUrl, serviceRoleKey);
+    const { data: existingSub, error: readErr } = await admin
+      .from("shop_subscriptions")
+      .select("status, plan_code, current_period_end, razorpay_subscription_id")
+      .eq("shop_id", shopId)
+      .maybeSingle();
+
+    if (readErr) {
+      console.error("Failed to read existing subscription", readErr);
+      return json({ error: "Unable to verify current subscription state" }, 500);
+    }
+
+    const periodEndMs = existingSub?.current_period_end ? Date.parse(existingSub.current_period_end) : 0;
+    if (
+      existingSub?.status === "active" &&
+      Number.isFinite(periodEndMs) &&
+      periodEndMs > Date.now() &&
+      existingSub.plan_code === planCode
+    ) {
+      return json({ error: "Shop already has an active subscription" }, 409);
+    }
+
     const planId = planCode === "annual_1999" ? annualPlanId : monthlyPlanId;
     if (!planId) {
-      return json({ error: `Missing Razorpay plan ID for ${planCode}` }, 500);
+      return json({ error: "Selected billing plan is not configured" }, 500);
     }
 
     const totalCount = planCode === "annual_1999" ? 10 : 60;
@@ -76,18 +108,20 @@ Deno.serve(async (req: Request) => {
 
     const sub = await rzpRes.json();
     if (!rzpRes.ok || !sub?.id) {
-      return json(
-        { error: sub?.error?.description ?? "Razorpay subscription creation failed" },
-        502,
-      );
+      console.error("Razorpay subscription creation failed", rzpRes.status, sub?.error?.code ?? "");
+      return json({ error: "Razorpay subscription creation failed" }, 502);
     }
 
-    const admin = createClient(supabaseUrl, serviceRoleKey);
+    const preservedStatus =
+      existingSub?.status === "active" || existingSub?.status === "trial"
+        ? existingSub.status
+        : "created";
+
     const { error: upsertErr } = await admin.from("shop_subscriptions").upsert(
       {
         shop_id: shopId,
         plan_code: planCode,
-        status: "created",
+        status: preservedStatus,
         razorpay_subscription_id: sub.id,
         updated_at: new Date().toISOString(),
       },
@@ -95,7 +129,8 @@ Deno.serve(async (req: Request) => {
     );
 
     if (upsertErr) {
-      return json({ error: upsertErr.message }, 500);
+      console.error("Failed to persist subscription row", upsertErr);
+      return json({ error: "Failed to save subscription state" }, 500);
     }
 
     return json({
@@ -104,7 +139,8 @@ Deno.serve(async (req: Request) => {
       plan_code: planCode,
     });
   } catch (err) {
-    return json({ error: err instanceof Error ? err.message : "Unexpected error" }, 500);
+    console.error("create-razorpay-subscription error", err);
+    return json({ error: "Unexpected error" }, 500);
   }
 });
 

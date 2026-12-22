@@ -24,5 +24,5 @@ object RetailStoreProvider {
     }
 
     fun cloudCoordinator(context: Context): CloudSyncCoordinator =
-        CloudSyncCoordinator(context.applicationContext, RetailPosDatabase.getInstance(context.applicationContext))
+        CloudSyncCoordinator.getInstance(context)
 }

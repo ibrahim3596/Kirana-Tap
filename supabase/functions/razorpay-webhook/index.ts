@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const GRACE_MS = 7 * 24 * 60 * 60 * 1000;
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") {
@@ -15,12 +16,12 @@ Deno.serve(async (req: Request) => {
   }
 
   const rawBody = await req.text();
-  const signature = req.headers.get("X-Razorpay-Signature") ?? "";
+  const signature = (req.headers.get("X-Razorpay-Signature") ?? "").trim().toLowerCase();
   if (!signature || !(await verifyHmacSha256(webhookSecret, rawBody, signature))) {
     return json({ error: "Invalid webhook signature" }, 401);
   }
 
-  const eventId = req.headers.get("x-razorpay-event-id") ?? "";
+  const eventId = (req.headers.get("x-razorpay-event-id") ?? "").trim();
   let payload: Record<string, unknown>;
   try {
     payload = JSON.parse(rawBody);
@@ -28,42 +29,113 @@ Deno.serve(async (req: Request) => {
     return json({ error: "Malformed JSON payload" }, 400);
   }
   const eventType = String(payload?.event ?? "");
-  const subEntity = payload?.payload?.subscription?.entity;
-  const subId = String(subEntity?.id ?? "").trim();
+  const eventCreatedAtIso = toIsoOrNull(payload?.created_at);
+  const subEntity = (payload?.payload as Record<string, unknown> | undefined)?.subscription as
+    | Record<string, unknown>
+    | undefined;
+  const entity = subEntity?.entity as Record<string, unknown> | undefined;
+  const subId = String(entity?.id ?? "").trim();
 
   if (!subId) {
     return json({ ok: true });
   }
 
   const admin = createClient(supabaseUrl, serviceRoleKey);
-  const { data: existing } = await admin
+  const { data: bySubId, error: lookupErr } = await admin
     .from("shop_subscriptions")
-    .select("shop_id, current_period_end, last_webhook_event_id")
+    .select("shop_id, current_period_end, razorpay_subscription_id, last_webhook_event_id, last_webhook_created_at")
     .eq("razorpay_subscription_id", subId)
     .maybeSingle();
 
-  const noteShopId = String(subEntity?.notes?.shop_id ?? "").trim();
-  const shopId = existing?.shop_id ?? noteShopId;
+  if (lookupErr) {
+    console.error("Webhook subscription lookup failed", lookupErr);
+    return json({ error: "Subscription lookup failed" }, 500);
+  }
+
+  let existing = bySubId;
+  let shopId = existing?.shop_id ?? "";
+
   if (!shopId) {
-    return json({ ok: true });
+    const notes = entity?.notes as Record<string, unknown> | undefined;
+    const noteShopId = String(notes?.shop_id ?? "").trim();
+    if (!UUID_REGEX.test(noteShopId)) {
+      return json({ ok: true });
+    }
+    const { data: byShopId, error: shopLookupErr } = await admin
+      .from("shop_subscriptions")
+      .select("shop_id, current_period_end, razorpay_subscription_id, last_webhook_event_id, last_webhook_created_at")
+      .eq("shop_id", noteShopId)
+      .maybeSingle();
+
+    if (shopLookupErr) {
+      console.error("Webhook shop lookup failed", shopLookupErr);
+      return json({ error: "Subscription lookup failed" }, 500);
+    }
+
+    if (
+      byShopId?.razorpay_subscription_id &&
+      byShopId.razorpay_subscription_id !== subId
+    ) {
+      return json({ ok: true, ignored: "conflicting_subscription" });
+    }
+    existing = byShopId;
+    shopId = noteShopId;
+  }
+
+  const HANDLED_EVENTS = new Set([
+    "subscription.activated",
+    "subscription.charged",
+    "subscription.pending",
+    "subscription.halted",
+    "subscription.cancelled",
+    "subscription.completed",
+  ]);
+  if (!HANDLED_EVENTS.has(eventType)) {
+    return json({ ok: true, ignored: eventType });
   }
 
   if (eventId && existing?.last_webhook_event_id === eventId) {
     return json({ ok: true, duplicate: true });
   }
 
-  const periodEndIso = toIsoOrNull(subEntity?.current_end) ?? existing?.current_period_end ?? null;
+  if (eventId) {
+    const { error: eventErr } = await admin.from("razorpay_webhook_events").insert({
+      event_id: eventId,
+      shop_id: shopId,
+      event_type: eventType,
+      event_created_at: eventCreatedAtIso,
+    });
+    if (eventErr) {
+      if (eventErr.code === "23505") {
+        return json({ ok: true, duplicate: true });
+      }
+      console.error("Failed to record webhook event", eventErr);
+      return json({ error: "Webhook event recording failed" }, 500);
+    }
+  }
+
+  if (
+    existing?.last_webhook_created_at &&
+    eventCreatedAtIso &&
+    Date.parse(existing.last_webhook_created_at) > Date.parse(eventCreatedAtIso)
+  ) {
+    return json({ ok: true, stale: true });
+  }
+
+  const periodEndIso = toIsoOrNull(entity?.current_end) ?? existing?.current_period_end ?? null;
   const periodEndMs = periodEndIso ? Date.parse(periodEndIso) : Date.now();
   const graceIso = new Date(periodEndMs + GRACE_MS).toISOString();
 
   const patch: Record<string, unknown> = {
     razorpay_subscription_id: subId,
-    razorpay_customer_id: subEntity?.customer_id ?? null,
+    razorpay_customer_id: entity?.customer_id ?? null,
     last_webhook_event_id: eventId || null,
+    last_webhook_created_at: eventCreatedAtIso ?? existing?.last_webhook_created_at ?? null,
     updated_at: new Date().toISOString(),
   };
 
-  const notePlan = subEntity?.notes?.plan_code;
+  const notes = entity?.notes as Record<string, unknown> | undefined;
+  const notePlan = notes?.plan_code;
   if (notePlan === "monthly_199" || notePlan === "annual_1999") {
     patch.plan_code = notePlan;
   }
@@ -86,13 +158,13 @@ Deno.serve(async (req: Request) => {
     case "subscription.cancelled":
       patch.status = "cancelled";
       if (periodEndIso) patch.current_period_end = periodEndIso;
+      patch.grace_until = null;
       break;
     case "subscription.completed":
       patch.status = "completed";
       if (periodEndIso) patch.current_period_end = periodEndIso;
+      patch.grace_until = null;
       break;
-    default:
-      return json({ ok: true, ignored: eventType });
   }
 
   const { error } = await admin
@@ -100,7 +172,8 @@ Deno.serve(async (req: Request) => {
     .upsert({ shop_id: shopId, ...patch }, { onConflict: "shop_id" });
 
   if (error) {
-    return json({ error: error.message }, 500);
+    console.error("Failed to update subscription from webhook", error);
+    return json({ error: "Failed to update subscription" }, 500);
   }
 
   return json({ ok: true });
@@ -113,6 +186,7 @@ function toIsoOrNull(epochSeconds: unknown): string | null {
 }
 
 async function verifyHmacSha256(secret: string, body: string, signatureHex: string): Promise<boolean> {
+  const normalizedSig = signatureHex.toLowerCase();
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey(
     "raw",
@@ -125,10 +199,10 @@ async function verifyHmacSha256(secret: string, body: string, signatureHex: stri
   const expected = Array.from(new Uint8Array(mac))
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
-  if (expected.length !== signatureHex.length) return false;
+  if (expected.length !== normalizedSig.length) return false;
   let diff = 0;
   for (let i = 0; i < expected.length; i++) {
-    diff |= expected.charCodeAt(i) ^ signatureHex.charCodeAt(i);
+    diff |= expected.charCodeAt(i) ^ normalizedSig.charCodeAt(i);
   }
   return diff === 0;
 }

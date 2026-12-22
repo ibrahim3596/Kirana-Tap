@@ -290,12 +290,16 @@ class SupabaseClient(
         if (!res.isSuccessful) {
             return CloudResult.Error(extractError(res.body, "Could not generate invite code"), res.statusCode)
         }
-        val obj = runCatching { json.parseToJsonElement(res.body).jsonObject }.getOrNull()
-            ?: return CloudResult.Error("Invalid invite response")
+        val element = runCatching { json.parseToJsonElement(res.body) }.getOrNull()
+        val obj = when (element) {
+            is JsonObject -> element
+            is JsonArray -> element.firstOrNull() as? JsonObject
+            else -> null
+        } ?: return CloudResult.Error("Invalid invite response")
         return CloudResult.Success(
             CloudInviteInfo(
                 code = obj["code"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                shopId = obj["shop_id"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                shopId = obj["shop_id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: shopId,
                 expiresAt = obj["expires_at"]?.jsonPrimitive?.contentOrNull.orEmpty(),
             )
         )
@@ -382,11 +386,15 @@ class SupabaseClient(
         shopId: String,
         timeColumn: String,
         sinceEpochMs: Long,
+        offset: Int = 0,
+        pageSize: Int = 500,
     ): CloudResult<JsonArray> {
         requireConfigured()?.let { return it }
+        val safeOffset = offset.coerceAtLeast(0)
+        val safePageSize = pageSize.coerceIn(1, 1000)
         val res = transport.request(
             method = "GET",
-            url = "${config.normalizedUrl}/rest/v1/$table?shop_id=eq.$shopId&$timeColumn=gt.$sinceEpochMs&order=$timeColumn.asc&limit=500",
+            url = "${config.normalizedUrl}/rest/v1/$table?shop_id=eq.$shopId&$timeColumn=gte.$sinceEpochMs&order=$timeColumn.asc&limit=$safePageSize&offset=$safeOffset",
             headers = baseHeaders(session.accessToken),
         )
         if (!res.isSuccessful) {

@@ -27,7 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.retailpos.app.database.RetailPosDatabase
 import com.retailpos.app.ui.InfoBanner
 import com.retailpos.app.ui.PrimaryAction
 import com.retailpos.app.ui.SecondaryAction
@@ -37,13 +36,28 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 
-object OAuthCallbackBus {
-    private val _uris = MutableSharedFlow<Uri>(extraBufferCapacity = 4)
-    val uris = _uris.asSharedFlow()
+internal class OAuthCallbackBuffer<T : Any> {
+    private val _events = MutableSharedFlow<T>(replay = 1, extraBufferCapacity = 4)
+    val events = _events.asSharedFlow()
 
-    fun emit(uri: Uri) {
-        _uris.tryEmit(uri)
+    fun emit(event: T) {
+        _events.tryEmit(event)
     }
+
+    fun consume(event: T? = null) {
+        if (event == null || _events.replayCache.lastOrNull() == event) {
+            _events.resetReplayCache()
+        }
+    }
+}
+
+object OAuthCallbackBus {
+    private val buffer = OAuthCallbackBuffer<Uri>()
+    val uris = buffer.events
+
+    fun emit(uri: Uri) = buffer.emit(uri)
+
+    fun consume(uri: Uri? = null) = buffer.consume(uri)
 }
 
 @Composable
@@ -59,7 +73,7 @@ fun CloudAccountSyncCard(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val coordinator = remember(context) {
-        CloudSyncCoordinator(context, RetailPosDatabase.getInstance(context))
+        CloudSyncCoordinator.getInstance(context)
     }
     val state by coordinator.state.collectAsState()
 
@@ -73,7 +87,11 @@ fun CloudAccountSyncCard(
 
     LaunchedEffect(coordinator) {
         OAuthCallbackBus.uris.collect { uri ->
-            coordinator.handleOAuthUri(uri)
+            try {
+                coordinator.handleOAuthUri(uri)
+            } finally {
+                OAuthCallbackBus.consume(uri)
+            }
         }
     }
 
@@ -178,8 +196,8 @@ fun CloudAccountSyncCard(
                 }
                 OutlinedTextField(
                     value = joinCode,
-                    onValueChange = { joinCode = it.uppercase().take(6) },
-                    label = { Text("Join family shop by 6-char code") },
+                    onValueChange = { joinCode = it.uppercase().filter(Char::isLetterOrDigit).take(12) },
+                    label = { Text("Join family shop by invite code") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -197,7 +215,7 @@ fun CloudAccountSyncCard(
                             if (res is CloudResult.Success) onShopLinked?.invoke()
                         }
                     },
-                    enabled = !state.isBusy && joinCode.length == 6,
+                    enabled = !state.isBusy && joinCode.length in 6..12,
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Join shop") }
             } else {
