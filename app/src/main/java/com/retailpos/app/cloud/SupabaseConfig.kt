@@ -70,6 +70,7 @@ data class SubscriptionCheckoutResponse(
     val subscriptionId: String,
     val shortUrl: String,
     val planCode: String,
+    val keyId: String = "",
 )
 
 sealed class CloudResult<out T> {

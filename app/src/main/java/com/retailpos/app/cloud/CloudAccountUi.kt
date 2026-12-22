@@ -60,6 +60,28 @@ object OAuthCallbackBus {
     fun consume(uri: Uri? = null) = buffer.consume(uri)
 }
 
+sealed interface RazorpayCheckoutEvent {
+    data class Success(
+        val paymentId: String,
+        val subscriptionId: String,
+        val signature: String,
+    ) : RazorpayCheckoutEvent
+
+    data class Error(
+        val code: Int,
+        val description: String,
+    ) : RazorpayCheckoutEvent
+}
+
+object RazorpayCheckoutBus {
+    private val _events = MutableSharedFlow<RazorpayCheckoutEvent>(extraBufferCapacity = 4)
+    val events = _events.asSharedFlow()
+
+    fun emit(event: RazorpayCheckoutEvent) {
+        _events.tryEmit(event)
+    }
+}
+
 @Composable
 fun CloudAccountSyncCard(
     shopName: String,

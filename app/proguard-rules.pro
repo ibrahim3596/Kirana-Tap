@@ -42,3 +42,8 @@
 -keep class com.retailpos.app.cloud.SupabaseClient { *; }
 -keep class com.retailpos.app.cloud.SyncOutboxWriter { *; }
 -keep class com.retailpos.app.domain.SubscriptionSnapshot { *; }
+
+# Razorpay native checkout SDK
+-keepattributes *Annotation*
+-keep class com.razorpay.** { *; }
+-dontwarn com.razorpay.**

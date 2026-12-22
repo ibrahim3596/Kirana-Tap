@@ -63,6 +63,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -504,16 +505,45 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
                     when (val res = coordinator.startSubscriptionCheckout(planCode)) {
                         is com.retailpos.app.cloud.CloudResult.Success<*> -> {
                             val checkout = res.value as com.retailpos.app.cloud.SubscriptionCheckoutResponse
-                            runCatching {
-                                context.startActivity(
-                                    android.content.Intent(
-                                        android.content.Intent.ACTION_VIEW,
-                                        android.net.Uri.parse(checkout.shortUrl)
-                                    ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                )
-                            }.onFailure {
-                                noticeTitle = "Checkout link ready"
-                                notice = "Open this Razorpay link to complete your subscription: ${checkout.shortUrl}"
+                            val activity = context as? android.app.Activity
+                            if (activity != null && checkout.keyId.isNotBlank() && checkout.subscriptionId.isNotBlank()) {
+                                val openedNative = runCatching {
+                                    val rzp = com.razorpay.Checkout()
+                                    rzp.setKeyID(checkout.keyId)
+                                    val options = org.json.JSONObject().apply {
+                                        put("subscription_id", checkout.subscriptionId)
+                                        put("name", "KiranaTap")
+                                        put(
+                                            "description",
+                                            if (checkout.planCode == "annual_1999") "Shop Annual (₹1,999/yr)" else "Shop Standard (₹199/mo)"
+                                        )
+                                        put("theme.color", "#057A55")
+                                        val prefill = org.json.JSONObject().apply {
+                                            if (cloudState.session.email.isNotBlank()) put("email", cloudState.session.email)
+                                            if (cloudState.session.phone.isNotBlank()) put("contact", cloudState.session.phone)
+                                        }
+                                        if (prefill.length() > 0) put("prefill", prefill)
+                                    }
+                                    rzp.open(activity, options)
+                                    true
+                                }.getOrDefault(false)
+                                if (openedNative) return@launch
+                            }
+                            if (checkout.shortUrl.isNotBlank()) {
+                                runCatching {
+                                    context.startActivity(
+                                        android.content.Intent(
+                                            android.content.Intent.ACTION_VIEW,
+                                            android.net.Uri.parse(checkout.shortUrl)
+                                        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                }.onFailure {
+                                    noticeTitle = "Checkout link ready"
+                                    notice = "Open this Razorpay link to complete your subscription: ${checkout.shortUrl}"
+                                }
+                            } else {
+                                noticeTitle = "Subscription checkout"
+                                notice = "Unable to open Razorpay checkout on this device."
                             }
                         }
                         is com.retailpos.app.cloud.CloudResult.Error -> {
@@ -524,6 +554,46 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
                 }
             }
         }
+    }
+
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(coordinator) {
+        if (coordinator == null) return@LaunchedEffect
+        com.retailpos.app.cloud.RazorpayCheckoutBus.events.collect { event ->
+            when (event) {
+                is com.retailpos.app.cloud.RazorpayCheckoutEvent.Success -> {
+                    val verifyRes = coordinator.verifyAndRefreshSubscription(
+                        subscriptionId = event.subscriptionId,
+                        paymentId = event.paymentId,
+                        signature = event.signature,
+                    )
+                    if (verifyRes is com.retailpos.app.cloud.CloudResult.Success) {
+                        if (activeSheet == SettingsSheet.Plan) activeSheet = null
+                        noticeTitle = "Subscription active!"
+                        notice = "Your KiranaTap cloud plan is now active and synced."
+                    } else if (verifyRes is com.retailpos.app.cloud.CloudResult.Error) {
+                        noticeTitle = "Verification pending"
+                        notice = verifyRes.message
+                    }
+                }
+                is com.retailpos.app.cloud.RazorpayCheckoutEvent.Error -> {
+                    noticeTitle = "Payment not completed"
+                    notice = event.description
+                }
+            }
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, coordinator, isSignedIn, isLinked) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME && coordinator != null && isSignedIn && isLinked) {
+                coroutineScope.launch {
+                    coordinator.refreshSubscription()
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val cloudIdentity = cloudState?.session?.let { s ->
@@ -734,6 +804,14 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
                         }
                         evaluation.bannerText?.let { banner ->
                             InfoBanner(banner)
+                        }
+                        if (evaluation.state == com.retailpos.app.domain.EntitlementState.Active) {
+                            val activePlanLabel = when (cloudState?.subscription?.planCode) {
+                                "annual_1999" -> "Shop Annual (₹1,999/yr)"
+                                "monthly_199" -> "Shop Standard (₹199/mo)"
+                                else -> "Active Plan"
+                            }
+                            InfoBanner("$activePlanLabel · ${evaluation.daysRemaining}d remaining")
                         }
                         SurfaceCard {
                             Row(

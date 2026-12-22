@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
@@ -129,6 +130,11 @@ class CloudSyncCoordinator(
                 pendingOutboxCount = pending,
                 lastSyncEpochMs = lastSync,
             )
+            val session = _state.value.session
+            val shop = _state.value.linkedShop
+            if (session != null && shop != null && client.isConfigured) {
+                refreshSubscriptionInternal(session, shop.id)
+            }
         }
     }
 
@@ -376,8 +382,8 @@ class CloudSyncCoordinator(
         shopPhone: String,
         receiptHeader: String,
         receiptFooter: String,
-    ): CloudResult<CloudShopInfo> {
-        val session = _state.value.session ?: return CloudResult.Error("Sign in first to create a cloud shop.")
+    ): CloudResult<CloudShopInfo> = withContext(Dispatchers.IO) {
+        val session = _state.value.session ?: return@withContext CloudResult.Error("Sign in first to create a cloud shop.")
         _state.value = _state.value.copy(isBusy = true, statusMessage = null, errorMessage = null)
         val res = client.createShopAndJoin(
             session = session,
@@ -400,7 +406,7 @@ class CloudSyncCoordinator(
             }
             is CloudResult.Error -> _state.value = _state.value.copy(isBusy = false, errorMessage = res.message)
         }
-        return res
+        res
     }
 
     suspend fun generateInviteCode(): CloudResult<CloudInviteInfo> {
@@ -419,25 +425,26 @@ class CloudSyncCoordinator(
         return res
     }
 
-    suspend fun joinByInviteCode(code: String, memberName: String): CloudResult<CloudShopInfo> {
-        val session = _state.value.session ?: return CloudResult.Error("Sign in first to join a family shop.")
-        _state.value = _state.value.copy(isBusy = true, statusMessage = null, errorMessage = null)
-        val res = client.joinShopByCode(session, code, memberName.ifBlank { session.displayIdentity })
-        when (res) {
-            is CloudResult.Success -> {
-                saveLinkedShop(res.value)
-                refreshMembersInternal(session, res.value.id)
-                _state.value = _state.value.copy(
-                    isBusy = false,
-                    statusMessage = "Joined '${res.value.name}' with equal family access.",
-                )
+    suspend fun joinByInviteCode(code: String, memberName: String): CloudResult<CloudShopInfo> =
+        withContext(Dispatchers.IO) {
+            val session = _state.value.session ?: return@withContext CloudResult.Error("Sign in first to join a family shop.")
+            _state.value = _state.value.copy(isBusy = true, statusMessage = null, errorMessage = null)
+            val res = client.joinShopByCode(session, code, memberName.ifBlank { session.displayIdentity })
+            when (res) {
+                is CloudResult.Success -> {
+                    saveLinkedShop(res.value)
+                    refreshMembersInternal(session, res.value.id)
+                    _state.value = _state.value.copy(
+                        isBusy = false,
+                        statusMessage = "Joined '${res.value.name}' with equal family access.",
+                    )
+                }
+                is CloudResult.Error -> _state.value = _state.value.copy(isBusy = false, errorMessage = res.message)
             }
-            is CloudResult.Error -> _state.value = _state.value.copy(isBusy = false, errorMessage = res.message)
+            res
         }
-        return res
-    }
 
-    suspend fun signOut() {
+    suspend fun signOut() = withContext(Dispatchers.IO) {
         val session = _state.value.session
         if (session != null && client.isConfigured) {
             client.signOut(session)
@@ -476,121 +483,128 @@ class CloudSyncCoordinator(
             payloadJson = payloadJson,
             createdAtEpochMs = System.currentTimeMillis(),
         )
-        db.syncDao().enqueue(item)
-        _state.value = _state.value.copy(pendingOutboxCount = db.syncDao().pendingCount())
+        ioScope.launch {
+            db.syncDao().enqueue(item)
+            _state.value = _state.value.copy(pendingOutboxCount = db.syncDao().pendingCount())
+        }
     }
 
-    suspend fun syncNow(): CloudResult<String> {
-        val session = _state.value.session ?: return CloudResult.Error("Sign in first to sync.")
-        val shop = _state.value.linkedShop ?: return CloudResult.Error("Link or join a cloud shop first.")
+    suspend fun syncNow(): CloudResult<String> = withContext(Dispatchers.IO) {
+        val session = _state.value.session ?: return@withContext CloudResult.Error("Sign in first to sync.")
+        val shop = _state.value.linkedShop ?: return@withContext CloudResult.Error("Link or join a cloud shop first.")
         if (!client.isConfigured) {
-            return CloudResult.Error("Supabase URL and anon key are not configured in local.properties yet.")
+            return@withContext CloudResult.Error("Supabase URL and anon key are not configured in local.properties yet.")
         }
         _state.value = _state.value.copy(isBusy = true, statusMessage = null, errorMessage = null)
-        refreshSubscriptionInternal(session, shop.id)
-        val entitlement = SubscriptionPolicy.evaluate(_state.value.subscription, System.currentTimeMillis())
-        if (!entitlement.canUseCloudSync) {
-            val msg = "Cloud sync paused. Renew your subscription in Settings to resume sync (offline billing stays active)."
-            _state.value = _state.value.copy(
-                isBusy = false,
-                pendingOutboxCount = db.syncDao().pendingCount(),
-                errorMessage = msg,
-            )
-            return CloudResult.Error(msg)
-        }
+        try {
+            refreshSubscriptionInternal(session, shop.id)
+            val entitlement = SubscriptionPolicy.evaluate(_state.value.subscription, System.currentTimeMillis())
+            if (!entitlement.canUseCloudSync) {
+                val msg = "Cloud sync paused. Renew your subscription in Settings to resume sync (offline billing stays active)."
+                _state.value = _state.value.copy(
+                    pendingOutboxCount = db.syncDao().pendingCount(),
+                    errorMessage = msg,
+                )
+                return@withContext CloudResult.Error(msg)
+            }
 
-        var pushedCount = 0
-        while (true) {
-            val pending = db.syncDao().pending(limit = 200, maxAttempts = MAX_OUTBOX_ATTEMPTS)
-            if (pending.isEmpty()) break
-            val grouped = pending.groupBy { it.entityType }
-            val orderedTables = PUSH_ORDER.filter { grouped.containsKey(it) } +
-                grouped.keys.filterNot { it in PUSH_ORDER }
-            for (table in orderedTables) {
-                val items = grouped[table].orEmpty()
-                if (items.isEmpty()) continue
-                val batch = partitionOutboxItems(items, json)
-                batch.malformedItems.forEach { bad ->
-                    db.syncDao().markPermanentlyFailed(
-                        id = bad.id,
-                        error = "Malformed JSON payload",
-                        maxAttempts = MAX_OUTBOX_ATTEMPTS,
+            var pushedCount = 0
+            while (true) {
+                val pending = db.syncDao().pending(limit = 200, maxAttempts = MAX_OUTBOX_ATTEMPTS)
+                if (pending.isEmpty()) break
+                val grouped = pending.groupBy { it.entityType }
+                val orderedTables = PUSH_ORDER.filter { grouped.containsKey(it) } +
+                    grouped.keys.filterNot { it in PUSH_ORDER }
+                for (table in orderedTables) {
+                    val items = grouped[table].orEmpty()
+                    if (items.isEmpty()) continue
+                    val batch = partitionOutboxItems(items, json)
+                    batch.malformedItems.forEach { bad ->
+                        db.syncDao().markPermanentlyFailed(
+                            id = bad.id,
+                            error = "Malformed JSON payload",
+                            maxAttempts = MAX_OUTBOX_ATTEMPTS,
+                        )
+                    }
+                    if (batch.validItems.isEmpty()) continue
+                    val conflictKey = when (table) {
+                        "shops" -> "id"
+                        "product_barcodes" -> "shop_id,barcode"
+                        "sale_bill_lines" -> "shop_id,bill_id,line_index"
+                        else -> "shop_id,id"
+                    }
+                    when (val pushRes = client.upsertRows(session, table, batch.validRows, conflictKey)) {
+                        is CloudResult.Success -> {
+                            db.syncDao().deleteByIds(batch.validItems.map { it.id })
+                            pushedCount += batch.validItems.size
+                        }
+                        is CloudResult.Error -> {
+                            batch.validItems.forEach { db.syncDao().markFailed(it.id, pushRes.message) }
+                            _state.value = _state.value.copy(
+                                pendingOutboxCount = db.syncDao().pendingCount(),
+                                errorMessage = pushRes.message,
+                            )
+                            return@withContext pushRes
+                        }
+                    }
+                }
+            }
+
+            val pulledByTable = mutableMapOf<String, JsonArray>()
+            val pendingCursors = mutableListOf<Pair<String, Long>>()
+            var maxServerCursorMs = db.syncDao().getState(STATE_LAST_SYNC_MS)?.toLongOrNull() ?: 0L
+            for ((table, timeCol) in PULL_TABLES) {
+                val cursorKey = "last_pull_$table"
+                val sinceMs = db.syncDao().getState(cursorKey)?.toLongOrNull() ?: 0L
+                val pullRes = pullAllTablePages(pageSize = PULL_PAGE_SIZE) { offset, size ->
+                    client.pullTableSince(
+                        session = session,
+                        table = table,
+                        shopId = shop.id,
+                        timeColumn = timeCol,
+                        sinceEpochMs = sinceMs,
+                        offset = offset,
+                        pageSize = size,
                     )
                 }
-                if (batch.validItems.isEmpty()) continue
-                val conflictKey = when (table) {
-                    "shops" -> "id"
-                    "product_barcodes" -> "shop_id,barcode"
-                    "sale_bill_lines" -> "shop_id,bill_id,line_index"
-                    else -> "shop_id,id"
+                if (pullRes is CloudResult.Error) {
+                    _state.value = _state.value.copy(errorMessage = pullRes.message)
+                    return@withContext pullRes
                 }
-                when (val pushRes = client.upsertRows(session, table, batch.validRows, conflictKey)) {
-                    is CloudResult.Success -> {
-                        db.syncDao().deleteByIds(batch.validItems.map { it.id })
-                        pushedCount += batch.validItems.size
-                    }
-                    is CloudResult.Error -> {
-                        batch.validItems.forEach { db.syncDao().markFailed(it.id, pushRes.message) }
-                        _state.value = _state.value.copy(
-                            isBusy = false,
-                            pendingOutboxCount = db.syncDao().pendingCount(),
-                            errorMessage = pushRes.message,
-                        )
-                        return pushRes
-                    }
+                val rows = (pullRes as CloudResult.Success<JsonArray>).value
+                pulledByTable[table] = rows
+                val tableMaxMs = rows.mapNotNull { el ->
+                    (el as? JsonObject)?.get(timeCol)?.jsonPrimitive?.longOrNull
+                }.maxOrNull()
+                if (tableMaxMs != null && tableMaxMs > sinceMs) {
+                    pendingCursors += cursorKey to tableMaxMs
+                    if (tableMaxMs > maxServerCursorMs) maxServerCursorMs = tableMaxMs
                 }
             }
-        }
 
-        val pulledByTable = mutableMapOf<String, JsonArray>()
-        val pendingCursors = mutableListOf<Pair<String, Long>>()
-        var maxServerCursorMs = db.syncDao().getState(STATE_LAST_SYNC_MS)?.toLongOrNull() ?: 0L
-        for ((table, timeCol) in PULL_TABLES) {
-            val cursorKey = "last_pull_$table"
-            val sinceMs = db.syncDao().getState(cursorKey)?.toLongOrNull() ?: 0L
-            val pullRes = pullAllTablePages(pageSize = PULL_PAGE_SIZE) { offset, size ->
-                client.pullTableSince(
-                    session = session,
-                    table = table,
-                    shopId = shop.id,
-                    timeColumn = timeCol,
-                    sinceEpochMs = sinceMs,
-                    offset = offset,
-                    pageSize = size,
-                )
+            val appliedCounts = applyRemoteDeltas(pulledByTable)
+            pendingCursors.forEach { (cursorKey, tableMaxMs) ->
+                db.syncDao().putState(SyncStateEntity(cursorKey, tableMaxMs.toString()))
             }
-            if (pullRes is CloudResult.Error) {
-                _state.value = _state.value.copy(isBusy = false, errorMessage = pullRes.message)
-                return pullRes
+            if (maxServerCursorMs > 0L) {
+                db.syncDao().putState(SyncStateEntity(STATE_LAST_SYNC_MS, maxServerCursorMs.toString()))
             }
-            val rows = (pullRes as CloudResult.Success<JsonArray>).value
-            pulledByTable[table] = rows
-            val tableMaxMs = rows.mapNotNull { el ->
-                (el as? JsonObject)?.get(timeCol)?.jsonPrimitive?.longOrNull
-            }.maxOrNull()
-            if (tableMaxMs != null && tableMaxMs > sinceMs) {
-                pendingCursors += cursorKey to tableMaxMs
-                if (tableMaxMs > maxServerCursorMs) maxServerCursorMs = tableMaxMs
-            }
-        }
+            refreshMembersInternal(session, shop.id)
 
-        val appliedCounts = applyRemoteDeltas(pulledByTable)
-        pendingCursors.forEach { (cursorKey, tableMaxMs) ->
-            db.syncDao().putState(SyncStateEntity(cursorKey, tableMaxMs.toString()))
+            val summary = "Synced: pushed $pushedCount changes, applied ${appliedCounts.first} stock & ${appliedCounts.second} ledger deltas."
+            _state.value = _state.value.copy(
+                pendingOutboxCount = db.syncDao().pendingCount(),
+                lastSyncEpochMs = maxServerCursorMs,
+                statusMessage = summary,
+            )
+            CloudResult.Success(summary)
+        } catch (t: Throwable) {
+            val msg = t.message?.takeIf { it.isNotBlank() } ?: "Cloud sync failed."
+            _state.value = _state.value.copy(errorMessage = msg)
+            CloudResult.Error(msg)
+        } finally {
+            _state.value = _state.value.copy(isBusy = false)
         }
-        if (maxServerCursorMs > 0L) {
-            db.syncDao().putState(SyncStateEntity(STATE_LAST_SYNC_MS, maxServerCursorMs.toString()))
-        }
-        refreshMembersInternal(session, shop.id)
-
-        val summary = "Synced: pushed $pushedCount changes, applied ${appliedCounts.first} stock & ${appliedCounts.second} ledger deltas."
-        _state.value = _state.value.copy(
-            isBusy = false,
-            pendingOutboxCount = db.syncDao().pendingCount(),
-            lastSyncEpochMs = maxServerCursorMs,
-            statusMessage = summary,
-        )
-        return CloudResult.Success(summary)
     }
 
     private fun applyRemoteDeltas(
@@ -895,20 +909,46 @@ class CloudSyncCoordinator(
         return appliedStock to appliedLedger
     }
 
-    suspend fun refreshSubscription(): CloudResult<SubscriptionSnapshot?> {
-        val session = _state.value.session ?: return CloudResult.Error("Sign in first.")
-        val shop = _state.value.linkedShop ?: return CloudResult.Error("Link or join a cloud shop first.")
+    suspend fun refreshSubscription(): CloudResult<SubscriptionSnapshot?> = withContext(Dispatchers.IO) {
+        val session = _state.value.session ?: return@withContext CloudResult.Error("Sign in first.")
+        val shop = _state.value.linkedShop ?: return@withContext CloudResult.Error("Link or join a cloud shop first.")
         val res = client.fetchShopSubscription(session.accessToken, shop.id)
         if (res is CloudResult.Success) {
             saveCachedSubscription(res.value)
         }
-        return res
+        res
     }
 
-    suspend fun startSubscriptionCheckout(planCode: String): CloudResult<SubscriptionCheckoutResponse> {
-        val session = _state.value.session ?: return CloudResult.Error("Sign in first to manage your subscription.")
-        val shop = _state.value.linkedShop ?: return CloudResult.Error("Link or join a cloud shop first.")
-        return client.createSubscriptionCheckout(session.accessToken, shop.id, planCode)
+    suspend fun startSubscriptionCheckout(planCode: String): CloudResult<SubscriptionCheckoutResponse> =
+        withContext(Dispatchers.IO) {
+            val session = _state.value.session ?: return@withContext CloudResult.Error("Sign in first to manage your subscription.")
+            val shop = _state.value.linkedShop ?: return@withContext CloudResult.Error("Link or join a cloud shop first.")
+            client.createSubscriptionCheckout(session.accessToken, shop.id, planCode)
+        }
+
+    suspend fun verifyAndRefreshSubscription(
+        subscriptionId: String,
+        paymentId: String = "",
+        signature: String = "",
+    ): CloudResult<SubscriptionSnapshot?> = withContext(Dispatchers.IO) {
+        val session = _state.value.session ?: return@withContext CloudResult.Error("Sign in first.")
+        val shop = _state.value.linkedShop ?: return@withContext CloudResult.Error("Link or join a cloud shop first.")
+        val res = client.verifySubscriptionPayment(
+            accessToken = session.accessToken,
+            shopId = shop.id,
+            subscriptionId = subscriptionId,
+            paymentId = paymentId,
+            signature = signature,
+        )
+        if (res is CloudResult.Success && res.value != null) {
+            saveCachedSubscription(res.value)
+            return@withContext res
+        }
+        val fallback = client.fetchShopSubscription(session.accessToken, shop.id)
+        if (fallback is CloudResult.Success) {
+            saveCachedSubscription(fallback.value)
+        }
+        fallback
     }
 
     private suspend fun refreshSubscriptionInternal(session: SupabaseSession, shopId: String) {

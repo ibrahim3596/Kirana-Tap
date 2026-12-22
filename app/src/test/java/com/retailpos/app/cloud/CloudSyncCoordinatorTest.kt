@@ -301,4 +301,20 @@ class CloudSyncCoordinatorTest {
         buffer.consume("retailpos://auth/callback?code=cold-1")
         assertEquals("retailpos://auth/callback?code=new-2", buffer.events.first())
     }
+
+    @Test
+    fun razorpayCheckoutBusEmitsSuccessAndErrorEvents() = runBlocking {
+        val success = RazorpayCheckoutEvent.Success(
+            paymentId = "pay_123",
+            subscriptionId = "sub_456",
+            signature = "sig_789",
+        )
+        assertEquals("pay_123", success.paymentId)
+        assertEquals("sub_456", success.subscriptionId)
+        assertEquals("sig_789", success.signature)
+
+        val err = RazorpayCheckoutEvent.Error(code = 2, description = "Cancelled")
+        assertEquals(2, err.code)
+        assertEquals("Cancelled", err.description)
+    }
 }

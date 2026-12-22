@@ -137,6 +137,7 @@ Deno.serve(async (req: Request) => {
       subscription_id: sub.id,
       short_url: sub.short_url ?? "",
       plan_code: planCode,
+      key_id: rzpKeyId,
     });
   } catch (err) {
     console.error("create-razorpay-subscription error", err);

@@ -83,6 +83,7 @@ Deno.serve(async (req: Request) => {
   }
 
   const HANDLED_EVENTS = new Set([
+    "subscription.authenticated",
     "subscription.activated",
     "subscription.charged",
     "subscription.pending",
@@ -141,6 +142,7 @@ Deno.serve(async (req: Request) => {
   }
 
   switch (eventType) {
+    case "subscription.authenticated":
     case "subscription.activated":
     case "subscription.charged":
       patch.status = "active";

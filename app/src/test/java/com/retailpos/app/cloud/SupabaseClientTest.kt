@@ -317,4 +317,62 @@ class SupabaseClientTest {
         assertTrue(transport.lastUrl.contains("limit=250"))
         assertTrue(transport.lastUrl.contains("offset=500"))
     }
+
+    @Test
+    fun parseIsoEpochMsSupportsOffsetAndZFormats() {
+        val client = SupabaseClient(configured, FakeSupabaseTransport { _, _, _, _ -> HttpResponse(200, "{}") })
+        val fromZ = client.parseIsoEpochMs("2027-01-15T12:30:45Z")
+        val fromOffset = client.parseIsoEpochMs("2027-01-15T12:30:45+00:00")
+        val fromIst = client.parseIsoEpochMs("2027-01-15T18:00:45+05:30")
+        assertNotNull(fromZ)
+        assertEquals(fromZ, fromOffset)
+        assertEquals(fromZ, fromIst)
+        assertEquals(null, client.parseIsoEpochMs(""))
+        assertEquals(null, client.parseIsoEpochMs("not-a-timestamp"))
+    }
+
+    @Test
+    fun createCheckoutParsesKeyIdAndVerifySubscriptionParsesActiveSnapshot() = runBlocking {
+        val transport = FakeSupabaseTransport { method, url, _, body ->
+            when {
+                method == "POST" && url.endsWith("/functions/v1/create-razorpay-subscription") -> HttpResponse(
+                    200,
+                    """{"subscription_id":"sub_native_1","short_url":"","plan_code":"annual_1999","key_id":"rzp_test_abc123"}"""
+                )
+                method == "POST" && url.endsWith("/functions/v1/verify-razorpay-subscription") -> {
+                    assertTrue(body.orEmpty().contains("sub_native_1"))
+                    assertTrue(body.orEmpty().contains("pay_999"))
+                    assertTrue(body.orEmpty().contains("sig_xyz"))
+                    HttpResponse(
+                        200,
+                        """{"ok":true,"subscription":{"shop_id":"shop-1","plan_code":"annual_1999","status":"active","current_period_end":"2027-12-23T00:00:00+00:00","grace_until":"2027-12-30T00:00:00+00:00","updated_at":"2026-12-23T00:00:00+00:00"}}"""
+                    )
+                }
+                else -> HttpResponse(404, "{}")
+            }
+        }
+        val client = SupabaseClient(configured, transport)
+
+        val checkoutRes = client.createSubscriptionCheckout("jwt-1", "shop-1", "annual_1999")
+        assertTrue(checkoutRes is CloudResult.Success)
+        val checkout = (checkoutRes as CloudResult.Success).value
+        assertEquals("sub_native_1", checkout.subscriptionId)
+        assertEquals("rzp_test_abc123", checkout.keyId)
+        assertEquals("annual_1999", checkout.planCode)
+
+        val verifyRes = client.verifySubscriptionPayment(
+            accessToken = "jwt-1",
+            shopId = "shop-1",
+            subscriptionId = "sub_native_1",
+            paymentId = "pay_999",
+            signature = "sig_xyz",
+        )
+        assertTrue(verifyRes is CloudResult.Success)
+        val snap = (verifyRes as CloudResult.Success).value
+        assertNotNull(snap)
+        assertEquals("active", snap?.status)
+        assertEquals("annual_1999", snap?.planCode)
+        assertNotNull(snap?.currentPeriodEndEpochMs)
+        assertNotNull(snap?.graceUntilEpochMs)
+    }
 }
