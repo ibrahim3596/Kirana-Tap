@@ -9,10 +9,17 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 
 data class PairedPrinter(
     val name: String,
@@ -34,6 +41,8 @@ object BluetoothThermalPrinterHelper {
     private const val KEY_PAPER_MM = "paper_width_mm"
 
     private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+    private const val CONNECT_TIMEOUT_MS = 10_000L
+    private val printMutex = Mutex()
 
     fun loadConfig(context: Context): PrinterConfig {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -108,23 +117,52 @@ object BluetoothThermalPrinterHelper {
         }
 
         var socket: BluetoothSocket? = null
-        try {
-            runCatching { adapter.cancelDiscovery() }
-            socket = device.createRfcommSocketToServiceRecord(SPP_UUID)
-            socket.connect()
-            val out = socket.outputStream
-            out.write(payload)
-            out.flush()
-            delay(250L)
-            Result.success(Unit)
-        } catch (_: SecurityException) {
-            Result.failure(SecurityException("Bluetooth permission was denied."))
-        } catch (ex: IOException) {
-            Result.failure(
-                IOException("Could not reach the printer. Check that it is powered on, paired, and nearby.", ex)
-            )
-        } finally {
-            runCatching { socket?.close() }
+        printMutex.withLock {
+            try {
+                runCatching { adapter.cancelDiscovery() }
+                val targetSocket = device.createRfcommSocketToServiceRecord(SPP_UUID)
+                socket = targetSocket
+                val connectError = AtomicReference<Throwable?>(null)
+                try {
+                    withTimeout(CONNECT_TIMEOUT_MS) {
+                        coroutineScope {
+                            val connectJob = launch(Dispatchers.IO) {
+                                try {
+                                    targetSocket.connect()
+                                } catch (t: Throwable) {
+                                    connectError.set(t)
+                                }
+                            }
+                            try {
+                                connectJob.join()
+                            } finally {
+                                if (!connectJob.isCompleted) {
+                                    runCatching { targetSocket.close() }
+                                }
+                            }
+                        }
+                    }
+                } catch (ex: TimeoutCancellationException) {
+                    runCatching { targetSocket.close() }
+                    return@withLock Result.failure(
+                        IOException("Printer connection timed out. Check that it is powered on and nearby.", ex)
+                    )
+                }
+                connectError.get()?.let { throw it }
+                val out = targetSocket.outputStream
+                out.write(payload)
+                out.flush()
+                delay(250L)
+                Result.success(Unit)
+            } catch (_: SecurityException) {
+                Result.failure(SecurityException("Bluetooth permission was denied."))
+            } catch (ex: IOException) {
+                Result.failure(
+                    IOException("Could not reach the printer. Check that it is powered on, paired, and nearby.", ex)
+                )
+            } finally {
+                runCatching { socket?.close() }
+            }
         }
     }
 }

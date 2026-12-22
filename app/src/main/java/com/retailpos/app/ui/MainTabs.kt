@@ -11,6 +11,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -57,9 +59,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,6 +92,9 @@ import com.retailpos.app.share.ReportCsvKind
 import com.retailpos.app.share.UpiPaymentHelper
 import com.retailpos.app.share.UpiQrCodeView
 import com.retailpos.app.share.WhatsAppShareHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.retailpos.app.ui.theme.RetailPalette
 import com.retailpos.app.ui.theme.RetailRadii
 import com.retailpos.app.ui.theme.RetailSpacing
@@ -204,20 +211,24 @@ fun MyShopTab(
         }
     }
 
-    val pendingList = store.pendingProducts()
-    val allItems = store.filteredProducts()
-    val lowStock = store.lowStockProducts()
-    val activeShopProducts = store.products.filter { !it.archived }
-    val stockedBarcodes = activeShopProducts
-        .mapNotNull { it.barcode.trim().takeIf(String::isNotEmpty) }
-        .toSet()
-    val stockedNameBrands = activeShopProducts
-        .map { it.name.trim().lowercase() to it.brand.trim().lowercase() }
-        .toSet()
-    val filteredGlobalMatches = globalMatches.filter { entry ->
-        val barcodeTaken = entry.barcode.isNotBlank() && entry.barcode.trim() in stockedBarcodes
-        val nameBrandTaken = (entry.productName.trim().lowercase() to entry.brand.trim().lowercase()) in stockedNameBrands
-        !barcodeTaken && !nameBrandTaken
+    val pendingList by remember(store) { derivedStateOf { store.pendingProducts() } }
+    val allItems by remember(store, store.searchQuery) { derivedStateOf { store.filteredProducts() } }
+    val lowStock by remember(store) { derivedStateOf { store.lowStockProducts() } }
+    val filteredGlobalMatches by remember(store, globalMatches) {
+        derivedStateOf {
+            val activeShopProducts = store.products.filter { !it.archived }
+            val stockedBarcodes = activeShopProducts
+                .mapNotNull { it.barcode.trim().takeIf(String::isNotEmpty) }
+                .toSet()
+            val stockedNameBrands = activeShopProducts
+                .map { it.name.trim().lowercase() to it.brand.trim().lowercase() }
+                .toSet()
+            globalMatches.filter { entry ->
+                val barcodeTaken = entry.barcode.isNotBlank() && entry.barcode.trim() in stockedBarcodes
+                val nameBrandTaken = (entry.productName.trim().lowercase() to entry.brand.trim().lowercase()) in stockedNameBrands
+                !barcodeTaken && !nameBrandTaken
+            }
+        }
     }
     val filteredItems = remember(allItems, filter) {
         when (filter) {
@@ -760,7 +771,7 @@ fun MyShopTab(
                     when {
                         sellingPaise == null || sellingPaise <= 0L ->
                             quickAddError = "Enter a valid selling price greater than ₹0."
-                        stockVal == null || stockVal <= 0.0 ->
+                        stockVal == null || !stockVal.isFinite() || stockVal <= 0.0 ->
                             quickAddError = "Enter an opening stock greater than 0."
                         unit == "pc" && !hasValidUnitPrecision(unit, stockVal) ->
                             quickAddError = "Piece stock must be a whole number."
@@ -1215,32 +1226,32 @@ fun MakeBillTab(
                             enabled = total > 0L,
                             modifier = Modifier.weight(1f).heightIn(min = RetailSpacing.fieldHeight),
                             shape = RoundedCornerShape(RetailRadii.field),
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                             elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp, pressedElevation = 0.dp)
                         ) {
                             Icon(Icons.Rounded.Payments, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.size(4.dp))
-                            Text("Cash", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                            Text("Cash", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         }
                         OutlinedButton(
                             onClick = { showUpiSheet = true },
                             enabled = total > 0L,
                             modifier = Modifier.weight(1f).heightIn(min = RetailSpacing.fieldHeight),
                             shape = RoundedCornerShape(RetailRadii.field),
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
                             border = BorderStroke(1.dp, if (total > 0L) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
                         ) {
                             Icon(Icons.Rounded.QrCode2, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.size(4.dp))
-                            Text("UPI", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                            Text("UPI", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         }
                         OutlinedButton(
                             onClick = { showUdhaarSheet = true },
                             enabled = total > 0L,
                             modifier = Modifier.weight(1f).heightIn(min = RetailSpacing.fieldHeight),
                             shape = RoundedCornerShape(RetailRadii.field),
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
                             colors = ButtonDefaults.outlinedButtonColors(
                                 containerColor = if (total > 0L) udhaarBg else Color.Transparent,
                                 contentColor = if (total > 0L) udhaarFg else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
@@ -1249,7 +1260,7 @@ fun MakeBillTab(
                         ) {
                             Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.size(4.dp))
-                            Text("Udhaar", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                            Text("Udhaar", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -1301,7 +1312,7 @@ fun MakeBillTab(
             confirmButton = {
                 TextButton(onClick = {
                     val parsed = quantityEditorValue.toDoubleOrNull()
-                    if (parsed == null || parsed <= 0.0 || !store.setCartQuantity(editingProduct.id, parsed)) {
+                    if (parsed == null || !parsed.isFinite() || parsed <= 0.0 || !store.setCartQuantity(editingProduct.id, parsed)) {
                         quantityDialogError = "Enter a valid quantity for ${editingProduct.unit}."
                     } else {
                         quantityEditorProductId = null
@@ -1496,6 +1507,7 @@ fun MySalesTab(
     onPaid: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var segment by remember { mutableStateOf(SalesSegment.Sales) }
     var reportRange by remember { mutableStateOf("Today") }
     var showBills by remember { mutableStateOf(true) }
@@ -1509,12 +1521,16 @@ fun MySalesTab(
         val payload = pendingCsv ?: return@rememberLauncherForActivityResult
         pendingCsv = null
         if (uri != null) {
-            val saved = runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(payload.toByteArray(Charsets.UTF_8))
+            scope.launch(Dispatchers.IO) {
+                val saved = runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(payload.toByteArray(Charsets.UTF_8))
+                    }
+                }.isSuccess
+                withContext(Dispatchers.Main) {
+                    exportNotice = if (saved) "CSV exported." else "Unable to write CSV file."
                 }
-            }.isSuccess
-            exportNotice = if (saved) "CSV exported." else "Unable to write CSV file."
+            }
         }
     }
 
@@ -1525,6 +1541,15 @@ fun MySalesTab(
     val costCoverage = store.knownCostCoveragePercent(periodBills)
     val periodExpenseTotal = periodExpenses.sumOf { it.amountPaise }
     val periodCollections = store.collectionsReceivedPaise(reportRange)
+    val customerAgings by remember(store, segment) {
+        derivedStateOf {
+            if (segment == SalesSegment.Udhaar) {
+                store.customers.associate { it.id to store.customerAging(it.id) }
+            } else {
+                emptyMap()
+            }
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -1612,10 +1637,13 @@ fun MySalesTab(
                     HeroCard {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.Top
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
                                 Text(
                                     "$reportRange Sales",
                                     style = MaterialTheme.typography.labelMedium,
@@ -1717,26 +1745,25 @@ fun MySalesTab(
 
                 item {
                     SurfaceCard {
-                        Row(
+                        Text("Export CSV", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Text("Export CSV", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                TextButton(onClick = {
-                                    pendingCsv = ReportCsvExporter.salesRegisterCsv(periodBills, store::customer)
-                                    saveCsvLauncher.launch(ReportCsvKind.SALES.defaultFileName)
-                                }) { Text("Sales") }
-                                TextButton(onClick = {
-                                    pendingCsv = ReportCsvExporter.stockValuationCsv(store.products)
-                                    saveCsvLauncher.launch(ReportCsvKind.STOCK.defaultFileName)
-                                }) { Text("Stock") }
-                                TextButton(onClick = {
-                                    pendingCsv = ReportCsvExporter.udhaarLedgerCsv(store.customers)
-                                    saveCsvLauncher.launch(ReportCsvKind.UDHAAR.defaultFileName)
-                                }) { Text("Udhaar") }
-                            }
+                            TextButton(onClick = {
+                                pendingCsv = ReportCsvExporter.salesRegisterCsv(periodBills, store::customer)
+                                saveCsvLauncher.launch(ReportCsvKind.SALES.defaultFileName)
+                            }) { Text("Sales") }
+                            TextButton(onClick = {
+                                pendingCsv = ReportCsvExporter.stockValuationCsv(store.products)
+                                saveCsvLauncher.launch(ReportCsvKind.STOCK.defaultFileName)
+                            }) { Text("Stock") }
+                            TextButton(onClick = {
+                                pendingCsv = ReportCsvExporter.udhaarLedgerCsv(store.customers)
+                                saveCsvLauncher.launch(ReportCsvKind.UDHAAR.defaultFileName)
+                            }) { Text("Udhaar") }
                         }
                         if (exportNotice != null) {
                             Text(exportNotice.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
@@ -1797,7 +1824,6 @@ fun MySalesTab(
             }
 
             SalesSegment.Udhaar -> {
-                val customerAgings = store.customers.associate { it.id to store.customerAging(it.id) }
                 val overdue7dCustomers = store.customers.filter {
                     it.balancePaise > 0L && (customerAgings[it.id]?.overdueDays ?: 0) >= 7
                 }

@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,7 +83,7 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
         AppLockGate(store = store)
         return
     }
-    var selectedTab by remember { mutableStateOf(MainTab.Shop) }
+    var selectedTab by rememberSaveable { mutableStateOf(MainTab.Shop) }
     var overlayStack by remember {
         mutableStateOf<List<RetailOverlay>>(
             when {

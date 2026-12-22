@@ -58,73 +58,54 @@ object ReceiptPrintHelper {
         private val customer: DemoCustomer?,
     ) : PrintDocumentAdapter() {
         private var pdfDocument: PrintedPdfDocument? = null
+        private var paginatedPages: List<List<DrawOp>> = emptyList()
 
-        private val linesPerPage = 18
-        private var totalPages = 1
+        private val marginX = 36f
+        private val topMargin = 48f
+        private val bottomMargin = 44f
 
-        override fun onLayout(
-            oldAttributes: PrintAttributes?,
-            newAttributes: PrintAttributes,
-            cancellationSignal: CancellationSignal?,
-            callback: LayoutResultCallback,
-            extras: Bundle?,
-        ) {
-            pdfDocument?.close()
-            pdfDocument = PrintedPdfDocument(context, newAttributes)
-            if (cancellationSignal?.isCanceled == true) {
-                pdfDocument?.close()
-                pdfDocument = null
-                callback.onLayoutCancelled()
-                return
-            }
-            totalPages = ((bill.lines.size - 1).coerceAtLeast(0) / linesPerPage) + 1
-            val info = PrintDocumentInfo.Builder("receipt_${bill.number}.pdf")
-                .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
-                .setPageCount(totalPages)
-                .build()
-            callback.onLayoutFinished(info, true)
+        private sealed interface DrawOp {
+            val height: Float
+
+            data class TextLine(val text: String, val paint: Paint, override val height: Float) : DrawOp
+            data class SplitRow(
+                val leftText: String,
+                val rightText: String,
+                val leftPaint: Paint,
+                val rightPaint: Paint,
+                override val height: Float,
+            ) : DrawOp
+            data class Rule(override val height: Float = 12f) : DrawOp
+            data class Space(override val height: Float) : DrawOp
         }
 
-        override fun onWrite(
-            pages: Array<out PageRange>,
-            destination: ParcelFileDescriptor,
-            cancellationSignal: CancellationSignal?,
-            callback: WriteResultCallback,
-        ) {
-            val doc = pdfDocument ?: run {
-                callback.onWriteFailed("Print document unavailable")
-                return
-            }
-            for (pageIndex in 0 until totalPages) {
-                if (cancellationSignal?.isCanceled == true) {
-                    doc.close()
-                    pdfDocument = null
-                    callback.onWriteCancelled()
-                    return
+        private fun wrapText(text: String, paint: Paint, maxWidth: Float): List<String> {
+            val safeWidth = maxWidth.coerceAtLeast(40f)
+            val result = mutableListOf<String>()
+            text.split('\n').forEach { paragraph ->
+                var remaining = paragraph.trim()
+                if (remaining.isEmpty()) {
+                    result += ""
+                    return@forEach
                 }
-                val page = doc.startPage(pageIndex)
-                drawReceipt(page, pageIndex)
-                doc.finishPage(page)
-            }
-
-            try {
-                FileOutputStream(destination.fileDescriptor).use { out ->
-                    doc.writeTo(out)
+                while (remaining.isNotEmpty()) {
+                    val count = paint.breakText(remaining, true, safeWidth, null).coerceAtLeast(1)
+                    if (count >= remaining.length) {
+                        result += remaining
+                        break
+                    }
+                    val spaceIdx = remaining.lastIndexOf(' ', count)
+                    val breakIdx = if (spaceIdx > count / 2) spaceIdx else count
+                    result += remaining.substring(0, breakIdx).trimEnd()
+                    remaining = remaining.substring(breakIdx).trimStart()
                 }
-                callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
-            } catch (e: IOException) {
-                callback.onWriteFailed(e.message ?: "Failed to write PDF receipt")
-            } finally {
-                doc.close()
-                pdfDocument = null
             }
+            return result
         }
 
-        private fun drawReceipt(page: PdfDocument.Page, pageIndex: Int = 0) {
-            val canvas = page.canvas
-            val left = 36f
-            val right = (page.info.pageWidth - 36).toFloat()
-            var y = 48f
+        private fun buildPaginatedOps(pageWidth: Float, pageHeight: Float): List<List<DrawOp>> {
+            val contentWidth = (pageWidth - marginX * 2f).coerceAtLeast(120f)
+            val maxContentHeight = (pageHeight - topMargin - bottomMargin).coerceAtLeast(160f)
 
             val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 textSize = 18f
@@ -143,89 +124,185 @@ object ReceiptPrintHelper {
             val rightBodyPaint = Paint(bodyPaint).apply {
                 textAlign = Paint.Align.RIGHT
             }
-            val rulePaint = Paint().apply {
-                strokeWidth = 1f
-            }
 
-            if (pageIndex == 0) {
-                canvas.drawText(shopName, left, y, titlePaint)
-                y += 18f
-                if (shopPhone.isNotBlank()) {
-                    canvas.drawText("Phone: $shopPhone", left, y, bodyPaint)
-                    y += 16f
-                }
-                if (receiptHeader.isNotBlank()) {
-                    canvas.drawText(receiptHeader, left, y, bodyPaint)
-                    y += 16f
-                }
-                canvas.drawText("Receipt: ${bill.number}  |  ${bill.dateLabel} ${bill.timeLabel}", left, y, bodyPaint)
-                y += 14f
-            } else {
-                canvas.drawText(
-                    "$shopName — Receipt: ${bill.number} (Page ${pageIndex + 1}/$totalPages)",
-                    left,
-                    y,
-                    boldPaint,
-                )
-                y += 16f
+            val allOps = mutableListOf<DrawOp>()
+            wrapText(shopName, titlePaint, contentWidth).forEach { line ->
+                allOps += DrawOp.TextLine(line, titlePaint, 20f)
             }
-            canvas.drawLine(left, y, right, y, rulePaint)
-            y += 18f
+            if (shopPhone.isNotBlank()) {
+                wrapText("Phone: $shopPhone", bodyPaint, contentWidth).forEach { line ->
+                    allOps += DrawOp.TextLine(line, bodyPaint, 16f)
+                }
+            }
+            if (receiptHeader.isNotBlank()) {
+                wrapText(receiptHeader, bodyPaint, contentWidth).forEach { line ->
+                    allOps += DrawOp.TextLine(line, bodyPaint, 16f)
+                }
+            }
+            wrapText("Receipt: ${bill.number}  |  ${bill.dateLabel} ${bill.timeLabel}", bodyPaint, contentWidth).forEach { line ->
+                allOps += DrawOp.TextLine(line, bodyPaint, 15f)
+            }
+            allOps += DrawOp.Rule(14f)
 
-            val pageLines = bill.lines.drop(pageIndex * linesPerPage).take(linesPerPage)
-            pageLines.forEach { line ->
+            bill.lines.forEach { line ->
                 val lineTotal = RetailMoney.lineTotalPaise(line.unitPricePaise, line.quantity)
                 val priceText = moneyPaise(lineTotal)
                 val priceWidth = rightBoldPaint.measureText(priceText)
-                val maxNameWidth = (right - left - priceWidth - 12f).coerceAtLeast(60f)
-                val firstCount = boldPaint.breakText(line.name, true, maxNameWidth, null)
-                val firstLine = line.name.substring(0, firstCount)
-                canvas.drawText(firstLine, left, y, boldPaint)
-                canvas.drawText(priceText, right, y, rightBoldPaint)
-                y += 15f
-                if (firstCount < line.name.length) {
-                    val rest = line.name.substring(firstCount).trimStart()
-                    val secondCount = boldPaint.breakText(rest, true, maxNameWidth, null)
-                    val secondLine = if (secondCount < rest.length && secondCount > 1) {
-                        rest.substring(0, secondCount - 1) + "…"
+                val maxNameWidth = (contentWidth - priceWidth - 12f).coerceAtLeast(60f)
+                val wrappedName = wrapText(line.name, boldPaint, maxNameWidth)
+                wrappedName.forEachIndexed { idx, part ->
+                    if (idx == 0) {
+                        allOps += DrawOp.SplitRow(part, priceText, boldPaint, rightBoldPaint, 15f)
                     } else {
-                        rest.substring(0, secondCount)
+                        allOps += DrawOp.TextLine(part, boldPaint, 14f)
                     }
-                    canvas.drawText(secondLine, left, y, boldPaint)
-                    y += 14f
                 }
-                canvas.drawText(
+                allOps += DrawOp.TextLine(
                     "${quantityLabel(line.quantity)} ${line.unit} x ${moneyPaise(line.unitPricePaise)}",
-                    left,
-                    y,
                     bodyPaint,
+                    17f,
                 )
-                y += 18f
             }
 
-            if (pageIndex == totalPages - 1) {
-                canvas.drawLine(left, y, right, y, rulePaint)
-                y += 18f
-
-                if (bill.discountPaise > 0L) {
-                    canvas.drawText("Bill discount", left, y, bodyPaint)
-                    canvas.drawText("-${moneyPaise(bill.discountPaise)}", right, y, rightBodyPaint)
-                    y += 16f
+            allOps += DrawOp.Rule(14f)
+            if (bill.discountPaise > 0L) {
+                allOps += DrawOp.SplitRow(
+                    "Bill discount",
+                    "-${moneyPaise(bill.discountPaise)}",
+                    bodyPaint,
+                    rightBodyPaint,
+                    16f,
+                )
+            }
+            allOps += DrawOp.SplitRow("Total", moneyPaise(bill.totalPaise), boldPaint, rightBoldPaint, 18f)
+            allOps += DrawOp.TextLine("Payment: ${bill.method}", bodyPaint, 16f)
+            if (customer != null) {
+                wrapText("Customer: ${customer.name} (${customer.phone})", bodyPaint, contentWidth).forEach { line ->
+                    allOps += DrawOp.TextLine(line, bodyPaint, 16f)
                 }
-
-                canvas.drawText("Total", left, y, boldPaint)
-                canvas.drawText(moneyPaise(bill.totalPaise), right, y, rightBoldPaint)
-                y += 18f
-                canvas.drawText("Payment: ${bill.method}", left, y, bodyPaint)
-                y += 16f
-
-                if (customer != null) {
-                    canvas.drawText("Customer: ${customer.name} (${customer.phone})", left, y, bodyPaint)
-                    y += 16f
+            }
+            if (receiptFooter.isNotBlank()) {
+                allOps += DrawOp.Space(8f)
+                wrapText(receiptFooter, bodyPaint, contentWidth).forEach { line ->
+                    allOps += DrawOp.TextLine(line, bodyPaint, 16f)
                 }
-                if (receiptFooter.isNotBlank()) {
-                    y += 8f
-                    canvas.drawText(receiptFooter, left, y, bodyPaint)
+            }
+
+            val pages = mutableListOf<List<DrawOp>>()
+            var currentPage = mutableListOf<DrawOp>()
+            var usedHeight = 0f
+            for (op in allOps) {
+                if (currentPage.isNotEmpty() && usedHeight + op.height > maxContentHeight) {
+                    pages += currentPage
+                    currentPage = mutableListOf()
+                    usedHeight = 0f
+                }
+                currentPage += op
+                usedHeight += op.height
+            }
+            if (currentPage.isNotEmpty()) pages += currentPage
+            return if (pages.isEmpty()) listOf(emptyList()) else pages
+        }
+
+        override fun onLayout(
+            oldAttributes: PrintAttributes?,
+            newAttributes: PrintAttributes,
+            cancellationSignal: CancellationSignal?,
+            callback: LayoutResultCallback,
+            extras: Bundle?,
+        ) {
+            pdfDocument?.close()
+            pdfDocument = PrintedPdfDocument(context, newAttributes)
+            if (cancellationSignal?.isCanceled == true) {
+                pdfDocument?.close()
+                pdfDocument = null
+                callback.onLayoutCancelled()
+                return
+            }
+            val pageWidthPt = ((newAttributes.mediaSize?.widthMils ?: 8267) * 72f) / 1000f
+            val pageHeightPt = ((newAttributes.mediaSize?.heightMils ?: 11692) * 72f) / 1000f
+            paginatedPages = buildPaginatedOps(pageWidthPt, pageHeightPt)
+            val info = PrintDocumentInfo.Builder("receipt_${bill.number}.pdf")
+                .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
+                .setPageCount(paginatedPages.size)
+                .build()
+            callback.onLayoutFinished(info, true)
+        }
+
+        override fun onWrite(
+            pages: Array<out PageRange>,
+            destination: ParcelFileDescriptor,
+            cancellationSignal: CancellationSignal?,
+            callback: WriteResultCallback,
+        ) {
+            val doc = pdfDocument ?: run {
+                callback.onWriteFailed("Print document unavailable")
+                return
+            }
+            for (pageIndex in paginatedPages.indices) {
+                if (cancellationSignal?.isCanceled == true) {
+                    doc.close()
+                    pdfDocument = null
+                    callback.onWriteCancelled()
+                    return
+                }
+                val page = doc.startPage(pageIndex)
+                drawReceiptPage(page, pageIndex)
+                doc.finishPage(page)
+            }
+
+            try {
+                FileOutputStream(destination.fileDescriptor).use { out ->
+                    doc.writeTo(out)
+                }
+                callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
+            } catch (e: IOException) {
+                callback.onWriteFailed(e.message ?: "Failed to write PDF receipt")
+            } finally {
+                doc.close()
+                pdfDocument = null
+            }
+        }
+
+        private fun drawReceiptPage(page: PdfDocument.Page, pageIndex: Int) {
+            val canvas = page.canvas
+            val left = marginX
+            val right = (page.info.pageWidth - marginX).coerceAtLeast(left + 40f)
+            var y = topMargin
+            val rulePaint = Paint().apply { strokeWidth = 1f }
+
+            if (pageIndex > 0) {
+                val contPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    textSize = 10.5f
+                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                }
+                val header = "$shopName — Receipt: ${bill.number} (Page ${pageIndex + 1}/${paginatedPages.size})"
+                wrapText(header, contPaint, right - left).forEach { line ->
+                    canvas.drawText(line, left, y, contPaint)
+                    y += 14f
+                }
+                canvas.drawLine(left, y - 6f, right, y - 6f, rulePaint)
+                y += 10f
+            }
+
+            paginatedPages[pageIndex].forEach { op ->
+                when (op) {
+                    is DrawOp.TextLine -> {
+                        canvas.drawText(op.text, left, y, op.paint)
+                        y += op.height
+                    }
+                    is DrawOp.SplitRow -> {
+                        canvas.drawText(op.leftText, left, y, op.leftPaint)
+                        canvas.drawText(op.rightText, right, y, op.rightPaint)
+                        y += op.height
+                    }
+                    is DrawOp.Rule -> {
+                        canvas.drawLine(left, y - 6f, right, y - 6f, rulePaint)
+                        y += op.height
+                    }
+                    is DrawOp.Space -> {
+                        y += op.height
+                    }
                 }
             }
         }

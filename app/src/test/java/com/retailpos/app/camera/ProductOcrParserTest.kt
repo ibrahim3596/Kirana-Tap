@@ -89,4 +89,23 @@ class ProductOcrParserTest {
         assertEquals(2_000L, parsed.mrpPaise)
         assertEquals(0.75f, parsed.fieldConfidence["mrp"] ?: 0f, 0.001f)
     }
+
+    @Test
+    fun parseRejectsFalsePositiveRsWordsNetWtAfterMrpAndMultiUnitRates() {
+        val falsePositiveWords = ProductOcrParser.parse(
+            rawLines = listOf("LOW SUGARS 10", "SPECIAL OFFERS 50")
+        )
+        assertEquals(null, falsePositiveWords.mrpPaise)
+
+        val netWtAfterMrp = ProductOcrParser.parse(
+            rawLines = listOf("Tata Dal", "MRP", "Net Wt 500 g")
+        )
+        assertEquals("500 g", netWtAfterMrp.packVariant)
+        assertEquals(null, netWtAfterMrp.mrpPaise)
+
+        val multiUnitRate = ProductOcrParser.parse(
+            rawLines = listOf("Cooking Oil", "₹0.50/100g", "Rs. 12 per 100 ml")
+        )
+        assertEquals(null, multiUnitRate.mrpPaise)
+    }
 }

@@ -14,6 +14,7 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.UseCase
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
@@ -65,6 +66,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
@@ -79,6 +82,40 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 private const val DUPLICATE_SCAN_COOLDOWN_MS = 1_500L
+
+private class BoundCameraHandle {
+    @Volatile var provider: ProcessCameraProvider? = null
+    @Volatile var useCases: List<UseCase> = emptyList()
+
+    fun unbind() {
+        val currentProvider = provider
+        val bound = useCases
+        useCases = emptyList()
+        if (currentProvider != null && bound.isNotEmpty()) {
+            runCatching { currentProvider.unbind(*bound.toTypedArray()) }
+        }
+    }
+}
+
+@Composable
+private fun ObserveCameraPermissionOnResume(
+    context: Context,
+    lifecycleOwner: androidx.lifecycle.LifecycleOwner,
+    onPermissionChecked: (Boolean) -> Unit,
+) {
+    val latestCallback by rememberUpdatedState(onPermissionChecked)
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                    PackageManager.PERMISSION_GRANTED
+                latestCallback(granted)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+}
 
 @Composable
 fun LiveBarcodeScannerCard(
@@ -98,6 +135,9 @@ fun LiveBarcodeScannerCard(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
                 PackageManager.PERMISSION_GRANTED
         )
+    }
+    ObserveCameraPermissionOnResume(context, lifecycleOwner) { granted ->
+        hasCameraPermission = granted
     }
     var cameraUnavailable by remember { mutableStateOf(false) }
     var torchEnabled by remember { mutableStateOf(false) }
@@ -140,6 +180,8 @@ fun LiveBarcodeScannerCard(
     }
 
     val executor = remember { Executors.newSingleThreadExecutor() }
+    val isDisposed = remember { AtomicBoolean(false) }
+    val cameraHandle = remember { BoundCameraHandle() }
     val barcodeClient = remember {
         val options = BarcodeScannerOptions.Builder()
             .setBarcodeFormats(
@@ -154,8 +196,11 @@ fun LiveBarcodeScannerCard(
     }
 
     DisposableEffect(Unit) {
+        isDisposed.set(false)
         onDispose {
-            barcodeClient.close()
+            isDisposed.set(true)
+            cameraHandle.unbind()
+            runCatching { barcodeClient.close() }
             executor.shutdown()
         }
     }
@@ -164,7 +209,7 @@ fun LiveBarcodeScannerCard(
 
     LaunchedEffect(previewView, lifecycleOwner, isPaused) {
         if (isPaused) {
-            runCatching { ProcessCameraProvider.getInstance(context).get().unbindAll() }
+            cameraHandle.unbind()
             boundCamera = null
             torchEnabled = false
             return@LaunchedEffect
@@ -175,10 +220,12 @@ fun LiveBarcodeScannerCard(
             lifecycleOwner = lifecycleOwner,
             previewView = pv,
             executor = executor,
+            handle = cameraHandle,
+            isDisposed = isDisposed,
             onCameraBound = { camera -> boundCamera = camera },
             onCameraFailed = { cameraUnavailable = true }
         ) { imageProxy ->
-            analyzeBarcodeFrame(imageProxy, barcodeClient) { detected ->
+            analyzeBarcodeFrame(imageProxy, barcodeClient, isDisposed) { detected ->
                 val now = SystemClock.elapsedRealtime()
                 if (detected != lastCode || now - lastScanAtMs >= DUPLICATE_SCAN_COOLDOWN_MS) {
                     lastCode = detected
@@ -284,16 +331,21 @@ fun LiveProductCaptureCard(
                 PackageManager.PERMISSION_GRANTED
         )
     }
+    ObserveCameraPermissionOnResume(context, lifecycleOwner) { granted ->
+        hasCameraPermission = granted
+    }
     var cameraUnavailable by remember { mutableStateOf(false) }
     val pendingCapture = remember { AtomicBoolean(false) }
     var lastHandledSeq by remember { mutableStateOf(captureTriggerSeq) }
 
-    if (captureTriggerSeq > lastHandledSeq) {
-        lastHandledSeq = captureTriggerSeq
-        if (!hasCameraPermission || cameraUnavailable) {
-            latestOnUnavailable()
-        } else {
-            pendingCapture.set(true)
+    LaunchedEffect(captureTriggerSeq, hasCameraPermission, cameraUnavailable) {
+        if (captureTriggerSeq > lastHandledSeq) {
+            lastHandledSeq = captureTriggerSeq
+            if (!hasCameraPermission || cameraUnavailable) {
+                latestOnUnavailable()
+            } else {
+                pendingCapture.set(true)
+            }
         }
     }
 
@@ -306,7 +358,7 @@ fun LiveProductCaptureCard(
     if (!hasCameraPermission || cameraUnavailable) {
         CameraFallbackCard(
             title = title,
-            subtitle = if (cameraUnavailable) "No camera lens detected · use sample recognition below." else subtitle,
+            subtitle = if (cameraUnavailable) "No camera lens detected · enter details manually below." else subtitle,
             isCapture = true,
             heightDp = 160,
             showGrantButton = !hasCameraPermission,
@@ -316,6 +368,8 @@ fun LiveProductCaptureCard(
     }
 
     val executor = remember { Executors.newSingleThreadExecutor() }
+    val isDisposed = remember { AtomicBoolean(false) }
+    val cameraHandle = remember { BoundCameraHandle() }
     val barcodeClient = remember {
         val options = BarcodeScannerOptions.Builder()
             .setBarcodeFormats(
@@ -331,9 +385,12 @@ fun LiveProductCaptureCard(
     val textClient = remember { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
 
     DisposableEffect(Unit) {
+        isDisposed.set(false)
         onDispose {
-            barcodeClient.close()
-            textClient.close()
+            isDisposed.set(true)
+            cameraHandle.unbind()
+            runCatching { barcodeClient.close() }
+            runCatching { textClient.close() }
             executor.shutdown()
         }
     }
@@ -347,6 +404,8 @@ fun LiveProductCaptureCard(
             lifecycleOwner = lifecycleOwner,
             previewView = pv,
             executor = executor,
+            handle = cameraHandle,
+            isDisposed = isDisposed,
             onCameraBound = {},
             onCameraFailed = { cameraUnavailable = true }
         ) { imageProxy ->
@@ -360,6 +419,7 @@ fun LiveProductCaptureCard(
                 barcodeClient = barcodeClient,
                 textClient = textClient,
                 executor = executor,
+                isDisposed = isDisposed,
                 onResult = latestOnResult,
                 onThumbnailCaptured = latestOnThumbnail,
             )
@@ -487,6 +547,8 @@ private fun bindCameraAnalysis(
     lifecycleOwner: androidx.lifecycle.LifecycleOwner,
     previewView: PreviewView,
     executor: java.util.concurrent.ExecutorService,
+    handle: BoundCameraHandle,
+    isDisposed: AtomicBoolean,
     onCameraBound: (Camera) -> Unit,
     onCameraFailed: () -> Unit,
     analyzer: (ImageProxy) -> Unit
@@ -494,12 +556,15 @@ private fun bindCameraAnalysis(
     val providerFuture = ProcessCameraProvider.getInstance(context)
     providerFuture.addListener(
         {
+            if (isDisposed.get()) return@addListener
             runCatching {
                 val cameraProvider = providerFuture.get()
+                handle.provider = cameraProvider
                 if (!cameraProvider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)) {
                     onCameraFailed()
                     return@addListener
                 }
+                handle.unbind()
                 val preview = Preview.Builder().build().also {
                     it.surfaceProvider = previewView.surfaceProvider
                 }
@@ -507,13 +572,13 @@ private fun bindCameraAnalysis(
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
                     .also { it.setAnalyzer(executor, analyzer) }
-                cameraProvider.unbindAll()
                 val camera = cameraProvider.bindToLifecycle(
                     lifecycleOwner,
                     CameraSelector.DEFAULT_BACK_CAMERA,
                     preview,
                     analysis
                 )
+                handle.useCases = listOf(preview, analysis)
                 onCameraBound(camera)
             }.onFailure {
                 onCameraFailed()
@@ -527,24 +592,34 @@ private fun bindCameraAnalysis(
 private fun analyzeBarcodeFrame(
     imageProxy: ImageProxy,
     scanner: com.google.mlkit.vision.barcode.BarcodeScanner,
+    isDisposed: AtomicBoolean,
     onBarcode: (String) -> Unit
 ) {
+    if (isDisposed.get()) {
+        imageProxy.close()
+        return
+    }
     val mediaImage = imageProxy.image
     if (mediaImage == null) {
         imageProxy.close()
         return
     }
-    val inputImage = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
-    scanner.process(inputImage)
-        .addOnSuccessListener { barcodes ->
-            val match = barcodes.firstNotNullOfOrNull { item ->
-                item.rawValue?.trim()?.takeIf { RetailUnits.isValidRetailBarcode(it) }
+    try {
+        val inputImage = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
+        scanner.process(inputImage)
+            .addOnSuccessListener { barcodes ->
+                if (isDisposed.get()) return@addOnSuccessListener
+                val match = barcodes.firstNotNullOfOrNull { item ->
+                    item.rawValue?.trim()?.takeIf { RetailUnits.isValidRetailBarcode(it) }
+                }
+                if (match != null) onBarcode(match)
             }
-            if (match != null) onBarcode(match)
-        }
-        .addOnCompleteListener {
-            imageProxy.close()
-        }
+            .addOnCompleteListener {
+                imageProxy.close()
+            }
+    } catch (_: Throwable) {
+        imageProxy.close()
+    }
 }
 
 @androidx.annotation.OptIn(androidx.camera.core.ExperimentalGetImage::class)
@@ -554,40 +629,62 @@ private fun analyzeProductPackFrame(
     barcodeClient: com.google.mlkit.vision.barcode.BarcodeScanner,
     textClient: com.google.mlkit.vision.text.TextRecognizer,
     executor: java.util.concurrent.Executor,
+    isDisposed: AtomicBoolean,
     onResult: (ParsedProductSuggestion) -> Unit,
     onThumbnailCaptured: (String) -> Unit = {},
 ) {
+    if (isDisposed.get()) {
+        imageProxy.close()
+        return
+    }
     val mediaImage = imageProxy.image
     if (mediaImage == null) {
         imageProxy.close()
         onResult(ProductOcrParser.parse(emptyList(), null))
         return
     }
-    val inputImage = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
-    var detectedBarcode: String? = null
-    barcodeClient.process(inputImage)
-        .addOnSuccessListener { barcodes ->
-            detectedBarcode = barcodes.firstNotNullOfOrNull { item ->
-                item.rawValue?.trim()?.takeIf { RetailUnits.isValidRetailBarcode(it) }
+    val mainExecutor = ContextCompat.getMainExecutor(context)
+    try {
+        val inputImage = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
+        var detectedBarcode: String? = null
+        barcodeClient.process(inputImage)
+            .addOnSuccessListener { barcodes ->
+                detectedBarcode = barcodes.firstNotNullOfOrNull { item ->
+                    item.rawValue?.trim()?.takeIf { RetailUnits.isValidRetailBarcode(it) }
+                }
             }
-        }
-        .addOnCompleteListener(executor) {
-            val savedThumb = runCatching {
-                ProductThumbnailHelper.saveSquareThumbnail(context, imageProxy, detectedBarcode)
-            }.getOrNull()
-            if (savedThumb != null) onThumbnailCaptured(savedThumb)
-            textClient.process(inputImage)
-                .addOnSuccessListener { visionText ->
-                    val lines = visionText.textBlocks.flatMap { block ->
-                        block.lines.map { it.text }
-                    }
-                    onResult(ProductOcrParser.parse(lines, detectedBarcode))
+            .addOnCompleteListener(executor) {
+                if (isDisposed.get()) {
+                    imageProxy.close()
+                    return@addOnCompleteListener
                 }
-                .addOnFailureListener {
-                    onResult(ProductOcrParser.parse(emptyList(), detectedBarcode))
+                val savedThumb = runCatching {
+                    ProductThumbnailHelper.saveSquareThumbnail(context, imageProxy, detectedBarcode)
+                }.getOrNull()
+                if (savedThumb != null && !isDisposed.get()) {
+                    mainExecutor.execute { onThumbnailCaptured(savedThumb) }
                 }
-                .addOnCompleteListener {
+                try {
+                    textClient.process(inputImage)
+                        .addOnSuccessListener { visionText ->
+                            if (isDisposed.get()) return@addOnSuccessListener
+                            val lines = visionText.textBlocks.flatMap { block ->
+                                block.lines.map { it.text }
+                            }
+                            onResult(ProductOcrParser.parse(lines, detectedBarcode))
+                        }
+                        .addOnFailureListener {
+                            if (isDisposed.get()) return@addOnFailureListener
+                            onResult(ProductOcrParser.parse(emptyList(), detectedBarcode))
+                        }
+                        .addOnCompleteListener {
+                            imageProxy.close()
+                        }
+                } catch (_: Throwable) {
                     imageProxy.close()
                 }
-        }
+            }
+    } catch (_: Throwable) {
+        imageProxy.close()
+    }
 }

@@ -22,35 +22,43 @@ object ProductThumbnailHelper {
     ): String? {
         val rawBitmap = runCatching { imageProxy.toBitmap() }.getOrNull() ?: return null
         val rotation = imageProxy.imageInfo.rotationDegrees
-        val rotated = if (rotation != 0) {
-            val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
-            Bitmap.createBitmap(rawBitmap, 0, 0, rawBitmap.width, rawBitmap.height, matrix, true)
-                .also { if (it !== rawBitmap) rawBitmap.recycle() }
-        } else {
-            rawBitmap
-        }
+        var rotated: Bitmap? = null
+        var square: Bitmap? = null
+        var scaled: Bitmap? = null
+        return try {
+            rotated = if (rotation != 0) {
+                val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
+                Bitmap.createBitmap(rawBitmap, 0, 0, rawBitmap.width, rawBitmap.height, matrix, true)
+            } else {
+                rawBitmap
+            }
+            if (rotated !== rawBitmap && !rawBitmap.isRecycled) rawBitmap.recycle()
 
-        val side = minOf(rotated.width, rotated.height)
-        val xOffset = (rotated.width - side) / 2
-        val yOffset = (rotated.height - side) / 2
-        val square = Bitmap.createBitmap(rotated, xOffset, yOffset, side, side)
-        if (square !== rotated) rotated.recycle()
+            val side = minOf(rotated.width, rotated.height)
+            val xOffset = (rotated.width - side) / 2
+            val yOffset = (rotated.height - side) / 2
+            square = Bitmap.createBitmap(rotated, xOffset, yOffset, side, side)
+            if (square !== rotated && !rotated.isRecycled) rotated.recycle()
 
-        val scaled = Bitmap.createScaledBitmap(square, ICON_SIZE_PX, ICON_SIZE_PX, true)
-        if (scaled !== square) square.recycle()
+            scaled = Bitmap.createScaledBitmap(square, ICON_SIZE_PX, ICON_SIZE_PX, true)
+            if (scaled !== square && !square.isRecycled) square.recycle()
 
-        val dir = File(context.filesDir, "product_icons").apply { mkdirs() }
-        val safeKey = keyHint?.takeIf { it.isNotBlank() }?.replace(Regex("[^a-zA-Z0-9_-]"), "_")
-            ?: UUID.randomUUID().toString()
-        val outFile = File(dir, "$safeKey.jpg")
+            val dir = File(context.filesDir, "product_icons").apply { mkdirs() }
+            val safeKey = keyHint?.takeIf { it.isNotBlank() }?.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+                ?: UUID.randomUUID().toString()
+            val outFile = File(dir, "$safeKey.jpg")
 
-        return runCatching {
             FileOutputStream(outFile).use { fos ->
                 scaled.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, fos)
             }
             outFile.absolutePath
-        }.getOrNull().also {
-            scaled.recycle()
+        } catch (_: Throwable) {
+            null
+        } finally {
+            if (scaled != null && !scaled.isRecycled) scaled.recycle()
+            if (square != null && square !== scaled && !square.isRecycled) square.recycle()
+            if (rotated != null && rotated !== square && rotated !== scaled && !rotated.isRecycled) rotated.recycle()
+            if (rawBitmap !== rotated && rawBitmap !== square && rawBitmap !== scaled && !rawBitmap.isRecycled) rawBitmap.recycle()
         }
     }
 

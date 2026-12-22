@@ -28,10 +28,10 @@ object ProductOcrParser {
     )
     private val mrpKeywordRegex = Regex("""(?i)\bM\.?\s*R\.?\s*P\.?\b""")
     private val mrpRegex = Regex(
-        pattern = """(?i)(?:M\.?\s*R\.?\s*P\.?|PRICE|RS\.?|INR|₹)\s*[:.\-]?\s*(\d{1,5}(?:\.\d{1,2})?)\s*(?:/-)?"""
+        pattern = """(?i)(?:(?:\bM\.?\s*R\.?\s*P\.?|\bPRICE|\bRS\.?|\bINR)|₹)\s*[:.\-]?\s*(\d{1,5}(?:\.\d{1,2})?)\s*(?:/-)?"""
     )
     private val unitRateRegex = Regex(
-        pattern = """(?i)(?:/\s*(?:g|gm|gms|kg|ml|l|ltr|pc|pcs|unit)\b|per\s+(?:g|gm|gms|kg|ml|l|ltr|pc|pcs|unit)\b)"""
+        pattern = """(?i)(?:/\s*\d*\s*(?:g|gm|gms|kg|ml|l|ltr|pc|pcs|unit)\b|per\s+\d*\s*(?:g|gm|gms|kg|ml|l|ltr|pc|pcs|unit)\b)"""
     )
     private val barePriceRegex = Regex("""(?i)(?:₹|RS\.?|INR)?\s*(\d{1,5}(?:\.\d{1,2})?)\s*(?:/-)?""")
     private val packRegex = Regex(
@@ -222,6 +222,10 @@ object ProductOcrParser {
             if (!mrpKeywordRegex.containsMatchIn(cleanedLines[i])) continue
             val next = cleanedLines[i + 1]
             if (unitRateRegex.containsMatchIn(next)) continue
+            if (packPriorityRegex.containsMatchIn(next) ||
+                packRegex.containsMatchIn(next) ||
+                nutritionLineRegex.containsMatchIn(next)
+            ) continue
             val match = barePriceRegex.find(next) ?: continue
             val paise = RetailMoney.parseRupeesToPaise(match.groupValues[1])?.takeIf { it > 0L }
             if (paise != null) return paise to 0.95f

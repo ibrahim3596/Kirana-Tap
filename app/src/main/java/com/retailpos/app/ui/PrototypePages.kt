@@ -415,12 +415,9 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
     var activeSheet by remember { mutableStateOf<SettingsSheet?>(null) }
     var cloudBannerMessage by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
-    var noticeTitle by remember { mutableStateOf("Preview only") }
+    var noticeTitle by remember { mutableStateOf("Notice") }
     var showJoiningCode by remember { mutableStateOf(false) }
     var generatedCode by remember { mutableStateOf<String?>(null) }
-    var receiptHeader by remember { mutableStateOf(store.receiptHeader) }
-    var receiptFooter by remember { mutableStateOf(store.receiptFooter) }
-    var shopUpiVpa by remember { mutableStateOf(store.shopUpiVpa) }
 
     var showAppLockDialog by remember { mutableStateOf(false) }
     var showCreatePassphraseDialog by remember { mutableStateOf(false) }
@@ -617,9 +614,9 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
                 icon = Icons.Rounded.ReceiptLong,
                 iconTint = emeraldAccent,
                 title = "Receipt & UPI QR",
-                subtitle = if (shopUpiVpa.isNotBlank()) shopUpiVpa else "Header, footer & shop UPI ID",
-                badge = if (shopUpiVpa.isNotBlank()) "UPI ready" else "UPI optional",
-                badgeTone = if (shopUpiVpa.isNotBlank()) TagTone.Success else TagTone.Neutral,
+                subtitle = if (store.shopUpiVpa.isNotBlank()) store.shopUpiVpa else "Header, footer & shop UPI ID",
+                badge = if (store.shopUpiVpa.isNotBlank()) "UPI ready" else "UPI optional",
+                badgeTone = if (store.shopUpiVpa.isNotBlank()) TagTone.Success else TagTone.Neutral,
                 onClick = { activeSheet = SettingsSheet.ReceiptUpi },
             )
             ListDivider()
@@ -723,7 +720,8 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = RetailSpacing.screenHorizontal)
-                            .padding(bottom = 28.dp),
+                            .padding(bottom = 28.dp)
+                            .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Row(
@@ -781,6 +779,10 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
                 }
             }
             SettingsSheet.ReceiptUpi -> {
+                var receiptHeaderDraft by remember(activeSheet, store.receiptHeader) { mutableStateOf(store.receiptHeader) }
+                var receiptFooterDraft by remember(activeSheet, store.receiptFooter) { mutableStateOf(store.receiptFooter) }
+                var shopUpiVpaDraft by remember(activeSheet, store.shopUpiVpa) { mutableStateOf(store.shopUpiVpa) }
+                var upiError by remember(activeSheet) { mutableStateOf<String?>(null) }
                 ModalBottomSheet(
                     onDismissRequest = { activeSheet = null },
                     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -800,15 +802,26 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text("Receipt & UPI QR", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            StatusTag(if (shopUpiVpa.isNotBlank()) "UPI ready" else "UPI optional", if (shopUpiVpa.isNotBlank()) TagTone.Success else TagTone.Neutral)
+                            StatusTag(if (store.shopUpiVpa.isNotBlank()) "UPI ready" else "UPI optional", if (store.shopUpiVpa.isNotBlank()) TagTone.Success else TagTone.Neutral)
                         }
                         Text("Shop name: ${store.shopName}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        FormField("Receipt header (optional)", receiptHeader, { receiptHeader = it }, "Store contact or short note")
-                        FormField("Receipt footer", receiptFooter, { receiptFooter = it }, "Thank you for shopping with us!")
-                        FormField("Shop UPI ID (VPA, optional)", shopUpiVpa, { shopUpiVpa = it }, "e.g. sharmakirana@okaxis")
+                        FormField("Receipt header (optional)", receiptHeaderDraft, { receiptHeaderDraft = it }, "Store contact or short note")
+                        FormField("Receipt footer", receiptFooterDraft, { receiptFooterDraft = it }, "Thank you for shopping with us!")
+                        FormField("Shop UPI ID (VPA, optional)", shopUpiVpaDraft, {
+                            shopUpiVpaDraft = it
+                            upiError = null
+                        }, "e.g. sharmakirana@okaxis")
+                        if (upiError != null) {
+                            Text(upiError.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        }
                         PrimaryAction("Save receipt preferences", Modifier.fillMaxWidth()) {
-                            store.updateReceiptPreferences(receiptHeader, receiptFooter)
-                            store.shopUpiVpa = shopUpiVpa
+                            val trimmedVpa = shopUpiVpaDraft.trim()
+                            if (trimmedVpa.isNotBlank() && !com.retailpos.app.share.UpiPaymentHelper.isValidVpa(trimmedVpa)) {
+                                upiError = "Enter a valid UPI ID like name@okaxis"
+                                return@PrimaryAction
+                            }
+                            store.updateReceiptPreferences(receiptHeaderDraft, receiptFooterDraft)
+                            store.shopUpiVpa = trimmedVpa
                             activeSheet = null
                             if (store.isPrototypePreview) {
                                 noticeTitle = "Preview only"
@@ -1182,8 +1195,6 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
                                 }
                             }
                             store.restoreVerifiedSnapshotAsync(snapshot)
-                            receiptHeader = store.receiptHeader
-                            receiptFooter = store.receiptFooter
                             backupBusy = false
                             restoreUri = null
                             noticeTitle = "Backup restored"
@@ -1653,7 +1664,7 @@ fun BarcodeStockEntryPage(
     OverlayFrame("Stock Barcode Items", "Scan or enter a product barcode", onBack) {
         SurfaceCard {
             LiveBarcodeScannerCard(
-                title = "Barcode scanner preview",
+                title = "Barcode scanner",
                 subtitle = "Point camera at a product barcode or use manual entry below.",
                 heightDp = 150
             ) { detected ->
@@ -1730,7 +1741,7 @@ fun BarcodeStockEntryPage(
                     barcode.isBlank() -> error = "Scan or enter the barcode."
                     !isValidRetailBarcode(barcode) -> error = "Use an 8, 12, 13 or 14 digit retail barcode. QR/payment payloads are not product barcodes."
                     name.isBlank() -> error = "Enter the product name."
-                    qty == null || qty <= 0.0 || !hasValidUnitPrecision("pc", qty) || batchCost == null || selling == null || selling <= 0L ->
+                    qty == null || !qty.isFinite() || qty <= 0.0 || !hasValidUnitPrecision("pc", qty) || batchCost == null || selling == null || selling <= 0L ->
                         error = "Enter valid purchase total, a whole-number piece count and selling price."
                     existing != null -> {
                         val received = store.receiveStockBatch(existing.id, qty, batchCost)
@@ -1864,7 +1875,7 @@ fun LooseStockEntryPage(store: RetailStoreContract, onBack: () -> Unit, onSaved:
                 val qty = quantity.toDoubleOrNull()
                 val cost = rupeesToPaise(totalCost)
                 val price = rupeesToPaise(sellingPrice)
-                if (name.isBlank() || qty == null || qty <= 0 || cost == null || price == null || price <= 0L) {
+                if (name.isBlank() || qty == null || !qty.isFinite() || qty <= 0 || cost == null || price == null || price <= 0L) {
                     error = "Enter a name, quantity, total purchase cost and selling price."
                 } else {
                     val saved = store.addLooseProduct(name, unit, qty, cost, price)
@@ -1944,7 +1955,7 @@ fun PendingItemCard(store: RetailStoreContract, product: DemoProduct, onSaved: (
         PrimaryAction("Save item to stock", Modifier.fillMaxWidth()) {
             val cost = rupeesToPaise(purchasePrice)
             val qty = remainingStock.toDoubleOrNull()
-            if (cost == null || qty == null || qty < 0.0 || !hasValidUnitPrecision("pc", qty)) {
+            if (cost == null || qty == null || !qty.isFinite() || qty < 0.0 || !hasValidUnitPrecision("pc", qty)) {
                 error = "Enter a valid purchase price and a whole-number remaining piece count."
             } else if (store.completePendingProduct(product.id, cost, qty)) onSaved()
             else error = "This pending item could not be completed."
@@ -1991,7 +2002,7 @@ fun BarcodeScannerPage(
     OverlayFrame("Scan barcode", "Point camera at a retail barcode or enter manually", onBack) {
         SurfaceCard {
             LiveBarcodeScannerCard(
-                title = "Barcode camera preview",
+                title = "Barcode camera",
                 subtitle = "Place a product barcode inside the frame.",
                 heightDp = 220
             ) { detected ->
@@ -2288,7 +2299,7 @@ fun CaptureReviewPage(
                 val sellingValue = rupeesToPaise(selling)
                 val costValue = rupeesToPaise(cost)
                 val result = if (
-                    stockValue != null && stockValue >= 0.0 && hasValidUnitPrecision(unit, stockValue) &&
+                    stockValue != null && stockValue.isFinite() && stockValue >= 0.0 && hasValidUnitPrecision(unit, stockValue) &&
                     (barcode.isBlank() || isValidRetailBarcode(barcode)) &&
                     sellingValue != null && sellingValue > 0L && costValue != null
                 ) {
@@ -2304,7 +2315,7 @@ fun CaptureReviewPage(
                 val sellingValue = rupeesToPaise(selling)
                 val costValue = rupeesToPaise(cost)
                 val saved = if (
-                    stockValue != null && stockValue >= 1.0 && hasValidUnitPrecision(unit, stockValue) &&
+                    stockValue != null && stockValue.isFinite() && stockValue >= 1.0 && hasValidUnitPrecision(unit, stockValue) &&
                     (barcode.isBlank() || isValidRetailBarcode(barcode)) &&
                     sellingValue != null && sellingValue > 0L && costValue != null
                 ) {
@@ -2367,7 +2378,7 @@ fun ReceiptPage(store: RetailStoreContract, billId: String, onBack: () -> Unit, 
     }
     OverlayFrame("Receipt", if (store.isPrototypePreview) "Sale details · demo record" else "Sale details · saved locally", onBack) {
         if (bill == null) {
-            EmptyPanel("Receipt not found", "This sample receipt is no longer available.")
+            EmptyPanel("Receipt not found", "This receipt is no longer available.")
         } else {
             val linkedCustomer = bill.customerId?.let { store.customer(it) }
             PaperReceiptCard {
@@ -2704,7 +2715,7 @@ fun CustomerDetailPage(store: RetailStoreContract, customerId: String, onBack: (
             SurfaceCard {
                 Text("Credit orders", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 val customerBills = store.bills.filter { it.customerId == customer.id && it.method == "Udhaar" }
-                if (customerBills.isEmpty()) Text("No credit bills in this sample account.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (customerBills.isEmpty()) Text("No credit bills on this account yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 customerBills.forEach { bill ->
                     Row(modifier = Modifier.fillMaxWidth().padding(vertical = RetailSpacing.chipGap), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
@@ -2833,7 +2844,7 @@ fun StockReceivePage(store: RetailStoreContract, productId: String?, onBack: () 
             val qty = quantity.toDoubleOrNull()
             val batchCost = rupeesToPaise(totalCost)
             val price = rupeesToPaise(sellingPrice)
-            if (product == null || qty == null || qty <= 0.0 || batchCost == null || price == null || price <= 0L) {
+            if (product == null || qty == null || !qty.isFinite() || qty <= 0.0 || batchCost == null || price == null || price <= 0L) {
                 error = "Enter a valid quantity, total purchase cost and selling price."
             } else if (!hasValidUnitPrecision(product.unit, qty)) {
                 error = "Piece-item quantities must be whole numbers."
@@ -3033,7 +3044,7 @@ fun ReturnPage(store: RetailStoreContract, initialBillId: String?, onBack: () ->
             val line = bill.lines.firstOrNull { it.productId == selectedProductId }
             val alreadyReturned = line?.let { store.returnedQuantity(bill.id, it.productId) } ?: 0.0
             val remaining = ((line?.quantity ?: 0.0) - alreadyReturned).coerceAtLeast(0.0)
-            val requested = quantity.toDoubleOrNull() ?: 0.0
+            val requested = quantity.toDoubleOrNull()?.takeIf { it.isFinite() } ?: 0.0
             val refund = if (line == null) 0L else store.previewReturnRefund(bill.id, line.productId, requested.coerceAtLeast(0.0))
             Text("Remaining returnable: ${quantityLabel(remaining)} ${line?.unit.orEmpty()}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("Refund preview: ${moneyPaise(refund)}", fontWeight = FontWeight.Bold)
@@ -3045,7 +3056,7 @@ fun ReturnPage(store: RetailStoreContract, initialBillId: String?, onBack: () ->
         val selectedRemaining = selectedLine?.let { (it.quantity - store.returnedQuantity(bill.id, it.productId)).coerceAtLeast(0.0) } ?: 0.0
         PrimaryAction("Record return", Modifier.fillMaxWidth(), enabled = bill != null && selectedRemaining > 0.0) {
             val qty = quantity.toDoubleOrNull()
-            if (bill == null || qty == null || qty <= 0.0 || reason.isBlank()) {
+            if (bill == null || qty == null || !qty.isFinite() || qty <= 0.0 || reason.isBlank()) {
                 notice = "Select a valid bill, return quantity and reason."
             } else if (qty > store.returnedQuantity(bill.id, selectedProductId).let { returned ->
                     val sold = bill.lines.firstOrNull { it.productId == selectedProductId }?.quantity ?: 0.0

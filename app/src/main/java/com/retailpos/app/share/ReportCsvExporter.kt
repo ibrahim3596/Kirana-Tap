@@ -11,14 +11,15 @@ import java.util.Locale
 import kotlin.math.roundToLong
 
 enum class ReportCsvKind(val label: String, val defaultFileName: String) {
-    SALES("Sales Register", "retailpos_sales_register.csv"),
-    STOCK("Stock Valuation", "retailpos_stock_valuation.csv"),
-    UDHAAR("Udhaar Ledger", "retailpos_udhaar_ledger.csv"),
+    SALES("Sales Register", "kiranatap_sales_register.csv"),
+    STOCK("Stock Valuation", "kiranatap_stock_valuation.csv"),
+    UDHAAR("Udhaar Ledger", "kiranatap_udhaar_ledger.csv"),
 }
 
 object ReportCsvExporter {
     fun escapeCsv(raw: String): String {
-        val safe = if (raw.isNotEmpty() && raw[0] in charArrayOf('=', '+', '-', '@', '\t', '\r')) {
+        val firstNonWs = raw.trimStart().firstOrNull()
+        val safe = if (firstNonWs != null && firstNonWs in charArrayOf('=', '+', '-', '@', '\t', '\r')) {
             "'$raw"
         } else {
             raw
@@ -92,7 +93,7 @@ object ReportCsvExporter {
         context: Context,
         title: String,
         csv: String,
-        fileName: String = "retailpos_export.csv",
+        fileName: String = "kiranatap_export.csv",
     ): Boolean {
         val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
         val csvFile = File(exportDir, fileName)

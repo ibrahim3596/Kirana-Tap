@@ -16,6 +16,8 @@ class UpiAndExportTest {
         assertTrue(UpiPaymentHelper.isValidVpa("9876543210@ybl"))
         assertFalse(UpiPaymentHelper.isValidVpa("invalid-vpa"))
         assertFalse(UpiPaymentHelper.isValidVpa("@okaxis"))
+        assertFalse(UpiPaymentHelper.isValidVpa("shop@ok axis"))
+        assertFalse(UpiPaymentHelper.isValidVpa("a@ok"))
     }
 
     @Test
@@ -54,6 +56,12 @@ class UpiAndExportTest {
     fun csvExporterEscapesCommasQuotesAndFormatsTotals() {
         assertEquals("\"Salt, 1kg\"", ReportCsvExporter.escapeCsv("Salt, 1kg"))
         assertEquals("\"Tea \"\"Gold\"\"\"", ReportCsvExporter.escapeCsv("Tea \"Gold\""))
+        assertEquals("' =SUM(A1:A2)", ReportCsvExporter.escapeCsv(" =SUM(A1:A2)"))
+        assertEquals("'  +123", ReportCsvExporter.escapeCsv("  +123"))
+        assertEquals("'\t@cmd", ReportCsvExporter.escapeCsv("\t@cmd"))
+        assertTrue(ReportCsvKind.SALES.defaultFileName.startsWith("kiranatap_"))
+        assertTrue(ReportCsvKind.STOCK.defaultFileName.startsWith("kiranatap_"))
+        assertTrue(ReportCsvKind.UDHAAR.defaultFileName.startsWith("kiranatap_"))
 
         val customer = DemoCustomer("c1", "Ramesh, Jr.", "9876543210", 5400L, "Today")
         val bill = DemoBill(
