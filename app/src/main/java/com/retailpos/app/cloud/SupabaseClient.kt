@@ -15,11 +15,15 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
+import java.net.URI
+import java.net.URLDecoder
 import java.net.URLEncoder
 
 class SupabaseClient(
     private val config: SupabaseConfig = SupabaseConfig.fromBuildConfig(),
     private val transport: SupabaseTransport = HttpSupabaseTransport(),
+    private val savePendingPkce: ((String) -> Unit)? = null,
+    private val consumePendingPkce: (() -> String?)? = null,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -103,36 +107,40 @@ class SupabaseClient(
         if (!config.isConfigured) return null
         val rng = java.security.SecureRandom()
         val verifierBytes = ByteArray(32).also { rng.nextBytes(it) }
-        val stateBytes = ByteArray(16).also { rng.nextBytes(it) }
         val urlEncoder = java.util.Base64.getUrlEncoder().withoutPadding()
         val verifier = urlEncoder.encodeToString(verifierBytes)
-        val state = urlEncoder.encodeToString(stateBytes)
         val challengeBytes = java.security.MessageDigest.getInstance("SHA-256")
             .digest(verifier.toByteArray(Charsets.US_ASCII))
         val challenge = urlEncoder.encodeToString(challengeBytes)
         pendingPkceVerifier = verifier
-        pendingOAuthState = state
+        pendingOAuthState = null
+        savePendingPkce?.invoke(verifier)
         val encodedRedirect = URLEncoder.encode(redirectTo, "UTF-8")
-        return "${config.normalizedUrl}/auth/v1/authorize?provider=google&redirect_to=$encodedRedirect&code_challenge=$challenge&code_challenge_method=s256&state=$state"
+        return "${config.normalizedUrl}/auth/v1/authorize?provider=google&redirect_to=$encodedRedirect&code_challenge=$challenge&code_challenge_method=s256"
     }
 
-    suspend fun handleOAuthCallbackUri(uri: Uri): CloudResult<SupabaseSession> {
+    suspend fun handleOAuthCallbackUri(uri: Uri): CloudResult<SupabaseSession> =
+        handleOAuthCallbackUrl(uri.toString())
+
+    internal suspend fun handleOAuthCallbackUrl(rawUrl: String): CloudResult<SupabaseSession> {
         requireConfigured()?.let { return it }
-        val fragmentParams = parseQueryParams(uri.fragment.orEmpty())
-        val queryParams = parseQueryParams(uri.encodedQuery.orEmpty())
+        val parsed = runCatching { URI(rawUrl) }.getOrNull()
+        val fragmentParams = parseQueryParams(parsed?.rawFragment.orEmpty())
+        val queryParams = parseQueryParams(parsed?.rawQuery.orEmpty())
         val merged = queryParams + fragmentParams
 
         val expectedState = pendingOAuthState
-        val verifier = pendingPkceVerifier
+        val verifier = consumePendingPkce?.invoke() ?: pendingPkceVerifier
         pendingOAuthState = null
         pendingPkceVerifier = null
 
-        merged["error_description"]?.let { err ->
-            return CloudResult.Error(Uri.decode(err))
+        val callbackError = merged["error_description"] ?: merged["error"]
+        if (!callbackError.isNullOrBlank()) {
+            return CloudResult.Error(callbackError)
         }
 
         val returnedState = merged["state"].orEmpty()
-        if (expectedState.isNullOrBlank() || returnedState != expectedState) {
+        if (returnedState.isNotBlank() && returnedState != expectedState) {
             return CloudResult.Error("OAuth state validation failed. Please try signing in again.")
         }
 
@@ -524,8 +532,8 @@ class SupabaseClient(
         return raw.split("&").mapNotNull { pair ->
             val idx = pair.indexOf('=')
             if (idx <= 0) return@mapNotNull null
-            val key = Uri.decode(pair.substring(0, idx))
-            val value = Uri.decode(pair.substring(idx + 1))
+            val key = URLDecoder.decode(pair.substring(0, idx), "UTF-8")
+            val value = URLDecoder.decode(pair.substring(idx + 1), "UTF-8")
             key to value
         }.toMap()
     }

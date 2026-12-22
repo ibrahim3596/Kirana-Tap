@@ -76,10 +76,26 @@ class CloudSyncCoordinator(
     private val db: RetailPosDatabase,
     clientOverride: SupabaseClient? = null,
 ) {
+    private val prefs = context.applicationContext.getSharedPreferences("retailpos_cloud_prefs", Context.MODE_PRIVATE)
     private val client: SupabaseClient = clientOverride ?: SupabaseClient(
         transport = HttpSupabaseTransport(onUnauthorizedRefresh = { refreshAccessToken() }),
+        savePendingPkce = { verifier ->
+            prefs.edit()
+                .putString(KEY_PKCE_VERIFIER, verifier)
+                .putLong(KEY_PKCE_SAVED_AT_MS, System.currentTimeMillis())
+                .apply()
+        },
+        consumePendingPkce = {
+            val verifier = prefs.getString(KEY_PKCE_VERIFIER, null)
+            val savedAt = prefs.getLong(KEY_PKCE_SAVED_AT_MS, 0L)
+            prefs.edit()
+                .remove(KEY_PKCE_VERIFIER)
+                .remove(KEY_PKCE_SAVED_AT_MS)
+                .apply()
+            val ageMs = System.currentTimeMillis() - savedAt
+            if (!verifier.isNullOrBlank() && ageMs in 0..PKCE_TTL_MS) verifier else null
+        },
     )
-    private val prefs = context.applicationContext.getSharedPreferences("retailpos_cloud_prefs", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
     private val outboxWriter = SyncOutboxWriter(db)
 
@@ -831,6 +847,9 @@ class CloudSyncCoordinator(
         private const val KEY_SHOP = "linked_shop"
         private const val KEY_SUBSCRIPTION = "shop_subscription"
         private const val KEY_DEVICE_ID = "device_id"
+        private const val KEY_PKCE_VERIFIER = "pkce_verifier"
+        private const val KEY_PKCE_SAVED_AT_MS = "pkce_saved_at_ms"
+        private const val PKCE_TTL_MS = 10L * 60L * 1000L
         private const val STATE_LAST_SYNC_MS = "last_sync_epoch_ms"
         private const val KEYSTORE_ALIAS = "retailpos_cloud_token_key"
         private const val ENC_PREFIX = "v1_gcm:"

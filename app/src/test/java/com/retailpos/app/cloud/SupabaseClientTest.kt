@@ -194,4 +194,75 @@ class SupabaseClientTest {
         assertEquals("sub_123", checkout.subscriptionId)
         assertEquals("https://rzp.io/i/sub_123", checkout.shortUrl)
     }
+
+    @Test
+    fun googleOAuthCallbackWithoutStateExchangesPkceAndReturnsSession() = runBlocking {
+        var persistedVerifier: String? = null
+        val transport = FakeSupabaseTransport { _, url, _, _ ->
+            if (url.contains("/auth/v1/token?grant_type=pkce")) {
+                HttpResponse(
+                    200,
+                    """{"access_token":"g-jwt","refresh_token":"g-ref","expires_at":1799999999,"user":{"id":"u-g1","email":"owner@example.com"}}"""
+                )
+            } else {
+                HttpResponse(404, "{}")
+            }
+        }
+
+        val startClient = SupabaseClient(
+            config = configured,
+            transport = transport,
+            savePendingPkce = { persistedVerifier = it },
+            consumePendingPkce = {
+                val v = persistedVerifier
+                persistedVerifier = null
+                v
+            },
+        )
+        val oauthUrl = startClient.buildGoogleOAuthUrl()
+        assertNotNull(oauthUrl)
+        assertTrue(oauthUrl!!.contains("code_challenge="))
+        assertTrue(oauthUrl.contains("code_challenge_method=s256"))
+        assertFalse(oauthUrl.contains("&state="))
+        assertNotNull(persistedVerifier)
+
+        // Simulate Android process death: a brand-new client instance consumes persisted verifier.
+        val callbackClient = SupabaseClient(
+            config = configured,
+            transport = transport,
+            savePendingPkce = { persistedVerifier = it },
+            consumePendingPkce = {
+                val v = persistedVerifier
+                persistedVerifier = null
+                v
+            },
+        )
+        val res = callbackClient.handleOAuthCallbackUrl("retailpos://auth/callback?code=auth-123")
+        assertTrue(res is CloudResult.Success)
+        val session = (res as CloudResult.Success).value
+        assertEquals("g-jwt", session.accessToken)
+        assertEquals("g-ref", session.refreshToken)
+        assertEquals("u-g1", session.userId)
+        assertEquals("owner@example.com", session.email)
+        assertTrue(transport.lastUrl.endsWith("/auth/v1/token?grant_type=pkce"))
+        assertTrue(transport.lastBody.orEmpty().contains("\"auth_code\":\"auth-123\""))
+        assertTrue(transport.lastBody.orEmpty().contains("\"code_verifier\":\""))
+        assertEquals(null, persistedVerifier)
+    }
+
+    @Test
+    fun googleOAuthCallbackWithErrorDescriptionReturnsError() = runBlocking {
+        var called = false
+        val transport = FakeSupabaseTransport { _, _, _, _ ->
+            called = true
+            HttpResponse(200, "{}")
+        }
+        val client = SupabaseClient(configured, transport)
+        val res = client.handleOAuthCallbackUrl(
+            "retailpos://auth/callback?error=access_denied&error_description=User%20cancelled%20sign-in"
+        )
+        assertFalse(called)
+        assertTrue(res is CloudResult.Error)
+        assertEquals("User cancelled sign-in", (res as CloudResult.Error).message)
+    }
 }
