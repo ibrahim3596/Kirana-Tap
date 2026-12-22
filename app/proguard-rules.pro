@@ -29,5 +29,16 @@
 -keep @androidx.room.Dao interface *
 -keepclassmembers class com.retailpos.app.database.** { *; }
 
-# Supabase DTOs & cloud models
--keep class com.retailpos.app.cloud.** { *; }
+# Backup archive @Serializable models
+-keep class com.retailpos.app.security.Backup** { *; }
+
+# Supabase DTOs & cloud client contracts
+-keep class com.retailpos.app.cloud.SupabaseSession { *; }
+-keep class com.retailpos.app.cloud.CloudShopInfo { *; }
+-keep class com.retailpos.app.cloud.CloudInviteInfo { *; }
+-keep class com.retailpos.app.cloud.CloudMemberInfo { *; }
+-keep class com.retailpos.app.cloud.CloudResult { *; }
+-keep class com.retailpos.app.cloud.CloudResult$* { *; }
+-keep class com.retailpos.app.cloud.SupabaseClient { *; }
+-keep class com.retailpos.app.cloud.SyncOutboxWriter { *; }
+-keep class com.retailpos.app.domain.SubscriptionSnapshot { *; }

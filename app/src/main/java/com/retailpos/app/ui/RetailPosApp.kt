@@ -8,11 +8,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BarChart
@@ -74,13 +79,28 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
     val context = LocalContext.current
     val store = remember(storeOverride) { storeOverride ?: RetailStoreProvider.provide(context) }
     if ((store as? com.retailpos.app.data.RoomRetailStore)?.isHydrating == true) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+            contentAlignment = Alignment.Center,
+        ) {
             androidx.compose.material3.CircularProgressIndicator()
         }
         return
     }
     if (!store.isPrototypePreview && store.isAppLocked) {
-        AppLockGate(store = store)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+        ) {
+            AppLockGate(store = store)
+        }
         return
     }
     var selectedTab by rememberSaveable { mutableStateOf(MainTab.Shop) }
@@ -118,6 +138,7 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
         bottomBar = {
             if (currentOverlay == null) {
                 val config = LocalConfiguration.current

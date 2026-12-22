@@ -7,6 +7,21 @@ val localProps = Properties().apply {
 }
 val supabaseUrl = (localProps.getProperty("SUPABASE_URL") ?: System.getenv("SUPABASE_URL") ?: "").trim()
 val supabaseAnonKey = (localProps.getProperty("SUPABASE_ANON_KEY") ?: System.getenv("SUPABASE_ANON_KEY") ?: "").trim()
+val allowEmptySupabase = (project.findProperty("allowEmptySupabase") as? String)?.toBoolean() == true
+
+val resolvedVersionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 1
+val resolvedVersionName = (project.findProperty("versionName") as? String)?.takeIf { it.isNotBlank() } ?: "0.4.0"
+
+val releaseStoreFilePath = (localProps.getProperty("RELEASE_STORE_FILE") ?: System.getenv("RELEASE_STORE_FILE") ?: "").trim()
+val releaseStorePassword = (localProps.getProperty("RELEASE_STORE_PASSWORD") ?: System.getenv("RELEASE_STORE_PASSWORD") ?: "").trim()
+val releaseKeyAlias = (localProps.getProperty("RELEASE_KEY_ALIAS") ?: System.getenv("RELEASE_KEY_ALIAS") ?: "").trim()
+val releaseKeyPassword = (localProps.getProperty("RELEASE_KEY_PASSWORD") ?: System.getenv("RELEASE_KEY_PASSWORD") ?: "").trim()
+val releaseStoreFile = releaseStoreFilePath.takeIf { it.isNotBlank() }?.let { file(it) }
+val hasReleaseSigning = releaseStoreFile != null &&
+    releaseStoreFile.exists() &&
+    releaseStorePassword.isNotBlank() &&
+    releaseKeyAlias.isNotBlank() &&
+    releaseKeyPassword.isNotBlank()
 
 plugins {
     id("com.android.application")
@@ -24,8 +39,8 @@ android {
         applicationId = "com.retailpos.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.3.0"
+        versionCode = resolvedVersionCode
+        versionName = resolvedVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "SUPABASE_URL", "\"${supabaseUrl.replace("\"", "\\\"")}\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"${supabaseAnonKey.replace("\"", "\\\"")}\"")
@@ -36,10 +51,24 @@ android {
         buildConfig = true
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -107,4 +136,21 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
     androidTestImplementation("androidx.room:room-testing:$roomVersion")
+}
+
+val verifyReleaseSupabaseConfig = tasks.register("verifyReleaseSupabaseConfig") {
+    doLast {
+        if (!allowEmptySupabase && (supabaseUrl.isBlank() || supabaseAnonKey.isBlank())) {
+            throw GradleException(
+                "Release bundle requires SUPABASE_URL and SUPABASE_ANON_KEY in local.properties or environment. " +
+                    "Pass -PallowEmptySupabase=true only for local or CI smoke builds."
+            )
+        }
+    }
+}
+
+tasks.configureEach {
+    if (name == "bundleRelease") {
+        dependsOn(verifyReleaseSupabaseConfig)
+    }
 }
