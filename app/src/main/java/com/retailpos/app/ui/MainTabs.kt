@@ -168,6 +168,7 @@ private fun SegmentedPillBar(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MyShopTab(
     store: RetailStoreContract,
@@ -192,6 +193,7 @@ fun MyShopTab(
     var distributorPhone by remember { mutableStateOf(localPrefs.getString("distributor_phone", "").orEmpty()) }
     var reorderNotice by remember { mutableStateOf<String?>(null) }
     var globalMatches by remember { mutableStateOf<List<GlobalCatalogEntry>>(emptyList()) }
+    var quickAddEntry by remember { mutableStateOf<GlobalCatalogEntry?>(null) }
 
     LaunchedEffect(store.searchQuery, segment) {
         val q = store.searchQuery.trim()
@@ -205,6 +207,18 @@ fun MyShopTab(
     val pendingList = store.pendingProducts()
     val allItems = store.filteredProducts()
     val lowStock = store.lowStockProducts()
+    val activeShopProducts = store.products.filter { !it.archived }
+    val stockedBarcodes = activeShopProducts
+        .mapNotNull { it.barcode.trim().takeIf(String::isNotEmpty) }
+        .toSet()
+    val stockedNameBrands = activeShopProducts
+        .map { it.name.trim().lowercase() to it.brand.trim().lowercase() }
+        .toSet()
+    val filteredGlobalMatches = globalMatches.filter { entry ->
+        val barcodeTaken = entry.barcode.isNotBlank() && entry.barcode.trim() in stockedBarcodes
+        val nameBrandTaken = (entry.productName.trim().lowercase() to entry.brand.trim().lowercase()) in stockedNameBrands
+        !barcodeTaken && !nameBrandTaken
+    }
     val filteredItems = remember(allItems, filter) {
         when (filter) {
             ShopFilter.All -> allItems
@@ -436,7 +450,7 @@ fun MyShopTab(
                 }
             }
 
-            if (filteredItems.isEmpty() && globalMatches.isEmpty()) {
+            if (filteredItems.isEmpty() && filteredGlobalMatches.isEmpty()) {
                 val hasActiveCatalog = store.products.any { !it.archived }
                 val isEmptyShop = store.searchQuery.isBlank() && !hasActiveCatalog
                 item {
@@ -513,32 +527,59 @@ fun MyShopTab(
                 }
             }
 
-            if (globalMatches.isNotEmpty()) {
-                item { SectionTitle("Global Kirana Catalog", "${globalMatches.size} matches · tap to add") }
-                items(globalMatches, key = { "gc_${it.id}" }) { entry ->
-                    val pricePaise = entry.sellingPricePaise ?: entry.mrpPaise ?: 0L
+            if (filteredGlobalMatches.isNotEmpty()) {
+                item { SectionTitle("Global Kirana Catalog", "${filteredGlobalMatches.size} matches · tap to add") }
+                items(filteredGlobalMatches, key = { "gc_${it.id}" }) { entry ->
+                    val mrpPaise = entry.mrpPaise?.takeIf { it > 0L }
                     SurfaceCard {
-                        ItemRow(
-                            emoji = "",
-                            title = listOf(entry.productName, entry.packSize).filter { it.isNotBlank() }.joinToString(" · "),
-                            subtitle = "${entry.brand.ifBlank { entry.category }} · ${entry.billingUnit}",
-                            trailing = if (pricePaise > 0L) moneyPaise(pricePaise) else "Add"
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { quickAddEntry = entry },
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            store.saveProduct(
-                                id = null,
+                            ProductAvatar(
+                                emoji = "",
+                                size = 44,
                                 name = entry.productName,
-                                brand = entry.brand,
-                                variant = entry.packSize,
-                                barcode = entry.barcode,
-                                sku = "",
-                                mrpPaise = entry.mrpPaise,
-                                unit = entry.billingUnit,
-                                sellingPricePaise = pricePaise.coerceAtLeast(100L),
-                                unitCostPaise = entry.estimatedPurchaseCostPaise ?: (pricePaise * 85L / 100L),
-                                stock = 0.0,
-                                lowStockAt = 5.0,
-                                image = ""
+                                unit = entry.billingUnit
                             )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    listOf(entry.productName, entry.packSize).filter { it.isNotBlank() }.joinToString(" · "),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    "${entry.brand.ifBlank { entry.category }} · ${entry.billingUnit}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Column(
+                                horizontalAlignment = Alignment.End,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                if (mrpPaise != null) {
+                                    Text(
+                                        moneyPaise(mrpPaise),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                StatusTag(
+                                    if (entry.itemType == "LOOSE") "Loose" else "Add",
+                                    if (entry.itemType == "LOOSE") TagTone.Warning else TagTone.Success
+                                )
+                            }
                         }
                     }
                 }
@@ -623,6 +664,139 @@ fun MyShopTab(
                 TextButton(onClick = { showReorderDialog = false }) { Text("Cancel") }
             },
         )
+    }
+
+    val activeQuickAdd = quickAddEntry
+    if (activeQuickAdd != null) {
+        val unit = activeQuickAdd.billingUnit.ifBlank { if (activeQuickAdd.itemType == "LOOSE") "kg" else "pc" }
+        val isLoose = unit in listOf("kg", "g", "L", "ml")
+        val initialMrp = activeQuickAdd.mrpPaise?.takeIf { it > 0L } ?: activeQuickAdd.sellingPricePaise?.takeIf { it > 0L }
+        var sellingInput by remember(activeQuickAdd.id) {
+            mutableStateOf(if (initialMrp != null) formatRupeesInput(initialMrp) else "")
+        }
+        var totalPaidInput by remember(activeQuickAdd.id) { mutableStateOf("") }
+        var openingStockInput by remember(activeQuickAdd.id) {
+            mutableStateOf(if (isLoose) "5" else "10")
+        }
+        var quickAddError by remember(activeQuickAdd.id) { mutableStateOf<String?>(null) }
+
+        ModalBottomSheet(onDismissRequest = { quickAddEntry = null }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = RetailSpacing.screenHorizontal)
+                    .padding(bottom = 28.dp)
+                    .imePadding()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ProductAvatar(
+                        emoji = "",
+                        size = 44,
+                        name = activeQuickAdd.productName,
+                        unit = unit,
+                    )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            activeQuickAdd.productName,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            listOf(activeQuickAdd.brand.ifBlank { activeQuickAdd.category }, activeQuickAdd.packSize)
+                                .filter { it.isNotBlank() }
+                                .joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    StatusTag(unit, if (isLoose) TagTone.Warning else TagTone.Neutral)
+                }
+                OutlinedTextField(
+                    value = sellingInput,
+                    onValueChange = { sellingInput = it; quickAddError = null },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Selling price per $unit (₹)") },
+                    placeholder = { Text(if (initialMrp != null) formatRupeesInput(initialMrp) else "Enter price") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                )
+                OutlinedTextField(
+                    value = openingStockInput,
+                    onValueChange = { openingStockInput = it; quickAddError = null },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Opening stock ($unit)") },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = if (unit == "pc") KeyboardType.Number else KeyboardType.Decimal
+                    ),
+                )
+                OutlinedTextField(
+                    value = totalPaidInput,
+                    onValueChange = { totalPaidInput = it; quickAddError = null },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Total paid to distributor (₹, optional)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                )
+                if (quickAddError != null) {
+                    Text(
+                        quickAddError.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                PrimaryAction("Add to shop stock", Modifier.fillMaxWidth()) {
+                    val sellingPaise = RetailMoney.parseRupeesToPaise(sellingInput)
+                    val stockVal = openingStockInput.toDoubleOrNull()
+                    val totalPaidPaise = if (totalPaidInput.isBlank()) null else RetailMoney.parseRupeesToPaise(totalPaidInput)
+                    when {
+                        sellingPaise == null || sellingPaise <= 0L ->
+                            quickAddError = "Enter a valid selling price greater than ₹0."
+                        stockVal == null || stockVal <= 0.0 ->
+                            quickAddError = "Enter an opening stock greater than 0."
+                        unit == "pc" && !hasValidUnitPrecision(unit, stockVal) ->
+                            quickAddError = "Piece stock must be a whole number."
+                        totalPaidInput.isNotBlank() && (totalPaidPaise == null || totalPaidPaise < 0L) ->
+                            quickAddError = "Enter a valid distributor total or leave blank."
+                        else -> {
+                            val unitCostPaise = if (totalPaidPaise != null && totalPaidPaise > 0L) {
+                                (totalPaidPaise / stockVal).roundToLong()
+                            } else {
+                                0L
+                            }
+                            val saved = store.saveProduct(
+                                id = null,
+                                name = activeQuickAdd.productName,
+                                brand = activeQuickAdd.brand,
+                                variant = activeQuickAdd.packSize,
+                                barcode = activeQuickAdd.barcode,
+                                sku = "",
+                                mrpPaise = activeQuickAdd.mrpPaise ?: sellingPaise,
+                                unit = unit,
+                                sellingPricePaise = sellingPaise,
+                                unitCostPaise = unitCostPaise,
+                                stock = stockVal,
+                                lowStockAt = if (isLoose) 2.0 else 5.0,
+                                image = "",
+                            )
+                            if (saved != null) {
+                                quickAddEntry = null
+                            } else {
+                                quickAddError = "Could not add this item. Check the values and try again."
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     if (reorderNotice != null) {

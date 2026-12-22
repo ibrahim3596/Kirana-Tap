@@ -41,7 +41,7 @@ data class GlobalCatalogEntry(
 
 /**
  * Read-only repository backed by the pre-indexed `global_catalog.sqlite.gz` asset.
- * Decompresses once to `context.getDatabasePath("global_catalog.db")` on `Dispatchers.IO`.
+ * Decompresses once to `context.getDatabasePath("global_catalog_v2.db")` on `Dispatchers.IO`.
  * Never touches `RetailPosDatabase` or its Supabase outbox sync tables.
  */
 class GlobalCatalogRepository(
@@ -60,6 +60,14 @@ class GlobalCatalogRepository(
         initMutex.withLock {
             db?.takeIf { it.isOpen }?.let { return@withLock it }
             val targetFile = dbFileOverride ?: context.getDatabasePath(DB_NAME)
+            if (dbFileOverride == null) {
+                listOf(LEGACY_DB_NAME, "$LEGACY_DB_NAME-wal", "$LEGACY_DB_NAME-shm", "$LEGACY_DB_NAME.tmp").forEach { oldName ->
+                    val oldFile = context.getDatabasePath(oldName)
+                    if (oldFile.exists()) {
+                        runCatching { oldFile.delete() }
+                    }
+                }
+            }
             if (!targetFile.exists() || targetFile.length() == 0L) {
                 targetFile.parentFile?.mkdirs()
                 val tmpFile = File(targetFile.parentFile, "$DB_NAME.tmp")
@@ -260,28 +268,53 @@ class GlobalCatalogRepository(
             append(
                 """
                 ORDER BY
-                    CASE WHEN product_name LIKE ? THEN 0
-                         WHEN search_aliases_en_hi LIKE ? THEN 1
+                    CASE WHEN LOWER(product_name) = LOWER(?) THEN 0
+                         WHEN source = 'KIRANA_LOOSE_STAPLE' THEN 1
+                         WHEN LOWER(product_name) LIKE LOWER(?) THEN 2
+                         WHEN LOWER(search_aliases_en_hi) = LOWER(?) OR LOWER(search_aliases_en_hi) LIKE LOWER(?) THEN 2
+                         WHEN LOWER(search_aliases_en_hi) LIKE LOWER(?) THEN 3
+                         ELSE 4 END,
+                    CASE WHEN mrp_paise > 0 THEN 0 ELSE 1 END,
+                    CASE WHEN COALESCE(pack_size, '') != '' AND COALESCE(brand, '') != '' THEN 0
+                         WHEN COALESCE(pack_size, '') != '' OR COALESCE(brand, '') != '' THEN 1
                          ELSE 2 END,
-                    LENGTH(product_name) ASC
+                    product_name COLLATE NOCASE ASC
                 LIMIT ?
                 """.trimIndent()
             )
         }
+        val queryLimit = (limit * 2).coerceAtLeast(limit)
         val args = buildList {
             add(like)
             add(like)
             add(like)
             if (itemType != null) add(itemType)
+            add(q)
             add(prefix)
-            add(like)
-            add(limit.toString())
+            add(q)
+            add(prefix)
+            add("%,$q%")
+            add(queryLimit.toString())
         }.toTypedArray()
 
-        database.rawQuery(sql, args).use { cursor ->
+        val rawResults = database.rawQuery(sql, args).use { cursor ->
             buildList {
                 while (cursor.moveToNext()) {
                     add(cursor.toEntry())
+                }
+            }
+        }
+        val seen = HashSet<Triple<String, String, String>>()
+        buildList {
+            for (entry in rawResults) {
+                val key = Triple(
+                    entry.productName.trim().lowercase(),
+                    entry.brand.trim().lowercase(),
+                    entry.packSize.trim().lowercase(),
+                )
+                if (seen.add(key)) {
+                    add(entry)
+                    if (size >= limit) break
                 }
             }
         }
@@ -388,7 +421,8 @@ class GlobalCatalogRepository(
 
     companion object {
         private const val TAG = "GlobalCatalogRepo"
-        const val DB_NAME = "global_catalog.db"
+        private const val LEGACY_DB_NAME = "global_catalog.db"
+        const val DB_NAME = "global_catalog_v2.db"
         const val RAW_ASSET_PATH = "catalog/global_catalog.sqlite"
         const val ASSET_PATH = "catalog/global_catalog.sqlite.gz"
 
