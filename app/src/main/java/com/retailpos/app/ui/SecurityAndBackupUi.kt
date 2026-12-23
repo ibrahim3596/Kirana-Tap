@@ -87,7 +87,10 @@ fun AppLockSettingsDialog(
     onMessage: (String) -> Unit
 ) {
     val activity = findFragmentActivity(LocalContext.current)
-    var mode by remember { mutableStateOf("Toggle") } // Toggle, ChangePin, DeviceReset
+    val needsInitialPin = !store.pinConfigured
+    var mode by remember(store.pinConfigured) {
+        mutableStateOf(if (needsInitialPin) "Set PIN" else "Toggle")
+    }
     var currentPin by remember { mutableStateOf("") }
     var newPin by remember { mutableStateOf("") }
     var deviceVerified by remember { mutableStateOf(false) }
@@ -99,21 +102,37 @@ fun AppLockSettingsDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    if (store.appLockEnabled) "App lock is currently ON at startup." else "App lock is currently OFF for faster billing.",
+                    when {
+                        needsInitialPin -> "Set a 4-digit owner PIN to turn on App Lock."
+                        store.appLockEnabled -> "App lock is currently ON at startup."
+                        else -> "App lock is currently OFF for faster billing."
+                    },
                     style = MaterialTheme.typography.bodyMedium
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("Toggle", "Change PIN").forEach { option ->
-                        if (mode == option) Button(onClick = { mode = option; error = null }) { Text(option) }
-                        else OutlinedButton(onClick = { mode = option; error = null }) { Text(option) }
+                if (!needsInitialPin) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("Toggle", "Change PIN").forEach { option ->
+                            if (mode == option) Button(onClick = { mode = option; error = null }) { Text(option) }
+                            else OutlinedButton(onClick = { mode = option; error = null }) { Text(option) }
+                        }
                     }
                 }
                 when (mode) {
+                    "Set PIN" -> {
+                        FormField(
+                            "New 4-digit PIN",
+                            newPin,
+                            { newPin = it.filter(Char::isDigit).take(4); error = null },
+                            "••••",
+                            numeric = true,
+                            secure = true
+                        )
+                    }
                     "Toggle" -> {
                         FormField(
                             "Confirm 4-digit PIN",
                             currentPin,
-                            { currentPin = it.filter(Char::isDigit).take(4) },
+                            { currentPin = it.filter(Char::isDigit).take(4); error = null },
                             "••••",
                             numeric = true,
                             secure = true
@@ -123,7 +142,7 @@ fun AppLockSettingsDialog(
                         FormField(
                             "Current 4-digit PIN",
                             currentPin,
-                            { currentPin = it.filter(Char::isDigit).take(4) },
+                            { currentPin = it.filter(Char::isDigit).take(4); error = null },
                             "••••",
                             numeric = true,
                             secure = true
@@ -131,7 +150,7 @@ fun AppLockSettingsDialog(
                         FormField(
                             "New 4-digit PIN",
                             newPin,
-                            { newPin = it.filter(Char::isDigit).take(4) },
+                            { newPin = it.filter(Char::isDigit).take(4); error = null },
                             "••••",
                             numeric = true,
                             secure = true
@@ -141,14 +160,14 @@ fun AppLockSettingsDialog(
                         FormField(
                             "New 4-digit PIN",
                             newPin,
-                            { newPin = it.filter(Char::isDigit).take(4) },
+                            { newPin = it.filter(Char::isDigit).take(4); error = null },
                             "••••",
                             numeric = true,
                             secure = true
                         )
                     }
                 }
-                if (activity != null && BiometricUnlockHelper.canUseDeviceUnlock(activity) && mode != "DeviceReset") {
+                if (!needsInitialPin && activity != null && BiometricUnlockHelper.canUseDeviceUnlock(activity) && mode != "DeviceReset") {
                     TextButton(
                         onClick = {
                             BiometricUnlockHelper.promptDeviceUnlock(
@@ -172,13 +191,25 @@ fun AppLockSettingsDialog(
             TextButton(
                 onClick = {
                     when (mode) {
+                        "Set PIN" -> {
+                            if (!PinHasher.isValidFourDigitPin(newPin)) {
+                                error = "Enter a 4-digit numeric PIN."
+                            } else if (store.configureOwnerPin(store.ownerPhone, newPin) &&
+                                store.setAppLockEnabled(true, newPin)
+                            ) {
+                                onDismiss()
+                                onMessage("Owner PIN saved and app lock turned on.")
+                            } else {
+                                error = "Could not save PIN. Please try again."
+                            }
+                        }
                         "Toggle" -> {
                             val target = !store.appLockEnabled
                             if (store.setAppLockEnabled(target, currentPin)) {
                                 onDismiss()
                                 onMessage(if (target) "App lock enabled. KiranaTap will ask for your PIN on launch." else "App lock turned off.")
                             } else {
-                                error = "Enter your valid 4-digit owner PIN."
+                                error = "Incorrect owner PIN. Tap 'Change PIN' to reset with your phone lock."
                             }
                         }
                         "Change PIN" -> {
@@ -204,6 +235,7 @@ fun AppLockSettingsDialog(
             ) {
                 Text(
                     when (mode) {
+                        "Set PIN" -> "Save & Turn On"
                         "Toggle" -> if (store.appLockEnabled) "Turn off lock" else "Turn on lock"
                         else -> "Save PIN"
                     }

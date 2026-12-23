@@ -306,4 +306,13 @@ class DomainPoliciesTest {
         assertEquals(null, RetailMoney.quantityFromAmountPaise(0L, 9800L))
         assertEquals(null, RetailMoney.quantityFromAmountPaise(5000L, 0L))
     }
+
+    @Test
+    fun additiveLooseQuantityAndAdjustDeltaAvoidFloatDrift() {
+        assertEquals(3.25, RetailUnits.addLooseQuantity(3.0, 0.25), 0.0)
+        assertEquals(0.3, RetailUnits.addLooseQuantity(0.1, 0.2), 0.0)
+        assertEquals(-1.0, RetailUnits.adjustDelta(3.0, 4.0), 0.0)
+        assertEquals(0.25, RetailUnits.adjustDelta(1.25, 1.0), 0.0)
+        assertEquals(-0.1, RetailUnits.adjustDelta(0.2, 0.3), 0.0)
+    }
 }

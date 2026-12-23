@@ -116,7 +116,7 @@ private enum class SalesSegment(val label: String) {
 }
 
 @Composable
-private fun SegmentedPillBar(
+internal fun SegmentedPillBar(
     labels: List<String>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
@@ -844,6 +844,7 @@ fun MakeBillTab(
     var showSearch by remember { mutableStateOf(false) }
     var billSearchQuery by rememberSaveable { mutableStateOf("") }
     var showLooseSheet by remember { mutableStateOf(false) }
+    var initialLoosePickerProduct by remember { mutableStateOf<DemoProduct?>(null) }
     var showDiscount by remember { mutableStateOf(false) }
     var showUpiSheet by remember { mutableStateOf(false) }
     var showUdhaarSheet by remember { mutableStateOf(false) }
@@ -1030,9 +1031,14 @@ fun MakeBillTab(
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
                                     ) { Text("−") }
                                     TextButton(onClick = {
-                                        quantityEditorProductId = product.id
-                                        quantityEditorValue = quantityLabel(line.quantity)
-                                        quantityDialogError = null
+                                        if (product.isLoose || product.unit in listOf("kg", "g", "L", "ml")) {
+                                            initialLoosePickerProduct = product
+                                            showLooseSheet = true
+                                        } else {
+                                            quantityEditorProductId = product.id
+                                            quantityEditorValue = quantityLabel(line.quantity)
+                                            quantityDialogError = null
+                                        }
                                     }) {
                                         Text("${quantityLabel(line.quantity)} ${product.unit}", fontWeight = FontWeight.Bold)
                                     }
@@ -1041,28 +1047,59 @@ fun MakeBillTab(
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
                                     ) { Text("+") }
                                 }
-                                if (product.unit == "kg" || product.unit == "L") {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        listOf("0.25", "0.5", "1", "2").forEach { preset ->
-                                            val q = preset.toDouble()
-                                            val selected = line.quantity == q
-                                            val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-                                            val marigoldBg = if (isDark) Color(0xFF451A03) else RetailPalette.MarigoldContainer
-                                            val marigoldFg = if (isDark) Color(0xFFFFB547) else RetailPalette.Marigold
+                                if (product.isLoose || product.unit in listOf("kg", "g", "L", "ml")) {
+                                    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+                                    val marigoldBg = if (isDark) Color(0xFF451A03) else RetailPalette.MarigoldContainer
+                                    val marigoldFg = if (isDark) Color(0xFFFFB547) else RetailPalette.Marigold
+                                    val addPresets = when (product.unit) {
+                                        "kg" -> listOf("+250g" to 0.25, "+500g" to 0.5, "+1kg" to 1.0, "+2kg" to 2.0)
+                                        "L" -> listOf("+250ml" to 0.25, "+500ml" to 0.5, "+1L" to 1.0, "+2L" to 2.0)
+                                        else -> listOf("+100" to 100.0, "+250" to 250.0, "+500" to 500.0)
+                                    }
+                                    Row(
+                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        addPresets.forEach { (label, delta) ->
                                             Surface(
-                                                onClick = { store.setCartQuantity(product.id, q) },
+                                                onClick = {
+                                                    val nextQty = com.retailpos.app.domain.RetailUnits.addLooseQuantity(line.quantity, delta)
+                                                    store.setCartQuantity(product.id, nextQty)
+                                                },
                                                 shape = CircleShape,
-                                                color = if (selected) marigoldFg else marigoldBg,
+                                                color = marigoldBg,
                                                 border = BorderStroke(1.dp, marigoldFg)
                                             ) {
                                                 Text(
-                                                    preset,
+                                                    label,
                                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     fontWeight = FontWeight.SemiBold,
-                                                    color = if (selected) (if (isDark) Color(0xFF1F1200) else Color.White) else marigoldFg
+                                                    color = marigoldFg,
+                                                    maxLines = 1,
+                                                    softWrap = false,
                                                 )
                                             }
+                                        }
+                                        Surface(
+                                            onClick = {
+                                                initialLoosePickerProduct = product
+                                                showLooseSheet = true
+                                            },
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.surface,
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+                                        ) {
+                                            Text(
+                                                "₹",
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                            )
                                         }
                                     }
                                 }
@@ -1430,13 +1467,20 @@ fun MakeBillTab(
 
     // Loose Items Picker Modal (2-Mode: Weight/Volume & By Amount ₹)
     if (showLooseSheet) {
-        var selectedLooseProduct by remember { mutableStateOf<DemoProduct?>(null) }
+        var selectedLooseProduct by remember(initialLoosePickerProduct?.id) {
+            mutableStateOf(initialLoosePickerProduct)
+        }
         var looseMode by remember { mutableStateOf(0) } // 0 = Weight/Volume, 1 = Amount (₹)
         var customQtyInput by remember(selectedLooseProduct?.id) { mutableStateOf("") }
         var customAmountInput by remember(selectedLooseProduct?.id) { mutableStateOf("") }
         var loosePickerError by remember(selectedLooseProduct?.id, looseMode) { mutableStateOf<String?>(null) }
 
-        ModalBottomSheet(onDismissRequest = { showLooseSheet = false }) {
+        ModalBottomSheet(
+            onDismissRequest = {
+                showLooseSheet = false
+                initialLoosePickerProduct = null
+            },
+        ) {
             val looseItems = store.products.filter { !it.archived && (it.isLoose || it.unit in listOf("kg", "g", "L", "ml")) }
             Column(
                 modifier = Modifier

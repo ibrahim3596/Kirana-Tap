@@ -80,6 +80,7 @@ sealed interface RazorpayCheckoutEvent {
     data class Error(
         val code: Int,
         val description: String,
+        val title: String = "Payment not completed",
     ) : RazorpayCheckoutEvent
 }
 
@@ -391,10 +392,33 @@ fun CloudAccountSyncCard(
                 }
 
                 if (!embeddedInSheet) {
-                    PrimaryAction("Sync now", Modifier.fillMaxWidth(), enabled = !state.isBusy) {
-                        scope.launch {
-                            val res = coordinator.syncNow()
-                            if (res is CloudResult.Success) onSyncApplied?.invoke()
+                    var sheetSyncing by remember { mutableStateOf(false) }
+                    Button(
+                        onClick = {
+                            if (sheetSyncing || state.isBusy) return@Button
+                            sheetSyncing = true
+                            scope.launch {
+                                try {
+                                    val res = coordinator.syncNow()
+                                    if (res is CloudResult.Success) onSyncApplied?.invoke()
+                                } finally {
+                                    sheetSyncing = false
+                                }
+                            }
+                        },
+                        enabled = !sheetSyncing && !state.isBusy,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        if (sheetSyncing || state.isBusy) {
+                            androidx.compose.material3.CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                            )
+                            androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
+                            Text("Syncing…")
+                        } else {
+                            Text("Sync now")
                         }
                     }
                 }

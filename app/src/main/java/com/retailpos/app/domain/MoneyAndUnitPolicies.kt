@@ -94,6 +94,20 @@ object RetailUnits {
         return String.format(Locale.ROOT, "%.3f", value).trimEnd('0').trimEnd('.')
     }
 
+    /** Adds `delta` to `current` using BigDecimal HALF_UP rounding to 3 decimals (zero float drift). */
+    fun addLooseQuantity(current: Double, delta: Double): Double =
+        BigDecimal.valueOf(current)
+            .add(BigDecimal.valueOf(delta))
+            .setScale(3, RoundingMode.HALF_UP)
+            .toDouble()
+
+    /** Computes `targetCount - currentStock` using BigDecimal HALF_UP rounding to 3 decimals. */
+    fun adjustDelta(targetCount: Double, currentStock: Double): Double =
+        BigDecimal.valueOf(targetCount)
+            .subtract(BigDecimal.valueOf(currentStock))
+            .setScale(3, RoundingMode.HALF_UP)
+            .toDouble()
+
     fun isValidRetailBarcode(value: String): Boolean {
         val barcode = value.trim()
         if (barcode.length !in validBarcodeLengths || !barcode.all { it in '0'..'9' }) return false

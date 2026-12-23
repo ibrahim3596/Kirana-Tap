@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -102,6 +103,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.retailpos.app.security.BackupCryptoCodec
 import com.retailpos.app.security.BackupFormatException
+import com.retailpos.app.ui.theme.RetailPalette
 import com.retailpos.app.share.BillShareFormatter
 import com.retailpos.app.share.BluetoothThermalPrinterHelper
 import com.retailpos.app.share.EscPosReceiptEncoder
@@ -732,6 +734,7 @@ internal fun FormField(
             visualTransformation = if (secure) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(
                 keyboardType = when {
+                    secure && (numeric || wholeNumber) -> KeyboardType.NumberPassword
                     secure -> KeyboardType.Password
                     phoneInput -> KeyboardType.Phone
                     wholeNumber -> KeyboardType.Number
@@ -847,12 +850,20 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
     val isLinked = cloudState?.linkedShop != null
     val evaluation = cloudState?.entitlement()
         ?: com.retailpos.app.domain.SubscriptionPolicy.evaluate(null, System.currentTimeMillis())
+    val activePlanLabel = when (cloudState?.subscription?.planCode) {
+        com.retailpos.app.domain.SubscriptionPlan.Annual1999.code -> "Annual · Active"
+        com.retailpos.app.domain.SubscriptionPlan.Monthly199.code -> "Monthly · Active"
+        else -> "Active"
+    }
     val (planBadge, planTone) = when (evaluation.state) {
         com.retailpos.app.domain.EntitlementState.Trial -> "Trial · ${evaluation.daysRemaining}d left" to TagTone.Neutral
-        com.retailpos.app.domain.EntitlementState.Active -> "Active" to TagTone.Success
+        com.retailpos.app.domain.EntitlementState.Active -> activePlanLabel to TagTone.Success
         com.retailpos.app.domain.EntitlementState.GracePeriod -> "Grace Period" to TagTone.Warning
         com.retailpos.app.domain.EntitlementState.SoftExpired -> "Sync Paused" to TagTone.Danger
     }
+
+    var isSyncing by remember { mutableStateOf(false) }
+    var checkoutLoadingPlan by remember { mutableStateOf<String?>(null) }
 
     var activeSheet by remember { mutableStateOf<SettingsSheet?>(null) }
     var cloudBannerMessage by remember { mutableStateOf<String?>(null) }
@@ -930,6 +941,7 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
 
     val startPlanCheckout: (String) -> Unit = { planCode ->
         when {
+            checkoutLoadingPlan != null -> Unit
             store.isPrototypePreview -> {
                 noticeTitle = "Preview only"
                 notice = "Subscription checkout is disabled in preview mode. Offline billing is always free."
@@ -943,55 +955,60 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
                 activeSheet = SettingsSheet.CloudSync
             }
             else -> {
+                checkoutLoadingPlan = planCode
                 coroutineScope.launch {
-                    when (val res = coordinator.startSubscriptionCheckout(planCode)) {
-                        is com.retailpos.app.cloud.CloudResult.Success<*> -> {
-                            val checkout = res.value as com.retailpos.app.cloud.SubscriptionCheckoutResponse
-                            val activity = context as? android.app.Activity
-                            if (activity != null && checkout.keyId.isNotBlank() && checkout.subscriptionId.isNotBlank()) {
-                                val openedNative = runCatching {
-                                    val rzp = com.razorpay.Checkout()
-                                    rzp.setKeyID(checkout.keyId)
-                                    val options = org.json.JSONObject().apply {
-                                        put("subscription_id", checkout.subscriptionId)
-                                        put("name", "KiranaTap")
-                                        put(
-                                            "description",
-                                            if (checkout.planCode == "annual_1999") "Shop Annual (₹1,999/yr)" else "Shop Standard (₹199/mo)"
-                                        )
-                                        put("theme.color", "#057A55")
-                                        val prefill = org.json.JSONObject().apply {
-                                            if (cloudState.session.email.isNotBlank()) put("email", cloudState.session.email)
-                                            if (cloudState.session.phone.isNotBlank()) put("contact", cloudState.session.phone)
+                    try {
+                        when (val res = coordinator.startSubscriptionCheckout(planCode)) {
+                            is com.retailpos.app.cloud.CloudResult.Success<*> -> {
+                                val checkout = res.value as com.retailpos.app.cloud.SubscriptionCheckoutResponse
+                                val activity = context as? android.app.Activity
+                                if (activity != null && checkout.keyId.isNotBlank() && checkout.subscriptionId.isNotBlank()) {
+                                    val openedNative = runCatching {
+                                        val rzp = com.razorpay.Checkout()
+                                        rzp.setKeyID(checkout.keyId)
+                                        val options = org.json.JSONObject().apply {
+                                            put("subscription_id", checkout.subscriptionId)
+                                            put("name", "KiranaTap")
+                                            put(
+                                                "description",
+                                                if (checkout.planCode == "annual_1999") "Shop Annual (₹1,999/yr)" else "Shop Standard (₹199/mo)"
+                                            )
+                                            put("theme.color", "#057A55")
+                                            val prefill = org.json.JSONObject().apply {
+                                                if (cloudState.session.email.isNotBlank()) put("email", cloudState.session.email)
+                                                if (cloudState.session.phone.isNotBlank()) put("contact", cloudState.session.phone)
+                                            }
+                                            if (prefill.length() > 0) put("prefill", prefill)
                                         }
-                                        if (prefill.length() > 0) put("prefill", prefill)
-                                    }
-                                    rzp.open(activity, options)
-                                    true
-                                }.getOrDefault(false)
-                                if (openedNative) return@launch
-                            }
-                            if (checkout.shortUrl.isNotBlank()) {
-                                runCatching {
-                                    context.startActivity(
-                                        android.content.Intent(
-                                            android.content.Intent.ACTION_VIEW,
-                                            android.net.Uri.parse(checkout.shortUrl)
-                                        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    )
-                                }.onFailure {
-                                    noticeTitle = "Checkout link ready"
-                                    notice = "Open this Razorpay link to complete your subscription: ${checkout.shortUrl}"
+                                        rzp.open(activity, options)
+                                        true
+                                    }.getOrDefault(false)
+                                    if (openedNative) return@launch
                                 }
-                            } else {
+                                if (checkout.shortUrl.isNotBlank()) {
+                                    runCatching {
+                                        context.startActivity(
+                                            android.content.Intent(
+                                                android.content.Intent.ACTION_VIEW,
+                                                android.net.Uri.parse(checkout.shortUrl)
+                                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    }.onFailure {
+                                        noticeTitle = "Checkout link ready"
+                                        notice = "Open this Razorpay link to complete your subscription: ${checkout.shortUrl}"
+                                    }
+                                } else {
+                                    noticeTitle = "Subscription checkout"
+                                    notice = "Unable to open Razorpay checkout on this device."
+                                }
+                            }
+                            is com.retailpos.app.cloud.CloudResult.Error -> {
                                 noticeTitle = "Subscription checkout"
-                                notice = "Unable to open Razorpay checkout on this device."
+                                notice = res.message
                             }
                         }
-                        is com.retailpos.app.cloud.CloudResult.Error -> {
-                            noticeTitle = "Subscription checkout"
-                            notice = res.message
-                        }
+                    } finally {
+                        checkoutLoadingPlan = null
                     }
                 }
             }
@@ -1019,7 +1036,7 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
                     }
                 }
                 is com.retailpos.app.cloud.RazorpayCheckoutEvent.Error -> {
-                    noticeTitle = "Payment not completed"
+                    noticeTitle = event.title
                     notice = event.description
                 }
             }
@@ -1085,19 +1102,42 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
             ) {
                 SecondaryAction("Edit shop", Modifier.weight(1f), onClick = onShopProfile)
                 if (isSignedIn && isLinked && coordinator != null) {
-                    PrimaryAction("Sync now", Modifier.weight(1f)) {
-                        coroutineScope.launch {
-                            when (val res = coordinator.syncNow()) {
-                                is com.retailpos.app.cloud.CloudResult.Success -> {
-                                    store.refreshFromStore()
-                                    noticeTitle = "Cloud sync"
-                                    notice = res.value
-                                }
-                                is com.retailpos.app.cloud.CloudResult.Error -> {
-                                    noticeTitle = "Cloud sync"
-                                    notice = res.message
+                    Button(
+                        onClick = {
+                            if (isSyncing) return@Button
+                            isSyncing = true
+                            coroutineScope.launch {
+                                try {
+                                    when (val res = coordinator.syncNow()) {
+                                        is com.retailpos.app.cloud.CloudResult.Success -> {
+                                            store.refreshFromStore()
+                                            noticeTitle = "Cloud sync"
+                                            notice = res.value
+                                        }
+                                        is com.retailpos.app.cloud.CloudResult.Error -> {
+                                            noticeTitle = "Cloud sync"
+                                            notice = res.message
+                                        }
+                                    }
+                                } finally {
+                                    isSyncing = false
                                 }
                             }
+                        },
+                        enabled = !isSyncing,
+                        modifier = Modifier.weight(1f).heightIn(min = RetailSpacing.actionHeight),
+                        shape = RoundedCornerShape(RetailRadii.field),
+                    ) {
+                        if (isSyncing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Syncing…", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                        } else {
+                            Text("Sync now", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                         }
                     }
                 } else {
@@ -1271,7 +1311,20 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
                                 if (isMonthlyActive) {
                                     StatusTag("Current plan · ${evaluation.daysRemaining}d remaining", TagTone.Success)
                                 } else {
-                                    SecondaryAction("₹199/month", Modifier.fillMaxWidth()) { startPlanCheckout("monthly_199") }
+                                    OutlinedButton(
+                                        onClick = { startPlanCheckout("monthly_199") },
+                                        enabled = checkoutLoadingPlan == null,
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = RetailSpacing.actionHeight),
+                                        shape = RoundedCornerShape(RetailRadii.field),
+                                    ) {
+                                        if (checkoutLoadingPlan == "monthly_199") {
+                                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                            Spacer(Modifier.width(8.dp))
+                                            Text("Opening checkout…", fontWeight = FontWeight.SemiBold)
+                                        } else {
+                                            Text("₹199/month", fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1295,7 +1348,24 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
                                 StatusTag("Current plan · ${evaluation.daysRemaining}d remaining", TagTone.Success)
                             } else {
                                 val annualCta = if (isMonthlyActive) "Upgrade to Annual · Save ₹389" else "₹1,999/year"
-                                PrimaryAction(annualCta, Modifier.fillMaxWidth()) { startPlanCheckout("annual_1999") }
+                                Button(
+                                    onClick = { startPlanCheckout("annual_1999") },
+                                    enabled = checkoutLoadingPlan == null,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = RetailSpacing.actionHeight),
+                                    shape = RoundedCornerShape(RetailRadii.field),
+                                ) {
+                                    if (checkoutLoadingPlan == "annual_1999") {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                            color = MaterialTheme.colorScheme.onPrimary,
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Opening checkout…", fontWeight = FontWeight.SemiBold)
+                                    } else {
+                                        Text(annualCta, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
                             }
                         }
                         Text(
@@ -3442,37 +3512,101 @@ fun CustomerDetailPage(store: RetailStoreContract, customerId: String, onBack: (
 }
 
 @Composable
-fun StockReceivePage(store: RetailStoreContract, productId: String?, onBack: () -> Unit, onSaved: () -> Unit) {
-    val initial = remember(productId) { productId?.let { store.product(it) } ?: store.products.firstOrNull { !it.pendingSetup } }
-    var selectedId by remember(productId) { mutableStateOf(initial?.id.orEmpty()) }
-    var quantity by remember { mutableStateOf("") }
-    var totalCost by remember { mutableStateOf("") }
-    var sellingPrice by remember { mutableStateOf(initial?.sellingPricePaise?.let(::formatRupeesInput) ?: "") }
-    var error by remember { mutableStateOf<String?>(null) }
-    val product = store.product(selectedId)
-    OverlayFrame("Receive stock", "Enter the total purchase cost for this batch", onBack) {
+private fun SearchableProductPicker(
+    store: RetailStoreContract,
+    selectedProduct: DemoProduct?,
+    onSelect: (DemoProduct) -> Unit,
+    onClear: () -> Unit,
+    excludePending: Boolean = false,
+) {
+    var query by remember { mutableStateOf("") }
+    if (selectedProduct != null) {
+        SurfaceCard {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ProductAvatar(selectedProduct.image, size = 40, name = selectedProduct.name, unit = selectedProduct.unit)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(selectedProduct.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        "Current stock: ${quantityLabel(selectedProduct.stock)} ${selectedProduct.unit}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                TextButton(onClick = onClear) { Text("Change") }
+            }
+        }
+    } else {
+        val activeProducts = store.filteredProducts(query).filter { !it.archived && (!excludePending || !it.pendingSetup) }
         SurfaceCard {
             Text("Select product", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            store.filteredProducts().forEach { item ->
-                Row(modifier = Modifier.fillMaxWidth().selectable(selected = selectedId == item.id, role = Role.RadioButton, onClick = {
-                    selectedId = item.id
-                    sellingPrice = formatRupeesInput(item.sellingPricePaise)
-                }).heightIn(min = 48.dp).padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = selectedId == item.id, onClick = null)
-                    Text(item.name)
+            SearchField(query, { query = it }, "Search products")
+            if (activeProducts.isEmpty()) {
+                Text(
+                    "No matching active products.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                activeProducts.take(25).forEach { item ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelect(item) }
+                            .heightIn(min = 48.dp)
+                            .padding(vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(item.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                "${quantityLabel(item.stock)} ${item.unit}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Text("Select", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                    }
+                    ListDivider()
                 }
             }
         }
+    }
+}
+
+@Composable
+fun StockReceivePage(store: RetailStoreContract, productId: String?, onBack: () -> Unit, onSaved: () -> Unit) {
+    var selectedId by remember(productId) { mutableStateOf(productId.orEmpty()) }
+    var quantity by remember { mutableStateOf("") }
+    var totalCost by remember { mutableStateOf("") }
+    var sellingPrice by remember(selectedId) {
+        mutableStateOf(store.product(selectedId)?.sellingPricePaise?.let(::formatRupeesInput) ?: "")
+    }
+    var error by remember { mutableStateOf<String?>(null) }
+    val product = selectedId.takeIf { it.isNotBlank() }?.let { store.product(it) }
+    OverlayFrame("Receive stock", "Enter the total purchase cost for this batch", onBack) {
+        SearchableProductPicker(
+            store = store,
+            selectedProduct = product,
+            onSelect = { item ->
+                selectedId = item.id
+                sellingPrice = formatRupeesInput(item.sellingPricePaise)
+                error = null
+            },
+            onClear = { selectedId = "" },
+            excludePending = true,
+        )
         if (product != null) SurfaceCard {
-            ProductAvatar(product.image)
-            Text(product.name, fontWeight = FontWeight.Bold)
-            Text("Current stock: ${quantityLabel(product.stock)} ${product.unit}", color = MaterialTheme.colorScheme.onSurfaceVariant)
             FormField("Quantity purchased (${product.unit})", quantity, { quantity = it }, numeric = true)
             FormField("Total amount paid (₹)", totalCost, { totalCost = it }, "For this batch", numeric = true)
             FormField("Selling price per ${product.unit} (₹)", sellingPrice, { sellingPrice = it }, numeric = true)
         }
         if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
-        PrimaryAction("Add stock", Modifier.fillMaxWidth()) {
+        PrimaryAction("Add stock", Modifier.fillMaxWidth(), enabled = product != null) {
             val qty = quantity.toDoubleOrNull()
             val batchCost = rupeesToPaise(totalCost)
             val price = rupeesToPaise(sellingPrice)
@@ -3490,41 +3624,187 @@ fun StockReceivePage(store: RetailStoreContract, productId: String?, onBack: () 
 
 @Composable
 fun StockAdjustPage(store: RetailStoreContract, productId: String?, onBack: () -> Unit, onSaved: () -> Unit) {
-    val product = remember(productId) { productId?.let { store.product(it) } ?: store.products.firstOrNull() }
-    var quantity by remember { mutableStateOf("1") }
-    var direction by remember { mutableStateOf("Decrease") }
-    var reason by remember { mutableStateOf("Physical count correction") }
+    var selectedId by remember(productId) { mutableStateOf(productId.orEmpty()) }
+    val product = selectedId.takeIf { it.isNotBlank() }?.let { store.product(it) }
+    var mode by remember { mutableStateOf("Set count") } // "Set count", "Add", "Remove"
+    var quantity by remember(selectedId, mode) {
+        mutableStateOf(
+            if (mode == "Set count" && product != null) quantityLabel(product.stock)
+            else ""
+        )
+    }
+    val reasonsForMode: (String) -> List<String> = { m ->
+        when (m) {
+            "Add" -> listOf("Found stock", "Return / Bonus", "Count fix")
+            "Remove" -> listOf("Damaged / Expired", "Spilled / Loss", "Personal use", "Count fix")
+            else -> listOf("Physical count", "Shrinkage / Loss", "Opening balance")
+        }
+    }
+    var reason by remember(mode) { mutableStateOf(reasonsForMode(mode).first()) }
     var error by remember { mutableStateOf<String?>(null) }
-    OverlayFrame("Adjust stock", "Correct a count with a reason", onBack) {
-        SurfaceCard {
-            if (product != null) {
-                ProductAvatar(product.image)
-                Text(product.name, fontWeight = FontWeight.Bold)
-                Text("Current stock: ${quantityLabel(product.stock)} ${product.unit}")
+
+    val parsedQty = quantity.toDoubleOrNull()?.takeIf { it.isFinite() }
+    val delta: Double = if (product != null && parsedQty != null) {
+        when (mode) {
+            "Set count" -> com.retailpos.app.domain.RetailUnits.adjustDelta(parsedQty, product.stock)
+            "Add" -> parsedQty
+            else -> -parsedQty
+        }
+    } else 0.0
+    val nextStock: Double? = if (product != null && parsedQty != null) {
+        com.retailpos.app.domain.RetailUnits.addLooseQuantity(product.stock, delta)
+    } else null
+
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val removeColor = if (isDark) Color(0xFFFCA5A5) else RetailPalette.Danger
+    val addColor = MaterialTheme.colorScheme.primary
+
+    OverlayFrame("Adjust stock", "Correct a count with a clear reason", onBack) {
+        SearchableProductPicker(
+            store = store,
+            selectedProduct = product,
+            onSelect = { item ->
+                selectedId = item.id
+                error = null
+            },
+            onClear = { selectedId = "" },
+        )
+        if (product != null) {
+            val step = if (product.unit == "kg" || product.unit == "L") 0.5 else if (product.unit == "pc") 1.0 else 100.0
+            val quickChips = when (product.unit) {
+                "kg", "L" -> listOf(0.25, 0.5, 1.0, 2.0, 5.0)
+                "pc" -> listOf(1.0, 5.0, 10.0, 20.0)
+                else -> listOf(100.0, 250.0, 500.0, 1000.0)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (direction == "Increase") Button(onClick = { direction = "Increase" }) { Text("Increase") }
-                else OutlinedButton(onClick = { direction = "Increase" }) { Text("Increase") }
-                if (direction == "Decrease") Button(onClick = { direction = "Decrease" }) { Text("Decrease") }
-                else OutlinedButton(onClick = { direction = "Decrease" }) { Text("Decrease") }
+            SurfaceCard {
+                SegmentedPillBar(
+                    labels = listOf("Set count", "Add", "Remove"),
+                    selectedIndex = when (mode) { "Set count" -> 0; "Add" -> 1; else -> 2 },
+                    onSelect = { idx ->
+                        mode = when (idx) { 0 -> "Set count"; 1 -> "Add"; else -> "Remove" }
+                        error = null
+                    },
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val current = parsedQty ?: 0.0
+                            val updated = com.retailpos.app.domain.RetailUnits.addLooseQuantity(current, -step).coerceAtLeast(0.0)
+                            quantity = quantityLabel(updated)
+                            error = null
+                        },
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                    ) { Text("−") }
+                    OutlinedTextField(
+                        value = quantity,
+                        onValueChange = { quantity = it; error = null },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        label = {
+                            Text(
+                                when (mode) {
+                                    "Set count" -> "Actual count (${product.unit})"
+                                    "Add" -> "Add qty (${product.unit})"
+                                    else -> "Remove qty (${product.unit})"
+                                }
+                            )
+                        },
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = if (product.unit == "pc") KeyboardType.Number else KeyboardType.Decimal
+                        ),
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val current = parsedQty ?: 0.0
+                            val updated = com.retailpos.app.domain.RetailUnits.addLooseQuantity(current, step)
+                            quantity = quantityLabel(updated)
+                            error = null
+                        },
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                    ) { Text("+") }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap),
+                ) {
+                    quickChips.forEach { chipVal ->
+                        OutlinedButton(
+                            onClick = { quantity = quantityLabel(chipVal); error = null },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        ) {
+                            Text(quantityLabel(chipVal), maxLines = 1, softWrap = false)
+                        }
+                    }
+                }
+                Text("Reason", style = MaterialTheme.typography.labelLarge)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap),
+                ) {
+                    reasonsForMode(mode).forEach { option ->
+                        val selected = reason == option
+                        val activeBg = when {
+                            !selected -> MaterialTheme.colorScheme.surface
+                            mode == "Remove" -> removeColor
+                            mode == "Add" -> addColor
+                            else -> MaterialTheme.colorScheme.primary
+                        }
+                        val activeFg = when {
+                            !selected -> MaterialTheme.colorScheme.onSurfaceVariant
+                            else -> Color.White
+                        }
+                        Surface(
+                            onClick = { reason = option },
+                            shape = CircleShape,
+                            color = activeBg,
+                            border = BorderStroke(1.dp, if (selected) activeBg else MaterialTheme.colorScheme.outlineVariant),
+                        ) {
+                            Text(
+                                option,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = activeFg,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
             }
-            FormField("Quantity (${product?.unit ?: "unit"})", quantity, { quantity = it }, numeric = true)
-            Text("Reason", style = MaterialTheme.typography.labelLarge)
-            listOf("Physical count correction", "Damaged / lost", "Found stock").forEach { option ->
-                Row(modifier = Modifier.fillMaxWidth().selectable(selected = reason == option, role = Role.RadioButton, onClick = { reason = option }).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = reason == option, onClick = null)
-                    Text(option)
+            if (nextStock != null) {
+                val previewColor = when {
+                    delta > 0.0 -> addColor
+                    delta < 0.0 -> removeColor
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                val sign = if (delta > 0.0) "+" else ""
+                SurfaceCard {
+                    Text(
+                        "${quantityLabel(product.stock)} ${product.unit} → ${quantityLabel(nextStock)} ${product.unit} ($sign${quantityLabel(delta)} ${product.unit})",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = previewColor,
+                    )
                 }
             }
         }
         if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
-        PrimaryAction("Save adjustment", Modifier.fillMaxWidth()) {
-            val qty = quantity.toDoubleOrNull()
-            val delta = if (direction == "Increase") qty else qty?.let { -it }
-            if (product == null || delta == null || delta == 0.0 || !delta.isFinite()) error = "Enter a valid quantity."
-            else if (!hasValidUnitPrecision(product.unit, delta)) error = "Piece-item quantities must be whole numbers."
-            else if (store.adjustStock(product.id, delta, reason)) onSaved()
-            else error = "Stock cannot become negative."
+        PrimaryAction(
+            text = "Save adjustment",
+            modifier = Modifier.fillMaxWidth().imePadding(),
+            enabled = product != null && delta != 0.0,
+        ) {
+            when {
+                product == null || delta == 0.0 || !delta.isFinite() -> error = "Enter a valid quantity."
+                !hasValidUnitPrecision(product.unit, delta) -> error = "Piece-item quantities must be whole numbers."
+                store.adjustStock(product.id, delta, reason) -> onSaved()
+                else -> error = "Stock cannot become negative."
+            }
         }
     }
 }
