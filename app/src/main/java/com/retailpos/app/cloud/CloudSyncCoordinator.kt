@@ -422,6 +422,26 @@ class CloudSyncCoordinator(
     ): CloudResult<CloudShopInfo> = withContext(Dispatchers.IO) {
         val session = _state.value.session ?: return@withContext CloudResult.Error("Sign in first to create a cloud shop.")
         _state.value = _state.value.copy(isBusy = true, statusMessage = null, errorMessage = null)
+
+        // Reuse an existing shop with the same name before creating a new one (prevents duplicates).
+        val existingRes = client.fetchUserShops(session)
+        if (existingRes is CloudResult.Success) {
+            val existingMatch = findMatchingExistingShop(existingRes.value, shopName)
+            if (existingMatch != null) {
+                saveLinkedShop(existingMatch)
+                hydrateLocalShopProfile(existingMatch)
+                refreshSubscriptionInternal(session, existingMatch.id)
+                refreshMembersInternal(session, existingMatch.id)
+                syncNow()
+                _state.value = _state.value.copy(
+                    isBusy = false,
+                    pendingOutboxCount = db.syncDao().pendingCount(),
+                    statusMessage = "Reconnected to existing cloud shop '${existingMatch.name}'.",
+                )
+                return@withContext CloudResult.Success(existingMatch)
+            }
+        }
+
         val res = client.createShopAndJoin(
             session = session,
             shopName = shopName,
@@ -810,6 +830,15 @@ class CloudSyncCoordinator(
             "expenses" to "created_at_ms",
         )
     }
+}
+
+internal fun findMatchingExistingShop(
+    shops: List<CloudShopInfo>,
+    shopName: String,
+): CloudShopInfo? {
+    val target = shopName.trim().lowercase()
+    if (target.isEmpty()) return null
+    return shops.firstOrNull { it.name.trim().lowercase() == target }
 }
 
 internal data class ParsedOutboxBatch(

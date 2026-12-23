@@ -337,4 +337,69 @@ class CloudSyncCoordinatorTest {
         assertTrue(res is CloudResult.Success)
         assertTrue((res as CloudResult.Success).value.isEmpty())
     }
+
+    @Test
+    fun fetchUserShopsRanksActiveSubscriptionThenOwnerThenOldest() = runBlocking {
+        val transport = object : SupabaseTransport {
+            override suspend fun request(
+                method: String,
+                url: String,
+                headers: Map<String, String>,
+                body: String?,
+            ): HttpResponse = HttpResponse(
+                200,
+                """
+                [
+                  {
+                    "shop_id": "s-trial-new",
+                    "role": "owner",
+                    "joined_at": "2026-12-23T15:00:00Z",
+                    "shops": {
+                      "id": "s-trial-new",
+                      "name": "VikinG",
+                      "created_at": "2026-12-23T15:00:00Z",
+                      "shop_subscriptions": [{"status": "trial", "plan_code": "monthly_199"}]
+                    }
+                  },
+                  {
+                    "shop_id": "s-staff-old",
+                    "role": "staff",
+                    "joined_at": "2026-12-20T10:00:00Z",
+                    "shops": {
+                      "id": "s-staff-old",
+                      "name": "Family Shop",
+                      "created_at": "2026-12-20T10:00:00Z",
+                      "shop_subscriptions": [{"status": "trial", "plan_code": "trial"}]
+                    }
+                  },
+                  {
+                    "shop_id": "s-active",
+                    "role": "owner",
+                    "joined_at": "2026-12-22T06:22:25Z",
+                    "shops": {
+                      "id": "s-active",
+                      "name": "VikinG",
+                      "created_at": "2026-12-22T06:22:25Z",
+                      "shop_subscriptions": {"status": "active", "plan_code": "annual_1999"}
+                    }
+                  }
+                ]
+                """.trimIndent(),
+            )
+        }
+        val client = SupabaseClient(
+            SupabaseConfig("https://demo-shop.supabase.co", "anon-key-123"),
+            transport,
+        )
+        val session = SupabaseSession("jwt-1", "ref-1", "u-1", "+919876543210")
+        val res = client.fetchUserShops(session)
+        assertTrue(res is CloudResult.Success)
+        val ordered = (res as CloudResult.Success).value
+        assertEquals(listOf("s-active", "s-trial-new", "s-staff-old"), ordered.map { it.id })
+
+        // Duplicate-shop reuse matches case-insensitively and picks the active-ranked shop first.
+        val match = findMatchingExistingShop(ordered, "  viking  ")
+        assertEquals("s-active", match?.id)
+        assertNull(findMatchingExistingShop(ordered, "Different Shop"))
+    }
 }

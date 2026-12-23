@@ -381,7 +381,8 @@ class SupabaseClientTest {
         val transport = FakeSupabaseTransport { method, url, _, _ ->
             assertEquals("GET", method)
             assertTrue(url.contains("/rest/v1/shop_members?user_id=eq.u-1"))
-            assertTrue(url.contains("shops(id,name,phone,receipt_header,receipt_footer)"))
+            assertTrue(url.contains("select=shop_id,role,joined_at,shops(id,name,phone,receipt_header,receipt_footer,created_at,shop_subscriptions(status,plan_code))"))
+            assertTrue(url.contains("order=joined_at.asc"))
             HttpResponse(
                 200,
                 """[

@@ -364,7 +364,7 @@ class SupabaseClient(
         val encodedUid = URLEncoder.encode(session.userId, "UTF-8")
         val res = transport.request(
             method = "GET",
-            url = "${config.normalizedUrl}/rest/v1/shop_members?user_id=eq.$encodedUid&select=shop_id,role,shops(id,name,phone,receipt_header,receipt_footer)",
+            url = "${config.normalizedUrl}/rest/v1/shop_members?user_id=eq.$encodedUid&select=shop_id,role,joined_at,shops(id,name,phone,receipt_header,receipt_footer,created_at,shop_subscriptions(status,plan_code))&order=joined_at.asc",
             headers = baseHeaders(session.accessToken),
         )
         if (!res.isSuccessful) {
@@ -372,12 +372,28 @@ class SupabaseClient(
         }
         val arr = runCatching { json.parseToJsonElement(res.body).jsonArray }.getOrNull()
             ?: return CloudResult.Error("Invalid user shops response")
-        val shopsWithRole = arr.mapNotNull { el ->
+        data class RankedShop(
+            val hasActivePlan: Boolean,
+            val isOwner: Boolean,
+            val sortTime: String,
+            val info: CloudShopInfo,
+        )
+        val ranked = arr.mapNotNull { el ->
             val obj = el as? JsonObject ?: return@mapNotNull null
             val role = obj["role"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val joinedAt = obj["joined_at"]?.jsonPrimitive?.contentOrNull.orEmpty()
             val shopObj = obj["shops"] as? JsonObject ?: return@mapNotNull null
             val id = shopObj["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
             if (id.isBlank()) return@mapNotNull null
+            val createdAt = shopObj["created_at"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val subElement = shopObj["shop_subscriptions"]
+            val hasActive = when (subElement) {
+                is JsonObject -> subElement["status"]?.jsonPrimitive?.contentOrNull.equals("active", ignoreCase = true)
+                is JsonArray -> subElement.any { item ->
+                    (item as? JsonObject)?.get("status")?.jsonPrimitive?.contentOrNull.equals("active", ignoreCase = true)
+                }
+                else -> false
+            }
             val info = CloudShopInfo(
                 id = id,
                 name = shopObj["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
@@ -385,11 +401,20 @@ class SupabaseClient(
                 receiptHeader = shopObj["receipt_header"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                 receiptFooter = shopObj["receipt_footer"]?.jsonPrimitive?.contentOrNull.orEmpty(),
             )
-            role to info
+            RankedShop(
+                hasActivePlan = hasActive,
+                isOwner = role.equals("owner", ignoreCase = true),
+                sortTime = createdAt.ifBlank { joinedAt },
+                info = info,
+            )
         }
-        val ordered = shopsWithRole
-            .sortedByDescending { it.first.equals("owner", ignoreCase = true) }
-            .map { it.second }
+        val ordered = ranked
+            .sortedWith(
+                compareByDescending<RankedShop> { it.hasActivePlan }
+                    .thenByDescending { it.isOwner }
+                    .thenBy { it.sortTime.ifBlank { "\uFFFF" } }
+            )
+            .map { it.info }
         return CloudResult.Success(ordered)
     }
 
