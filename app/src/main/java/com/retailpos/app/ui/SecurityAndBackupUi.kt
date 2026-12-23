@@ -3,9 +3,16 @@ package com.retailpos.app.ui
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
@@ -15,13 +22,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import com.retailpos.app.security.BiometricUnlockHelper
@@ -41,31 +51,93 @@ fun AppLockGate(store: RetailStoreContract) {
     var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     val activity = findFragmentActivity(LocalContext.current)
+    val canUseDeviceUnlock = remember(activity) {
+        activity != null && BiometricUnlockHelper.canUseDeviceUnlock(activity)
+    }
 
-    Surface(color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground) {
-        OverlayFrame("Unlock ${store.shopName}", "Owner app lock is active", onBack = {}, showBack = false) {
-            SurfaceCard {
-                Text("Enter your 4-digit owner PIN", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                FormField("4-digit PIN", pin, { pin = it.filter(Char::isDigit).take(4) }, "••••", numeric = true, secure = true)
-                if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
-                PrimaryAction("Unlock", Modifier.fillMaxWidth()) {
-                    val cooldownMs = store.pinLockCooldownRemainingMs
-                    when {
-                        cooldownMs > 0L -> error = "Too many wrong attempts. Wait ${(cooldownMs / 1000L) + 1} seconds."
-                        !PinHasher.isValidFourDigitPin(pin) -> error = "Enter your 4-digit PIN."
-                        store.verifyAppLockPin(pin) -> error = null
-                        else -> {
-                            pin = ""
-                            val postCooldown = store.pinLockCooldownRemainingMs
-                            error = if (postCooldown > 0L) {
-                                "Too many wrong attempts. Locked for 30 seconds."
-                            } else {
-                                "Incorrect PIN. Try again."
-                            }
-                        }
-                    }
+    LaunchedEffect(canUseDeviceUnlock) {
+        if (canUseDeviceUnlock && activity != null) {
+            BiometricUnlockHelper.promptDeviceUnlock(
+                activity = activity,
+                onAuthenticated = { store.unlockWithDeviceCredential() },
+                onError = { /* keep manual PIN & fallback button visible */ }
+            )
+        }
+    }
+
+    val attemptUnlock: (String) -> Unit = { candidate ->
+        val cooldownMs = store.pinLockCooldownRemainingMs
+        when {
+            cooldownMs > 0L -> error = "Too many wrong attempts. Wait ${(cooldownMs / 1000L) + 1} seconds."
+            !PinHasher.isValidFourDigitPin(candidate) -> error = "Enter your 4-digit PIN."
+            store.verifyAppLockPin(candidate) -> error = null
+            else -> {
+                pin = ""
+                val postCooldown = store.pinLockCooldownRemainingMs
+                error = if (postCooldown > 0L) {
+                    "Too many wrong attempts. Locked for 30 seconds."
+                } else {
+                    "Incorrect PIN. Try again."
                 }
-                if (activity != null && BiometricUnlockHelper.canUseDeviceUnlock(activity)) {
+            }
+        }
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding()
+                .padding(horizontal = 24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                KiranaTapBrandBadge(size = 56.dp)
+                Text(
+                    store.shopName,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    "Enter 4-digit PIN",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(4.dp))
+                FormField(
+                    label = "4-digit PIN",
+                    value = pin,
+                    onValueChange = { raw ->
+                        val digits = raw.filter(Char::isDigit).take(4)
+                        pin = digits
+                        error = null
+                        if (digits.length == 4) {
+                            attemptUnlock(digits)
+                        }
+                    },
+                    placeholder = "••••",
+                    numeric = true,
+                    secure = true
+                )
+                if (error != null) {
+                    Text(
+                        error.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        textAlign = TextAlign.Center
+                    )
+                }
+                if (canUseDeviceUnlock && activity != null) {
                     SecondaryAction("Use phone lock / biometric", Modifier.fillMaxWidth()) {
                         BiometricUnlockHelper.promptDeviceUnlock(
                             activity = activity,
@@ -75,7 +147,6 @@ fun AppLockGate(store: RetailStoreContract) {
                     }
                 }
             }
-            InfoBanner("Offline shop security: if you forget your PIN, unlock with your Android device lock or restore an encrypted backup.")
         }
     }
 }

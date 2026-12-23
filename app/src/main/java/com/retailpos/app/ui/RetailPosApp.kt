@@ -409,7 +409,8 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
                             onReturn = { pushOverlay(RetailOverlay.Return(null)) },
                             onCustomer = { pushOverlay(RetailOverlay.CustomerDetail(it)) },
                             onAddCustomer = { pushOverlay(RetailOverlay.CustomerDetail("new")) },
-                            onPaid = { store.markCreditBillPaid(it) }
+                            onPaid = { store.markCreditBillPaid(it) },
+                            onNotify = showSnackbar
                         )
                     }
                 }
@@ -452,7 +453,11 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
                     onBack = popOverlay,
                     onSaved = { clearOverlays(); selectedTab = MainTab.Shop }
                 )
-                RetailOverlay.PendingItems -> PendingItemsPage(store = store, onBack = popOverlay)
+                RetailOverlay.PendingItems -> PendingItemsPage(
+                    store = store,
+                    onBack = popOverlay,
+                    onNotify = showSnackbar
+                )
                 is RetailOverlay.UnknownBarcodeSale -> UnknownBarcodeSalePage(
                     store = store,
                     barcode = page.barcode,
@@ -559,7 +564,8 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
                     store = store,
                     billId = page.billId,
                     onBack = popOverlay,
-                    onReturn = { pushOverlay(RetailOverlay.Return(page.billId)) }
+                    onReturn = { pushOverlay(RetailOverlay.Return(page.billId)) },
+                    onNotify = showSnackbar
                 )
             }
         }

@@ -11,6 +11,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
@@ -32,27 +34,37 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.CurrencyRupee
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.Print
-import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.PrivacyTip
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Scale
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -485,7 +497,7 @@ fun ShopQuickSetupPage(
                 color = MaterialTheme.colorScheme.onBackground,
             )
             Text(
-                "You can change this anytime in Profile.",
+                "You can change this anytime in Settings.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -547,8 +559,16 @@ fun ShopQuickSetupPage(
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                 ),
             ) {
+                if (busy) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
                 Text(
-                    if (busy) "Opening shop..." else "Open my shop",
+                    if (busy) "Opening shop…" else "Open my shop",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold
                 )
@@ -613,30 +633,41 @@ fun ShopQuickSetupPage(
 fun TutorialPage(store: RetailStoreContract, onSkip: () -> Unit, onDone: () -> Unit) {
     var step by remember { mutableStateOf(0) }
     val steps = listOf(
-        "Add your stock" to "Scan barcoded products or add loose goods by quantity, purchase cost and selling price.",
-        "Make a bill" to "Scan products, edit quantities, collect cash or UPI, or add a sale to customer Udhaar.",
-        "Finish pending items" to "A product sold before stock setup can be completed later with its purchase price and remaining quantity.",
-        "Track your shop" to "My Sales shows bills and profit. Best Items shows the products customers buy most."
+        "Stock fast offline" to "Search the 47K+ offline kirana catalog, scan barcodes, or add loose items by weight and volume.",
+        "Fast billing & Khata" to "Bill by piece, weight, or ₹ amount. Collect Cash, direct UPI, or customer Udhaar with instant WhatsApp receipts.",
+        "Finish pending items" to "Items sold quickly before stock setup wait in Pending Items so you can add cost and remaining quantity later.",
+        "Track profit & sync" to "My Sales shows bills, net profit after expenses, Udhaar reminders, and optional multi-device cloud sync."
     )
-    OverlayFrame("Quick shop tour", "You can replay this tutorial from Profile", onBack = onSkip, showBack = false) {
+    OverlayFrame("Quick tour", "4-step walkthrough of KiranaTap", onBack = onSkip, showBack = true) {
         SurfaceCard {
-            StatusTag("STEP ${step + 1} OF ${steps.size}", TagTone.Neutral)
+            LinearProgressIndicator(
+                progress = { (step + 1) / steps.size.toFloat() },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "Step ${step + 1} of ${steps.size}",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(4.dp))
             Text(steps[step].first, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(4.dp))
             Text(steps[step].second, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
-                steps.indices.forEach { index ->
-                    if (index == step) StatusTag("●", TagTone.Success) else StatusTag("○", TagTone.Neutral)
-                }
-            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SecondaryAction("Skip tutorial", Modifier.weight(1f), onClick = onSkip)
-            PrimaryAction(if (step == steps.lastIndex) "Finish" else "Next", Modifier.weight(1f)) {
+            if (step > 0) {
+                SecondaryAction("Previous", Modifier.weight(1f)) { step -= 1 }
+            }
+            PrimaryAction(
+                text = if (step == steps.lastIndex) "Start billing" else "Next",
+                modifier = Modifier.weight(1f)
+            ) {
                 if (step == steps.lastIndex) onDone() else step += 1
             }
         }
         if (store.isPrototypePreview) {
-            InfoBanner("This tutorial is a text walkthrough in the prototype. The original tutorial video can be connected later.")
+            InfoBanner("This tutorial is a text walkthrough in the prototype preview.")
         }
     }
 }
@@ -735,12 +766,23 @@ internal fun FormField(
 private fun rupeesToPaise(value: String): Long? =
     com.retailpos.app.domain.RetailMoney.parseRupeesToPaise(value)
 
+internal object SupportConfig {
+    const val WHATSAPP_NUMBER = ""
+    const val SUPPORT_EMAIL = ""
+    const val PRIVACY_POLICY_URL = "https://kiranatap.com/privacy"
+    const val TERMS_OF_SERVICE_URL = "https://kiranatap.com/terms"
+}
+
+private fun formatExpiryDate(epochMs: Long?): String? {
+    if (epochMs == null || epochMs <= 0L) return null
+    return SimpleDateFormat("d MMM yyyy", Locale.ENGLISH).format(Date(epochMs))
+}
+
 private enum class SettingsSheet {
     Plan,
     ReceiptUpi,
     ThermalPrinter,
     CloudSync,
-    AppLock,
     BackupRestore,
     HelpPrivacy,
 }
@@ -1160,7 +1202,7 @@ fun SettingsPage(
             )
             ListDivider()
             SettingsMenuRow(
-                icon = Icons.Rounded.ReceiptLong,
+                icon = Icons.AutoMirrored.Rounded.ReceiptLong,
                 iconTint = emeraldAccent,
                 title = "Receipt & UPI QR",
                 subtitle = if (store.shopUpiVpa.isNotBlank()) store.shopUpiVpa else "Header, footer & shop UPI ID",
@@ -1203,7 +1245,13 @@ fun SettingsPage(
                 subtitle = if (store.appLockEnabled) "PIN lock enabled" else "Optional owner PIN protection",
                 badge = if (store.appLockEnabled) "On" else "Off",
                 badgeTone = if (store.appLockEnabled) TagTone.Success else TagTone.Neutral,
-                onClick = { activeSheet = SettingsSheet.AppLock },
+                onClick = {
+                    if (store.isPrototypePreview) {
+                        onNotify("App lock is disabled in prototype preview.")
+                    } else {
+                        showAppLockDialog = true
+                    }
+                },
             )
             ListDivider()
             SettingsMenuRow(
@@ -1219,15 +1267,15 @@ fun SettingsPage(
         SectionTitle("App & Support")
         SettingsGroupCard {
             SettingsMenuRow(
-                icon = Icons.Rounded.PlayCircleOutline,
+                icon = Icons.Rounded.Explore,
                 iconTint = emeraldAccent,
-                title = "Watch tutorial again",
-                subtitle = "Replay quick counter walkthrough",
+                title = "Quick tour",
+                subtitle = "4-step walkthrough of billing, stock & Udhaar",
                 onClick = onTutorial,
             )
             ListDivider()
             SettingsMenuRow(
-                icon = Icons.Rounded.HelpOutline,
+                icon = Icons.AutoMirrored.Rounded.HelpOutline,
                 iconTint = slateAccent,
                 title = "Help & Privacy",
                 subtitle = "Offline-first privacy & support",
@@ -1265,6 +1313,10 @@ fun SettingsPage(
                 val activePlanCode = cloudState?.subscription?.planCode
                 val isAnnualActive = isActive && activePlanCode == "annual_1999"
                 val isMonthlyActive = isActive && activePlanCode == "monthly_199"
+                val expiryLabel = formatExpiryDate(
+                    cloudState?.subscription?.currentPeriodEndEpochMs
+                        ?: cloudState?.subscription?.trialEndsAtEpochMs
+                )?.let { "Valid until $it" } ?: "${evaluation.daysRemaining}d remaining"
                 ModalBottomSheet(
                     onDismissRequest = { activeSheet = null },
                     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -1303,7 +1355,7 @@ fun SettingsPage(
                                 }
                                 Spacer(Modifier.height(8.dp))
                                 if (isMonthlyActive) {
-                                    StatusTag("Current plan · ${evaluation.daysRemaining}d remaining", TagTone.Success)
+                                    StatusTag("Current plan · $expiryLabel", TagTone.Success)
                                 } else {
                                     OutlinedButton(
                                         onClick = { startPlanCheckout("monthly_199") },
@@ -1339,7 +1391,7 @@ fun SettingsPage(
                             }
                             Spacer(Modifier.height(8.dp))
                             if (isAnnualActive) {
-                                StatusTag("Current plan · ${evaluation.daysRemaining}d remaining", TagTone.Success)
+                                StatusTag("Current plan · $expiryLabel", TagTone.Success)
                             } else {
                                 val annualCta = if (isMonthlyActive) "Upgrade to Annual · Save ₹389" else "₹1,999/year"
                                 Button(
@@ -1418,11 +1470,9 @@ fun SettingsPage(
                             store.shopUpiVpa = trimmedVpa
                             activeSheet = null
                             if (store.isPrototypePreview) {
-                                noticeTitle = "Preview only"
-                                notice = "Receipt preferences updated in temporary preview data."
+                                onNotify("Receipt preferences updated in preview data.")
                             } else {
-                                noticeTitle = "Preferences saved"
-                                notice = "Receipt header, footer, and shop UPI ID saved locally."
+                                onNotify("Receipt preferences saved.")
                             }
                         }
                     }
@@ -1556,52 +1606,6 @@ fun SettingsPage(
                     }
                 }
             }
-            SettingsSheet.AppLock -> {
-                ModalBottomSheet(
-                    onDismissRequest = { activeSheet = null },
-                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = RetailSpacing.screenHorizontal)
-                            .padding(bottom = 28.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("App Lock", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            StatusTag(if (store.appLockEnabled) "On" else "Off", if (store.appLockEnabled) TagTone.Success else TagTone.Neutral)
-                        }
-                        Text(
-                            if (store.isPrototypePreview) {
-                                "A secure local owner lock will be connected during the data/security stage."
-                            } else if (store.appLockEnabled) {
-                                "App lock is enabled. KiranaTap asks for your 4-digit PIN (or phone lock) when opened."
-                            } else {
-                                "Optional owner app lock is currently off so billing stays fast. Enable it anytime with your 4-digit PIN."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        PrimaryAction(
-                            if (store.isPrototypePreview) "Configure app lock (preview)" else "Configure app lock",
-                            Modifier.fillMaxWidth(),
-                        ) {
-                            activeSheet = null
-                            if (store.isPrototypePreview) {
-                                noticeTitle = "Preview only"
-                                notice = "Owner app lock is a planned production feature. No PIN has been saved in this UI prototype."
-                            } else {
-                                showAppLockDialog = true
-                            }
-                        }
-                    }
-                }
-            }
             SettingsSheet.BackupRestore -> {
                 ModalBottomSheet(
                     onDismissRequest = { activeSheet = null },
@@ -1649,6 +1653,11 @@ fun SettingsPage(
                 }
             }
             SettingsSheet.HelpPrivacy -> {
+                val appVersionName = remember(context) {
+                    runCatching {
+                        context.packageManager.getPackageInfo(context.packageName, 0).versionName
+                    }.getOrNull()?.takeIf { it.isNotBlank() } ?: com.retailpos.app.BuildConfig.VERSION_NAME
+                }
                 ModalBottomSheet(
                     onDismissRequest = { activeSheet = null },
                     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -1662,60 +1671,150 @@ fun SettingsPage(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Text("Help & Privacy", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+
                         SectionTitle("Quick Help")
-                        SurfaceCard {
-                            Text("Offline billing & Khata", fontWeight = FontWeight.SemiBold)
-                            Text(
-                                "Billing, stock, and customer udhaar work without internet. Cloud sync catches up automatically once you're back online.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                        SettingsGroupCard {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("Offline Billing & Sync", fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "Bills, stock, and customer Udhaar work without internet and sync automatically when online.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("Encrypted Backup & Restore", fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "Save a passphrase-protected copy of your shop locally to restore anytime on a new phone.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("Thermal Printing & UPI", fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "UPI payments go straight to your bank at ₹0 fee. Pair 58mm or 80mm printers in Android Bluetooth settings.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
-                        SurfaceCard {
-                            Text("Add family phones", fontWeight = FontWeight.SemiBold)
-                            Text(
-                                "Open Cloud Sync & Family, create an invite code, and enter it on your family member's phone after signing in.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+
+                        SectionTitle("Contact Support")
+                        SettingsGroupCard {
+                            SettingsMenuRow(
+                                icon = Icons.Rounded.Chat,
+                                iconTint = emeraldAccent,
+                                title = "WhatsApp Support",
+                                subtitle = if (SupportConfig.WHATSAPP_NUMBER.isNotBlank()) "Chat with our team" else "Coming soon",
+                                onClick = {
+                                    if (SupportConfig.WHATSAPP_NUMBER.isNotBlank()) {
+                                        runCatching {
+                                            context.startActivity(
+                                                android.content.Intent(
+                                                    android.content.Intent.ACTION_VIEW,
+                                                    Uri.parse("https://wa.me/${SupportConfig.WHATSAPP_NUMBER}")
+                                                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            )
+                                        }.onFailure {
+                                            onNotify("Unable to open WhatsApp on this device.")
+                                        }
+                                    } else {
+                                        onNotify("WhatsApp support contact will be added soon.")
+                                    }
+                                },
                             )
-                        }
-                        SurfaceCard {
-                            Text("UPI QR & Bluetooth printer", fontWeight = FontWeight.SemiBold)
-                            Text(
-                                "Customer UPI payments go directly to your bank with ₹0 fee. Pair any 58mm or 80mm thermal printer in Android Bluetooth settings first.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        SurfaceCard {
-                            Text("Switching phones", fontWeight = FontWeight.SemiBold)
-                            Text(
-                                "Sign in with the same Google or phone account to restore your shop, or import a saved Phone Backup file.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            SettingsMenuRow(
+                                icon = Icons.Rounded.Email,
+                                iconTint = slateAccent,
+                                title = "Email Support",
+                                subtitle = if (SupportConfig.SUPPORT_EMAIL.isNotBlank()) SupportConfig.SUPPORT_EMAIL else "Coming soon",
+                                onClick = {
+                                    if (SupportConfig.SUPPORT_EMAIL.isNotBlank()) {
+                                        runCatching {
+                                            context.startActivity(
+                                                android.content.Intent(
+                                                    android.content.Intent.ACTION_SENDTO,
+                                                    Uri.parse("mailto:${SupportConfig.SUPPORT_EMAIL}")
+                                                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            )
+                                        }.onFailure {
+                                            onNotify("No email app found on this device.")
+                                        }
+                                    } else {
+                                        onNotify("Email support address will be added soon.")
+                                    }
+                                },
                             )
                         }
 
-                        SectionTitle("Your Data & Privacy")
-                        SurfaceCard {
-                            Text("Stored on your phone first", fontWeight = FontWeight.SemiBold)
-                            Text(
-                                "Your bills, inventory, and customer khata stay locally on your device.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        SectionTitle("Legal & Data")
+                        SettingsGroupCard {
+                            SettingsMenuRow(
+                                icon = Icons.Rounded.PrivacyTip,
+                                iconTint = emeraldAccent,
+                                title = "Privacy Policy",
+                                subtitle = "How your shop data stays protected",
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(
+                                            android.content.Intent(
+                                                android.content.Intent.ACTION_VIEW,
+                                                Uri.parse(SupportConfig.PRIVACY_POLICY_URL)
+                                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    }.onFailure {
+                                        onNotify("No browser app found to open the Privacy Policy.")
+                                    }
+                                },
                             )
-                        }
-                        SurfaceCard {
-                            Text("Private to your shop", fontWeight = FontWeight.SemiBold)
-                            Text(
-                                "Optional cloud sync is locked to your account and the family members you invite. We never sell your shop data or take a cut on UPI payments.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            SettingsMenuRow(
+                                icon = Icons.Rounded.Description,
+                                iconTint = slateAccent,
+                                title = "Terms of Service",
+                                subtitle = "Usage and subscription terms",
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(
+                                            android.content.Intent(
+                                                android.content.Intent.ACTION_VIEW,
+                                                Uri.parse(SupportConfig.TERMS_OF_SERVICE_URL)
+                                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    }.onFailure {
+                                        onNotify("No browser app found to open Terms of Service.")
+                                    }
+                                },
                             )
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text("Account & Data Deletion", fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        "Clear local data anytime in Android App Settings. To delete your cloud shop account, reach out via Support.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
                         }
 
                         Text(
-                            "KiranaTap · Offline-first POS",
+                            "KiranaTap v$appVersionName",
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = 4.dp),
@@ -1938,13 +2037,13 @@ fun ProductDetailPage(
                         )
                     }
                 }
-                PrimaryAction("Edit selling price and product details", Modifier.fillMaxWidth(), onClick = onEdit)
+                PrimaryAction("Edit product", Modifier.fillMaxWidth(), onClick = onEdit)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(RetailSpacing.cardGap)) {
                 MetricCard("Selling price", moneyPaise(product.sellingPricePaise), "Per ${product.unit}", Modifier.weight(1f), MaterialTheme.colorScheme.primary)
                 MetricCard("Purchase cost", if (product.unitCostPaise > 0L) moneyPaise(product.unitCostPaise) else "Unknown", "Per ${product.unit}", Modifier.weight(1f), MaterialTheme.colorScheme.tertiary)
             }
-            SecondaryAction("Change selling price", Modifier.fillMaxWidth()) {
+            SecondaryAction("Quick update price", Modifier.fillMaxWidth()) {
                 sellingPriceInput = formatRupeesInput(product.sellingPricePaise)
                 priceError = null
                 showPriceEditor = true
@@ -1990,9 +2089,9 @@ fun ProductDetailPage(
             SurfaceCard {
                 SectionTitle("Product identifiers")
                 if (product.variant.isNotBlank()) ItemRow("", "Pack / variant", product.variant, "", icon = Icons.Rounded.LocalOffer)
-                if (product.barcode.isNotBlank()) ItemRow("▥", "Barcode", product.barcode, "")
-                if (product.sku.isNotBlank()) ItemRow("⌗", "Shop SKU", product.sku, "")
-                product.mrpPaise?.let { mrp -> ItemRow("₹", "MRP", "Printed maximum retail price", moneyPaise(mrp)) }
+                if (product.barcode.isNotBlank()) ItemRow("", "Barcode", product.barcode, "", icon = Icons.Rounded.QrCodeScanner)
+                if (product.sku.isNotBlank()) ItemRow("", "Shop SKU", product.sku, "", icon = Icons.Rounded.Tag)
+                product.mrpPaise?.let { mrp -> ItemRow("", "MRP", "Printed maximum retail price", moneyPaise(mrp), icon = Icons.Rounded.CurrencyRupee) }
                 ItemRow(
                     "",
                     "Selling unit",
@@ -2040,6 +2139,7 @@ fun ProductDetailPage(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProductEditorPage(
     store: RetailStoreContract,
@@ -2092,10 +2192,13 @@ fun ProductEditorPage(
             FormField("SKU (optional)", sku, { sku = it }, "Your shop product code")
             FormField("Barcode (optional)", barcode, { barcode = it }, "Scan or type barcode")
             Text("Selling unit", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("pc", "kg", "g", "L", "ml").forEach { option ->
-                    if (unit == option) Button(onClick = { unit = option }) { Text(option) }
-                    else OutlinedButton(onClick = { unit = option }) { Text(option) }
+                    FilterChip(
+                        selected = unit == option,
+                        onClick = { unit = option },
+                        label = { Text(option) }
+                    )
                 }
             }
         }
@@ -2166,7 +2269,6 @@ fun BarcodeStockEntryPage(
     var sellingPrice by remember { mutableStateOf("") }
     var autoFilledFromMatch by remember(initialBarcode) { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var notice by remember { mutableStateOf<String?>(null) }
     val existing = store.productByBarcode(barcode)
     val pending = store.pendingProductByBarcode(barcode)
 
@@ -2443,11 +2545,13 @@ fun BarcodeStockEntryPage(
                 }
             }
         }
-        InfoBanner("The app calculates purchase cost per piece from total purchase cost ÷ pieces purchased. Existing stock is updated using a weighted average cost.")
-        if (notice != null) AlertDialog(onDismissRequest = { notice = null }, title = { Text("Notice") }, text = { Text(notice.orEmpty()) }, confirmButton = { TextButton(onClick = { notice = null }) { Text("OK") } })
+        if (store.isPrototypePreview) {
+            InfoBanner("The app calculates purchase cost per piece from total purchase cost ÷ pieces purchased. Existing stock is updated using a weighted average cost.")
+        }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LooseStockEntryPage(store: RetailStoreContract, onBack: () -> Unit, onSaved: () -> Unit) {
     val context = LocalContext.current
@@ -2499,7 +2603,7 @@ fun LooseStockEntryPage(store: RetailStoreContract, onBack: () -> Unit, onSaved:
                 horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap),
             ) {
                 starterStaples.forEach { (stapleName, stapleUnit) ->
-                    OutlinedButton(
+                    AssistChip(
                         onClick = {
                             name = stapleName
                             unit = if (stapleUnit in listOf("kg", "g", "L", "ml")) stapleUnit else "kg"
@@ -2507,10 +2611,8 @@ fun LooseStockEntryPage(store: RetailStoreContract, onBack: () -> Unit, onSaved:
                             error = null
                             runCatching { sellingPriceFocus.requestFocus() }
                         },
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    ) {
-                        Text("$stapleName ($stapleUnit)", maxLines = 1, softWrap = false)
-                    }
+                        label = { Text("$stapleName ($stapleUnit)", maxLines = 1, softWrap = false) }
+                    )
                 }
             }
             FormField("Item name", name, { name = it }, "e.g. Sugar, Toor Dal, Rice, Chawal")
@@ -2534,10 +2636,13 @@ fun LooseStockEntryPage(store: RetailStoreContract, onBack: () -> Unit, onSaved:
                 }
             }
             Text("Unit", style = MaterialTheme.typography.labelLarge)
-            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("kg", "g", "L", "ml").forEach { option ->
-                    if (unit == option) Button(onClick = { unit = option }) { Text(option) }
-                    else OutlinedButton(onClick = { unit = option }) { Text(option) }
+                    FilterChip(
+                        selected = unit == option,
+                        onClick = { unit = option },
+                        label = { Text(option) }
+                    )
                 }
             }
             if (existingLoose != null) StatusTag("Existing loose item · stock will be added", TagTone.Success)
@@ -2574,7 +2679,9 @@ fun LooseStockEntryPage(store: RetailStoreContract, onBack: () -> Unit, onSaved:
                 }
             }
         }
-        InfoBanner("Only name, unit, and selling rate are required. Opening stock and purchase cost are optional—loose items can always be billed immediately by weight or ₹ amount.")
+        if (store.isPrototypePreview) {
+            InfoBanner("Only name, unit, and selling rate are required. Opening stock and purchase cost are optional—loose items can always be billed immediately by weight or ₹ amount.")
+        }
     }
 }
 
@@ -2627,7 +2734,9 @@ fun UnknownBarcodeSalePage(store: RetailStoreContract, barcode: String, onBack: 
                 }
             }
         }
-        InfoBanner("The sale can be completed now. This item will appear in Pending Items so you can add purchase cost and the remaining stock later.")
+        if (store.isPrototypePreview) {
+            InfoBanner("The sale can be completed now. This item will appear in Pending Items so you can add purchase cost and the remaining stock later.")
+        }
     }
 }
 
@@ -2655,8 +2764,11 @@ fun PendingItemCard(store: RetailStoreContract, product: DemoProduct, onSaved: (
 }
 
 @Composable
-fun PendingItemsPage(store: RetailStoreContract, onBack: () -> Unit) {
-    var savedNotice by remember { mutableStateOf<String?>(null) }
+fun PendingItemsPage(
+    store: RetailStoreContract,
+    onBack: () -> Unit,
+    onNotify: (String) -> Unit = {}
+) {
     OverlayFrame("Pending Items", "Complete products sold before stock setup", onBack) {
         if (store.pendingProducts().isEmpty()) {
             EmptyPanel("No pending items", "Every scanned product has its purchase cost and stock details.")
@@ -2664,18 +2776,12 @@ fun PendingItemsPage(store: RetailStoreContract, onBack: () -> Unit) {
             Text("${store.pendingProducts().size} items need more information.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             store.pendingProducts().forEach { product ->
                 PendingItemCard(store, product) {
-                    savedNotice = "${product.name} has been added to stock. Future scans will use its saved product details."
+                    onNotify("${product.name} added to stock.")
                 }
             }
         }
-        InfoBanner("Once saved, future scans of the barcode will add the product directly to the bill.")
-        if (savedNotice != null) {
-            AlertDialog(
-                onDismissRequest = { savedNotice = null },
-                title = { Text("Item added to stock") },
-                text = { Text(savedNotice.orEmpty()) },
-                confirmButton = { TextButton(onClick = { savedNotice = null }) { Text("Done") } }
-            )
+        if (store.isPrototypePreview) {
+            InfoBanner("Once saved, future scans of the barcode will add the product directly to the bill.")
         }
     }
 }
@@ -2743,11 +2849,14 @@ fun BarcodeScannerPage(
                 onUnknownBarcode(barcode)
             }
         }
-        if (pendingMatch != null) InfoBanner("This item is already in Pending Items. It can be billed at its saved price without creating a duplicate; complete its cost and remaining stock later.")
-        else InfoBanner("A known barcode adds the existing product. An unknown barcode opens a quick-sale setup; arbitrary QR/payment payloads are not treated as products.")
+        if (store.isPrototypePreview) {
+            if (pendingMatch != null) InfoBanner("This item is already in Pending Items. It can be billed at its saved price without creating a duplicate; complete its cost and remaining stock later.")
+            else InfoBanner("A known barcode adds the existing product. An unknown barcode opens a quick-sale setup; arbitrary QR/payment payloads are not treated as products.")
+        }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CaptureReviewPage(
     store: RetailStoreContract,
@@ -2974,16 +3083,21 @@ fun CaptureReviewPage(
             FormField("Pack / variant", pack, { pack = it })
             FormField("Barcode", barcode, { barcode = it }, "Optional")
             Text("Selling unit", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("pc", "kg", "g", "L", "ml").forEach { option ->
-                    if (unit == option) Button(onClick = { unit = option }) { Text(option) }
-                    else OutlinedButton(onClick = { unit = option }) { Text(option) }
+                    FilterChip(
+                        selected = unit == option,
+                        onClick = { unit = option },
+                        label = { Text(option) }
+                    )
                 }
             }
             FormField("Opening stock (${unit}, optional)", openingStock, { openingStock = it }, "Blank = 0", numeric = true)
             FormField("Selling price (₹)", selling, { selling = it }, numeric = true)
             FormField("Purchase cost (₹, optional)", cost, { cost = it }, "Leave blank if unknown", numeric = true)
-            InfoBanner("Recognition never sets selling price, purchase cost or stock automatically. Check every field before saving.")
+            if (store.isPrototypePreview) {
+                InfoBanner("Recognition never sets selling price, purchase cost or stock automatically. Check every field before saving.")
+            }
         }
         if (existingBarcodeProduct != null) {
             SurfaceCard {
@@ -2999,6 +3113,9 @@ fun CaptureReviewPage(
                 }
             }
         } else {
+            if (notice != null) {
+                Text(notice.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
             PrimaryAction("Save product", Modifier.fillMaxWidth()) {
                 val stockValue = if (openingStock.isBlank()) 0.0 else openingStock.toDoubleOrNull()
                 val sellingValue = rupeesToPaise(selling)
@@ -3013,7 +3130,10 @@ fun CaptureReviewPage(
                 if (barcode.isNotBlank() && !isValidRetailBarcode(barcode)) notice = "Use an 8, 12, 13 or 14 digit retail barcode, or leave the field blank."
                 else if (unit == "pc" && stockValue != null && !hasValidUnitPrecision(unit, stockValue)) notice = "Piece stock must be entered as a whole number."
                 else if (result == null) notice = "Enter a valid product name and selling price (stock and purchase cost are optional)."
-                else onSaved(result.id)
+                else {
+                    notice = null
+                    onSaved(result.id)
+                }
             }
             SecondaryAction("Save and add to current bill", Modifier.fillMaxWidth()) {
                 val stockValue = openingStock.toDoubleOrNull()
@@ -3029,27 +3149,29 @@ fun CaptureReviewPage(
                 if (barcode.isNotBlank() && !isValidRetailBarcode(barcode)) notice = "Use an 8, 12, 13 or 14 digit retail barcode."
                 else if (unit == "pc" && stockValue != null && !hasValidUnitPrecision(unit, stockValue)) notice = "Piece stock must be entered as a whole number."
                 else if (saved == null) notice = "Enter a valid selling price and at least one unit of opening stock to add this product to the bill."
-                else onAddToBill(saved.id)
+                else {
+                    notice = null
+                    onAddToBill(saved.id)
+                }
             }
         }
-        if (notice != null) AlertDialog(
-            onDismissRequest = { notice = null },
-            title = { Text("Review needed") },
-            text = { Text(notice.orEmpty()) },
-            confirmButton = { TextButton(onClick = { notice = null }) { Text("OK") } }
-        )
     }
 }
 
 @Composable
-fun ReceiptPage(store: RetailStoreContract, billId: String, onBack: () -> Unit, onReturn: () -> Unit) {
+fun ReceiptPage(
+    store: RetailStoreContract,
+    billId: String,
+    onBack: () -> Unit,
+    onReturn: () -> Unit,
+    onNotify: (String) -> Unit = {}
+) {
     val bill = store.bill(billId)
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val printerConfig = remember(context) { BluetoothThermalPrinterHelper.loadConfig(context) }
     var printerBusy by remember { mutableStateOf(false) }
     var shareConfirmText by remember { mutableStateOf<String?>(null) }
-    var notice by remember { mutableStateOf<String?>(null) }
 
     val btPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -3071,20 +3193,27 @@ fun ReceiptPage(store: RetailStoreContract, billId: String, onBack: () -> Unit, 
                     )
                     val result = BluetoothThermalPrinterHelper.printBytes(context, activeConfig.address, payload)
                     printerBusy = false
-                    notice = result.fold(
-                        onSuccess = { "Receipt sent to ${activeConfig.name}." },
-                        onFailure = { err ->
-                            android.util.Log.w("KiranaTap", "Thermal receipt print failed", err)
-                            "Unable to print receipt. Check the Bluetooth printer connection and try again."
-                        },
+                    onNotify(
+                        result.fold(
+                            onSuccess = { "Receipt sent to ${activeConfig.name}." },
+                            onFailure = { err ->
+                                android.util.Log.w("KiranaTap", "Thermal receipt print failed", err)
+                                "Unable to print receipt. Check the Bluetooth printer connection and try again."
+                            },
+                        )
                     )
                 }
             }
         } else if (!granted) {
-            notice = "Bluetooth permission is required to print to your thermal printer."
+            onNotify("Bluetooth permission is required to print to your thermal printer.")
         }
     }
-    OverlayFrame("Receipt", if (store.isPrototypePreview) "Sale details · demo record" else "Sale details · saved locally", onBack) {
+    val receiptSubtitle = when {
+        store.isPrototypePreview -> "Sale details · demo record"
+        bill != null -> "Sale details · ${bill.dateLabel}"
+        else -> "Sale details"
+    }
+    OverlayFrame("Receipt", receiptSubtitle, onBack) {
         if (bill == null) {
             EmptyPanel("Receipt not found", "This receipt is no longer available.")
         } else {
@@ -3206,7 +3335,7 @@ fun ReceiptPage(store: RetailStoreContract, billId: String, onBack: () -> Unit, 
                         customer = linkedCustomer,
                     )
                     if (!started) {
-                        notice = "Android print service is unavailable on this device."
+                        onNotify("Android print service is unavailable on this device.")
                     }
                 }
             }
@@ -3217,7 +3346,7 @@ fun ReceiptPage(store: RetailStoreContract, billId: String, onBack: () -> Unit, 
                 if (printerBusy) return@SecondaryAction
                 val activeConfig = BluetoothThermalPrinterHelper.loadConfig(context)
                 if (!activeConfig.isConfigured) {
-                    notice = "Pair and select a Bluetooth thermal printer in Settings first."
+                    onNotify("Pair and select a Bluetooth thermal printer in Settings first.")
                 } else if (!BluetoothThermalPrinterHelper.hasConnectPermission(context) &&
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
                 ) {
@@ -3236,24 +3365,21 @@ fun ReceiptPage(store: RetailStoreContract, billId: String, onBack: () -> Unit, 
                         )
                         val result = BluetoothThermalPrinterHelper.printBytes(context, activeConfig.address, payload)
                         printerBusy = false
-                        notice = result.fold(
-                            onSuccess = { "Receipt sent to ${activeConfig.name}." },
-                            onFailure = { err ->
-                                android.util.Log.w("KiranaTap", "Thermal receipt print failed", err)
-                                "Unable to print receipt. Check the Bluetooth printer connection and try again."
-                            },
+                        onNotify(
+                            result.fold(
+                                onSuccess = { "Receipt sent to ${activeConfig.name}." },
+                                onFailure = { err ->
+                                    android.util.Log.w("KiranaTap", "Thermal receipt print failed", err)
+                                    "Unable to print receipt. Check the Bluetooth printer connection and try again."
+                                },
+                            )
                         )
                     }
                 }
             }
-            SecondaryAction("Start return", Modifier.fillMaxWidth(), onReturn)
-            InfoBanner(
-                if (store.isPrototypePreview) {
-                    "This is a temporary demo receipt, not a saved financial record."
-                } else {
-                    "Saved locally in your offline shop ledger. Share on WhatsApp or print/save as PDF anytime."
-                }
-            )
+            if (store.isPrototypePreview) {
+                InfoBanner("This is a temporary demo receipt, not a saved financial record.")
+            }
         }
         if (shareConfirmText != null && bill != null) {
             val message = shareConfirmText.orEmpty()
@@ -3266,7 +3392,7 @@ fun ReceiptPage(store: RetailStoreContract, billId: String, onBack: () -> Unit, 
                     TextButton(onClick = {
                         shareConfirmText = null
                         if (!WhatsAppShareHelper.shareText(context, message, phone)) {
-                            notice = "No sharing app is available on this device."
+                            onNotify("No sharing app is available on this device.")
                         }
                     }) { Text("Send via WhatsApp") }
                 },
@@ -3275,14 +3401,16 @@ fun ReceiptPage(store: RetailStoreContract, billId: String, onBack: () -> Unit, 
                 },
             )
         }
-        if (notice != null) AlertDialog(
-            onDismissRequest = { notice = null },
-            title = { Text("Receipt notice") },
-            text = { Text(notice.orEmpty()) },
-            confirmButton = { TextButton(onClick = { notice = null }) { Text("OK") } }
-        )
         PrimaryAction("Done / New Sale", Modifier.fillMaxWidth()) {
             onBack()
+        }
+        if (bill != null) {
+            TextButton(
+                onClick = onReturn,
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            ) {
+                Text("Start return")
+            }
         }
     }
 }
@@ -3825,6 +3953,7 @@ fun StockAdjustPage(store: RetailStoreContract, productId: String?, onBack: () -
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ExpensePage(store: RetailStoreContract, onBack: () -> Unit, onSaved: () -> Unit) {
     var title by remember { mutableStateOf("") }
@@ -3836,26 +3965,24 @@ fun ExpensePage(store: RetailStoreContract, onBack: () -> Unit, onSaved: () -> U
         SurfaceCard {
             FormField("Expense name", title, { title = it }, "e.g. Electricity bill")
             Text("Category", style = MaterialTheme.typography.labelLarge)
-            Column(verticalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
-                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
-                    listOf("Utilities", "Rent", "Daily").forEach { option ->
-                        if (category == option) Button(onClick = { category = option }) { Text(option) }
-                        else OutlinedButton(onClick = { category = option }) { Text(option) }
-                    }
-                }
-                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
-                    listOf("Travel", "Other").forEach { option ->
-                        if (category == option) Button(onClick = { category = option }) { Text(option) }
-                        else OutlinedButton(onClick = { category = option }) { Text(option) }
-                    }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Utilities", "Rent", "Daily", "Travel", "Other").forEach { option ->
+                    FilterChip(
+                        selected = category == option,
+                        onClick = { category = option },
+                        label = { Text(option) }
+                    )
                 }
             }
             FormField("Amount (₹)", amount, { amount = it }, "0.00", numeric = true)
             Text("Paid using", style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("Cash", "UPI", "Bank").forEach { option ->
-                    if (paymentMethod == option) Button(onClick = { paymentMethod = option }) { Text(option) }
-                    else OutlinedButton(onClick = { paymentMethod = option }) { Text(option) }
+                    FilterChip(
+                        selected = paymentMethod == option,
+                        onClick = { paymentMethod = option },
+                        label = { Text(option) }
+                    )
                 }
             }
             if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
@@ -3865,14 +3992,18 @@ fun ExpensePage(store: RetailStoreContract, onBack: () -> Unit, onSaved: () -> U
                 else onSaved()
             }
         }
-        InfoBanner("Expenses are separate from gross profit. Operating result will subtract recorded expenses from gross profit.")
+        if (store.isPrototypePreview) {
+            InfoBanner("Expenses are separate from gross profit. Operating result will subtract recorded expenses from gross profit.")
+        }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ReturnPage(store: RetailStoreContract, initialBillId: String?, onBack: () -> Unit, onSaved: () -> Unit) {
     val firstBillId = initialBillId ?: store.bills.firstOrNull()?.id.orEmpty()
     var selectedBillId by remember(initialBillId) { mutableStateOf(firstBillId) }
+    var showBillPicker by remember(initialBillId) { mutableStateOf(firstBillId.isBlank()) }
     var billQuery by remember { mutableStateOf("") }
     val initialProductId = store.bill(firstBillId)?.lines?.firstOrNull()?.productId.orEmpty()
     var selectedProductId by remember(selectedBillId) { mutableStateOf(initialProductId) }
@@ -3894,7 +4025,7 @@ fun ReturnPage(store: RetailStoreContract, initialBillId: String?, onBack: () ->
             } ?: "Cash"
         )
     }
-    var notice by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
     var successReturn by remember { mutableStateOf<DemoReturn?>(null) }
     var showAllBills by remember { mutableStateOf(false) }
     val bill = store.bill(selectedBillId)
@@ -3912,32 +4043,54 @@ fun ReturnPage(store: RetailStoreContract, initialBillId: String?, onBack: () ->
     OverlayFrame("Process return", "Find the original bill and choose returned items", onBack) {
         SurfaceCard {
             Text("Original sale", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            SearchField(billQuery, { billQuery = it }, "Search receipt, date or customer")
-            if (store.bills.isEmpty()) EmptyPanel("No bills to return", "A return must be linked to an original sale.")
-            else if (matchingBills.isEmpty()) EmptyPanel("No matching original bills", "Search by receipt number, date or customer.")
-            displayedBills.forEach { item ->
-                Row(modifier = Modifier.fillMaxWidth().selectable(selected = selectedBillId == item.id, role = Role.RadioButton, onClick = {
-                    selectedBillId = item.id
-                    selectedProductId = item.lines.firstOrNull()?.productId.orEmpty()
-                    refundMethod = when {
-                        item.method == "Udhaar" && item.id !in store.paidCreditBillIds -> "Udhaar reduction"
-                        item.method == "UPI" -> "UPI"
-                        else -> "Cash"
-                    }
-                }).heightIn(min = 48.dp).padding(vertical = RetailSpacing.chipGap), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = selectedBillId == item.id, onClick = null)
+            if (bill != null && !showBillPicker) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(item.number, fontWeight = FontWeight.SemiBold)
-                        Text("${item.dateLabel} · ${moneyPaise(item.totalPaise)}", style = MaterialTheme.typography.bodySmall)
+                        Text(bill.number, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "${bill.dateLabel} · ${moneyPaise(bill.totalPaise)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    TextButton(onClick = { showBillPicker = true }) {
+                        Text("Change bill")
                     }
                 }
-            }
-            if (!showAllBills && matchingBills.size > 50) {
-                TextButton(
-                    onClick = { showAllBills = true },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("Show all (${matchingBills.size})")
+            } else {
+                SearchField(billQuery, { billQuery = it }, "Search receipt, date or customer")
+                if (store.bills.isEmpty()) EmptyPanel("No bills to return", "A return must be linked to an original sale.")
+                else if (matchingBills.isEmpty()) EmptyPanel("No matching original bills", "Search by receipt number, date or customer.")
+                displayedBills.forEach { item ->
+                    Row(modifier = Modifier.fillMaxWidth().selectable(selected = selectedBillId == item.id, role = Role.RadioButton, onClick = {
+                        selectedBillId = item.id
+                        selectedProductId = item.lines.firstOrNull()?.productId.orEmpty()
+                        refundMethod = when {
+                            item.method == "Udhaar" && item.id !in store.paidCreditBillIds -> "Udhaar reduction"
+                            item.method == "UPI" -> "UPI"
+                            else -> "Cash"
+                        }
+                        showBillPicker = false
+                        error = null
+                    }).heightIn(min = 48.dp).padding(vertical = RetailSpacing.chipGap), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = selectedBillId == item.id, onClick = null)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(item.number, fontWeight = FontWeight.SemiBold)
+                            Text("${item.dateLabel} · ${moneyPaise(item.totalPaise)}", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+                if (!showAllBills && matchingBills.size > 50) {
+                    TextButton(
+                        onClick = { showAllBills = true },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Show all (${matchingBills.size})")
+                    }
                 }
             }
         }
@@ -3955,12 +4108,15 @@ fun ReturnPage(store: RetailStoreContract, initialBillId: String?, onBack: () ->
                     Text(moneyPaise(com.retailpos.app.domain.RetailMoney.lineTotalPaise(line.unitPricePaise, line.quantity)), fontWeight = FontWeight.Bold)
                 }
             }
-            FormField("Return quantity", quantity, { quantity = it }, numeric = true)
+            FormField("Return quantity", quantity, { quantity = it; error = null }, numeric = true)
             Text("Reason", style = MaterialTheme.typography.labelLarge)
-            listOf("Customer returned item", "Damaged item", "Wrong item supplied").forEach { option ->
-                Row(modifier = Modifier.fillMaxWidth().selectable(selected = reason == option, role = Role.RadioButton, onClick = { reason = option }).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = reason == option, onClick = null)
-                    Text(option)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Customer returned item", "Damaged item", "Wrong item supplied").forEach { option ->
+                    FilterChip(
+                        selected = reason == option,
+                        onClick = { reason = option },
+                        label = { Text(option) }
+                    )
                 }
             }
             Text("Refund method", style = MaterialTheme.typography.labelLarge)
@@ -3973,10 +4129,13 @@ fun ReturnPage(store: RetailStoreContract, initialBillId: String?, onBack: () ->
             } else {
                 listOf("Cash", "UPI")
             }
-            refundOptions.forEach { option ->
-                Row(modifier = Modifier.fillMaxWidth().selectable(selected = refundMethod == option, role = Role.RadioButton, onClick = { refundMethod = option }).heightIn(min = 48.dp).padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = refundMethod == option, onClick = null)
-                    Text(option)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                refundOptions.forEach { option ->
+                    FilterChip(
+                        selected = refundMethod == option,
+                        onClick = { refundMethod = option },
+                        label = { Text(option) }
+                    )
                 }
             }
             val line = bill.lines.firstOrNull { it.productId == selectedProductId }
@@ -3992,21 +4151,27 @@ fun ReturnPage(store: RetailStoreContract, initialBillId: String?, onBack: () ->
         }
         val selectedLine = bill?.lines?.firstOrNull { it.productId == selectedProductId }
         val selectedRemaining = selectedLine?.let { (it.quantity - store.returnedQuantity(bill.id, it.productId)).coerceAtLeast(0.0) } ?: 0.0
+        if (error != null) {
+            Text(error.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
         PrimaryAction("Record return", Modifier.fillMaxWidth(), enabled = bill != null && selectedRemaining > 0.0) {
             val qty = quantity.toDoubleOrNull()
             val lineUnit = selectedLine?.unit ?: "pc"
             if (bill == null || qty == null || !qty.isFinite() || qty <= 0.0 || reason.isBlank()) {
-                notice = "Select a valid bill, return quantity and reason."
+                error = "Select a valid bill, return quantity and reason."
             } else if (!hasValidUnitPrecision(lineUnit, qty)) {
-                notice = "Piece returns must be whole numbers."
+                error = "Piece returns must be whole numbers."
             } else if (qty > store.returnedQuantity(bill.id, selectedProductId).let { returned ->
                     val sold = bill.lines.firstOrNull { it.productId == selectedProductId }?.quantity ?: 0.0
                     (sold - returned).coerceAtLeast(0.0)
                 }) {
-                notice = "The requested quantity exceeds the remaining returnable quantity."
+                error = "The requested quantity exceeds the remaining returnable quantity."
             } else if (!store.recordDemoReturn(bill.id, selectedProductId, qty, reason, refundMethod)) {
-                notice = "Return could not be recorded. Check the customer and refund method."
-            } else successReturn = store.returns.firstOrNull()
+                error = "Return could not be recorded. Check the customer and refund method."
+            } else {
+                error = null
+                successReturn = store.returns.firstOrNull()
+            }
         }
         if (store.returns.isNotEmpty()) {
             SectionTitle("Recent returns")
@@ -4044,11 +4209,5 @@ fun ReturnPage(store: RetailStoreContract, initialBillId: String?, onBack: () ->
                 }
             )
         }
-        if (notice != null) AlertDialog(
-            onDismissRequest = { notice = null },
-            title = { Text("Return not recorded") },
-            text = { Text(notice.orEmpty()) },
-            confirmButton = { TextButton(onClick = { notice = null }) { Text("OK") } }
-        )
     }
 }

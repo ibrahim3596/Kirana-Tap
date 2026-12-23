@@ -1890,7 +1890,8 @@ fun MySalesTab(
     onReturn: () -> Unit,
     onCustomer: (String) -> Unit,
     onAddCustomer: () -> Unit,
-    onPaid: (String) -> Unit
+    onPaid: (String) -> Unit,
+    onNotify: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1901,7 +1902,6 @@ fun MySalesTab(
     var customerSearchQuery by rememberSaveable { mutableStateOf("") }
     var reminderCustomer by remember { mutableStateOf<DemoCustomer?>(null) }
     var pendingCsv by remember { mutableStateOf<String?>(null) }
-    var exportNotice by remember { mutableStateOf<String?>(null) }
     val saveCsvLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/csv")
     ) { uri ->
@@ -1915,7 +1915,7 @@ fun MySalesTab(
                     }
                 }.isSuccess
                 withContext(Dispatchers.Main) {
-                    exportNotice = if (saved) "CSV exported." else "Unable to write CSV file."
+                    onNotify(if (saved) "CSV exported." else "Unable to write CSV file.")
                 }
             }
         }
@@ -2058,19 +2058,19 @@ fun MySalesTab(
                                 Text(
                                     "Collected ${moneyPaise(periodCollections)}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.78f)
+                                    color = semanticHero.onHeroContainer.copy(alpha = 0.78f)
                                 )
                             }
                             Surface(
                                 shape = CircleShape,
-                                color = Color.White.copy(alpha = 0.16f)
+                                color = semanticHero.onHeroContainer.copy(alpha = 0.16f)
                             ) {
                                 Text(
                                     "${periodBills.size} ${if (periodBills.size == 1) "bill" else "bills"}",
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = Color.White
+                                    color = semanticHero.onHeroContainer
                                 )
                             }
                         }
@@ -2079,7 +2079,7 @@ fun MySalesTab(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(1.dp)
-                                .background(Color.White.copy(alpha = 0.22f))
+                                .background(semanticHero.onHeroContainer.copy(alpha = 0.22f))
                         )
                         Spacer(Modifier.height(10.dp))
                         Row(
@@ -2091,18 +2091,18 @@ fun MySalesTab(
                                 Text(
                                     "Net Profit",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White.copy(alpha = 0.76f)
+                                    color = semanticHero.onHeroContainer.copy(alpha = 0.76f)
                                 )
                                 Text(
                                     moneyPaise(periodNetProfit),
                                     style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = Color.White
+                                    color = semanticHero.onHeroContainer
                                 )
                                 Text(
                                     "Gross ${moneyPaise(periodProfit)} · $costCoverage% cost known",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White.copy(alpha = 0.70f)
+                                    color = semanticHero.onHeroContainer.copy(alpha = 0.70f)
                                 )
                             }
                             Surface(
@@ -2134,7 +2134,15 @@ fun MySalesTab(
 
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SecondaryAction("＋ Expense (${moneyPaise(periodExpenseTotal)})", Modifier.weight(1f), onExpense)
+                        OutlinedButton(
+                            onClick = onExpense,
+                            modifier = Modifier.weight(1f).heightIn(min = RetailSpacing.actionHeight),
+                            shape = RoundedCornerShape(RetailRadii.field)
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.size(4.dp))
+                            Text("Expense (${moneyPaise(periodExpenseTotal)})", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                         SecondaryAction("Return", Modifier.weight(1f), onReturn)
                     }
                 }
@@ -2150,7 +2158,7 @@ fun MySalesTab(
                         ) {
                             TextButton(onClick = {
                                 if (!canExportCsv) {
-                                    exportNotice = "CSV export requires an active plan. Renew in Settings to unlock exports."
+                                    onNotify("CSV export requires an active plan. Renew in Settings to unlock exports.")
                                 } else {
                                     pendingCsv = ReportCsvExporter.salesRegisterCsv(periodBills, store::customer)
                                     saveCsvLauncher.launch(ReportCsvKind.SALES.defaultFileName)
@@ -2158,7 +2166,7 @@ fun MySalesTab(
                             }) { Text("Sales") }
                             TextButton(onClick = {
                                 if (!canExportCsv) {
-                                    exportNotice = "CSV export requires an active plan. Renew in Settings to unlock exports."
+                                    onNotify("CSV export requires an active plan. Renew in Settings to unlock exports.")
                                 } else {
                                     pendingCsv = ReportCsvExporter.stockValuationCsv(store.products)
                                     saveCsvLauncher.launch(ReportCsvKind.STOCK.defaultFileName)
@@ -2166,15 +2174,12 @@ fun MySalesTab(
                             }) { Text("Stock") }
                             TextButton(onClick = {
                                 if (!canExportCsv) {
-                                    exportNotice = "CSV export requires an active plan. Renew in Settings to unlock exports."
+                                    onNotify("CSV export requires an active plan. Renew in Settings to unlock exports.")
                                 } else {
                                     pendingCsv = ReportCsvExporter.udhaarLedgerCsv(store.customers)
                                     saveCsvLauncher.launch(ReportCsvKind.UDHAAR.defaultFileName)
                                 }
                             }) { Text("Udhaar") }
-                        }
-                        if (exportNotice != null) {
-                            Text(exportNotice.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
@@ -2266,7 +2271,9 @@ fun MySalesTab(
                             shape = RoundedCornerShape(RetailRadii.field),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp)
                         ) {
-                            Text("＋ Add")
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.size(4.dp))
+                            Text("Add")
                         }
                     }
                 }
