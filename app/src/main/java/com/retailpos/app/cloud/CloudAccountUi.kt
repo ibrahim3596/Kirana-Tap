@@ -3,11 +3,13 @@ package com.retailpos.app.cloud
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -23,15 +25,23 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.retailpos.app.R
 import com.retailpos.app.ui.InfoBanner
 import com.retailpos.app.ui.PrimaryAction
-import com.retailpos.app.ui.SecondaryAction
 import com.retailpos.app.ui.SectionTitle
+import com.retailpos.app.ui.StatusTag
 import com.retailpos.app.ui.SurfaceCard
+import com.retailpos.app.ui.TagTone
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
@@ -89,10 +99,12 @@ fun CloudAccountSyncCard(
     receiptHeader: String,
     receiptFooter: String,
     isPrototypePreview: Boolean,
+    embeddedInSheet: Boolean = false,
     onShopLinked: (() -> Unit)? = null,
     onSyncApplied: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val coordinator = remember(context) {
         CloudSyncCoordinator.getInstance(context)
@@ -117,8 +129,10 @@ fun CloudAccountSyncCard(
         }
     }
 
-    SurfaceCard {
-        SectionTitle("Multi-device sync & login")
+    val containerContent: @Composable () -> Unit = {
+        if (!embeddedInSheet) {
+            SectionTitle("Multi-device sync & login")
+        }
         if (!state.isConfigured) {
             InfoBanner("Supabase keys are not set in local.properties yet. Add SUPABASE_URL and SUPABASE_ANON_KEY to enable live Phone/WhatsApp OTP, Gmail login, and family shop sync.")
         }
@@ -196,16 +210,26 @@ fun CloudAccountSyncCard(
                 enabled = !state.isBusy && !isPrototypePreview,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("Continue with Google (Gmail)")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.ic_google_logo),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text("Continue with Google (Gmail)")
+                }
             }
         } else {
-            Text(
-                "Signed in as ${session.displayIdentity}",
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary,
-            )
             val shop = state.linkedShop
             if (shop == null) {
+                Text(
+                    "Signed in as ${session.displayIdentity}",
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
                 PrimaryAction(
                     text = "Link '$shopName' to cloud",
                     modifier = Modifier.fillMaxWidth(),
@@ -241,37 +265,123 @@ fun CloudAccountSyncCard(
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Join shop") }
             } else {
-                Text("Linked shop: ${shop.name} · Equal family access", fontWeight = FontWeight.SemiBold)
-                Text(
-                    "Pending offline queue: ${state.pendingOutboxCount} changes",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (state.members.isNotEmpty()) {
+                SurfaceCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            shop.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        StatusTag("Family access", TagTone.Success)
+                    }
                     Text(
-                        "Family members (${state.members.size}): " + state.members.joinToString { it.displayName },
+                        session.displayIdentity,
                         style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.primary,
                     )
+                    Text(
+                        if (state.pendingOutboxCount == 0) "All synced" else "${state.pendingOutboxCount} changes waiting to sync",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (state.members.isNotEmpty()) {
+                        Text(
+                            "Family members (${state.members.size}): " + state.members.joinToString { it.displayName },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
-                state.activeInvite?.let { invite ->
-                    InfoBanner("Share invite code: ${invite.code} (valid 24h, equal access)")
+
+                SectionTitle("Family Invite")
+                val invite = state.activeInvite
+                if (invite == null) {
+                    PrimaryAction(
+                        text = "Create family invite code",
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !state.isBusy,
+                    ) {
+                        scope.launch {
+                            localNotice = null
+                            coordinator.generateInviteCode()
+                        }
+                    }
+                } else {
+                    SurfaceCard {
+                        Text(
+                            invite.code,
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 4.sp,
+                        )
+                        Text(
+                            "Valid for 24 hours · Full shop access",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    clipboardManager.setText(AnnotatedString(invite.code))
+                                    localNotice = "Code copied"
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text("Copy")
+                            }
+                            PrimaryAction(
+                                text = "Share",
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(
+                                        Intent.EXTRA_TEXT,
+                                        "Join ${shop.name} on KiranaTap using invite code: ${invite.code} (valid for 24 hours).",
+                                    )
+                                }
+                                try {
+                                    context.startActivity(Intent.createChooser(sendIntent, "Share invite code"))
+                                } catch (_: ActivityNotFoundException) {
+                                    localNotice = "No app found to share invite code."
+                                }
+                            }
+                        }
+                    }
+                    TextButton(
+                        onClick = {
+                            scope.launch {
+                                localNotice = null
+                                coordinator.generateInviteCode()
+                            }
+                        },
+                        enabled = !state.isBusy,
+                    ) {
+                        Text("Generate new code")
+                    }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PrimaryAction("Sync now", Modifier.weight(1f), enabled = !state.isBusy) {
+
+                if (!embeddedInSheet) {
+                    PrimaryAction("Sync now", Modifier.fillMaxWidth(), enabled = !state.isBusy) {
                         scope.launch {
                             val res = coordinator.syncNow()
                             if (res is CloudResult.Success) onSyncApplied?.invoke()
                         }
                     }
-                    OutlinedButton(
-                        onClick = { scope.launch { coordinator.generateInviteCode() } },
-                        enabled = !state.isBusy,
-                        modifier = Modifier.weight(1f),
-                    ) { Text("Family invite code") }
                 }
             }
             TextButton(onClick = { scope.launch { coordinator.signOut() } }) {
-                Text("Sign out of cloud account")
+                Text("Sign out")
             }
         }
 
@@ -282,6 +392,19 @@ fun CloudAccountSyncCard(
         }
         if (err != null) {
             Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+
+    if (embeddedInSheet) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            containerContent()
+        }
+    } else {
+        SurfaceCard {
+            containerContent()
         }
     }
 }

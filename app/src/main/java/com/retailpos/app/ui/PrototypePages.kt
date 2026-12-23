@@ -6,6 +6,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -48,6 +49,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.res.painterResource
+import com.retailpos.app.R
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -249,7 +252,24 @@ fun WelcomeAuthPage(
                 contentColor = MaterialTheme.colorScheme.onPrimary,
             ),
         ) {
-            Text("Continue with Google", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .background(Color.White, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.ic_google_logo),
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+                Text("Continue with Google", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            }
         }
 
         if (!cloudConfigured && !store.isPrototypePreview) {
@@ -624,7 +644,7 @@ fun JoinShopPage(store: RetailStoreContract, onBack: () -> Unit, onJoined: () ->
     var code by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
-    OverlayFrame("Join a shop", "Sign in and enter your 6-character family invite code", onBack) {
+    OverlayFrame("Join a shop", "Sign in and enter the invite code shared by your shop owner", onBack) {
         if (store.isPrototypePreview) {
             SurfaceCard {
                 FormField("Joining code", code, {
@@ -644,11 +664,7 @@ fun JoinShopPage(store: RetailStoreContract, onBack: () -> Unit, onJoined: () ->
             }
             InfoBanner("This screen previews code entry only. It cannot verify invitations or sync shop data, so entering a code does not grant access.")
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            SectionTitle("Sync & App")
-            Text("Family sync, help, privacy, and app info", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        CloudAccountSyncCard(
+            CloudAccountSyncCard(
                 shopName = store.shopName,
                 shopPhone = store.shopPhone,
                 receiptHeader = store.receiptHeader,
@@ -1153,8 +1169,8 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
             SettingsMenuRow(
                 icon = Icons.Rounded.Security,
                 iconTint = marigoldAccent,
-                title = "Encrypted Backup (.rpos)",
-                subtitle = "AES-256 local backup & restore",
+                title = "Phone Backup",
+                subtitle = "Save or restore a password-protected copy",
                 onClick = { activeSheet = SettingsSheet.BackupRestore },
             )
         }
@@ -1193,7 +1209,7 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
         }
 
         Text(
-            "KiranaTap · V3 · Offline-first POS",
+            "KiranaTap · Offline-first POS",
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 8.dp),
@@ -1205,6 +1221,10 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
         // Focused ModalBottomSheets
         when (activeSheet) {
             SettingsSheet.Plan -> {
+                val isActive = evaluation.state == com.retailpos.app.domain.EntitlementState.Active
+                val activePlanCode = cloudState?.subscription?.planCode
+                val isAnnualActive = isActive && activePlanCode == "annual_1999"
+                val isMonthlyActive = isActive && activePlanCode == "monthly_199"
                 ModalBottomSheet(
                     onDismissRequest = { activeSheet = null },
                     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -1228,28 +1248,26 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
                         evaluation.bannerText?.let { banner ->
                             InfoBanner(banner)
                         }
-                        if (evaluation.state == com.retailpos.app.domain.EntitlementState.Active) {
-                            val activePlanLabel = when (cloudState?.subscription?.planCode) {
-                                "annual_1999" -> "Shop Annual (₹1,999/yr)"
-                                "monthly_199" -> "Shop Standard (₹199/mo)"
-                                else -> "Active Plan"
-                            }
-                            InfoBanner("$activePlanLabel · ${evaluation.daysRemaining}d remaining")
-                        }
-                        SurfaceCard {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("Shop Standard", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                    Text("Multi-device cloud sync & family access", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (!isAnnualActive) {
+                            SurfaceCard {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Shop Standard", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        Text("Multi-device cloud sync & family access", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Text("₹199/mo", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
                                 }
-                                Text("₹199/mo", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.height(8.dp))
+                                if (isMonthlyActive) {
+                                    StatusTag("Current plan · ${evaluation.daysRemaining}d remaining", TagTone.Success)
+                                } else {
+                                    SecondaryAction("₹199/month", Modifier.fillMaxWidth()) { startPlanCheckout("monthly_199") }
+                                }
                             }
-                            Spacer(Modifier.height(8.dp))
-                            SecondaryAction("₹199/month", Modifier.fillMaxWidth()) { startPlanCheckout("monthly_199") }
                         }
                         SurfaceCard {
                             Row(
@@ -1267,7 +1285,12 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
                                 Text("₹1,999/yr", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
                             }
                             Spacer(Modifier.height(8.dp))
-                            PrimaryAction("₹1,999/year", Modifier.fillMaxWidth()) { startPlanCheckout("annual_1999") }
+                            if (isAnnualActive) {
+                                StatusTag("Current plan · ${evaluation.daysRemaining}d remaining", TagTone.Success)
+                            } else {
+                                val annualCta = if (isMonthlyActive) "Upgrade to Annual · Save ₹389" else "₹1,999/year"
+                                PrimaryAction(annualCta, Modifier.fillMaxWidth()) { startPlanCheckout("annual_1999") }
+                            }
                         }
                         Text(
                             "₹0 commission on customer UPI sales. Offline billing is never locked.",
@@ -1447,6 +1470,7 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
                             receiptHeader = store.receiptHeader,
                             receiptFooter = store.receiptFooter,
                             isPrototypePreview = store.isPrototypePreview,
+                            embeddedInSheet = true,
                             onSyncApplied = { store.refreshFromStore() },
                         )
                         if (store.isPrototypePreview) {
@@ -1517,12 +1541,12 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
                             .padding(bottom = 28.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text("Encrypted Backup (.rpos)", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text("Phone Backup", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         Text(
                             if (store.isPrototypePreview) {
                                 "Backup and restore will be implemented after the UI is frozen. No data is uploaded in this preview."
                             } else {
-                                "Create a passphrase-protected AES-256-GCM (.rpos) backup file or restore an existing backup cleanly."
+                                "Save or restore a password-protected copy of your shop data."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1560,31 +1584,72 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = RetailSpacing.screenHorizontal)
-                            .padding(bottom = 28.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                            .padding(bottom = 28.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Text("Help & Privacy", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        SectionTitle("Quick Help")
+                        SurfaceCard {
+                            Text("Offline billing & Khata", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "Billing, stock, and customer udhaar work without internet. Cloud sync catches up automatically once you're back online.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        SurfaceCard {
+                            Text("Add family phones", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "Open Cloud Sync & Family, create an invite code, and enter it on your family member's phone after signing in.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        SurfaceCard {
+                            Text("UPI QR & Bluetooth printer", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "Customer UPI payments go directly to your bank with ₹0 fee. Pair any 58mm or 80mm thermal printer in Android Bluetooth settings first.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        SurfaceCard {
+                            Text("Switching phones", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "Sign in with the same Google or phone account to restore your shop, or import a saved Phone Backup file.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+
+                        SectionTitle("Your Data & Privacy")
+                        SurfaceCard {
+                            Text("Stored on your phone first", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "Your bills, inventory, and customer khata stay locally on your device.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        SurfaceCard {
+                            Text("Private to your shop", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "Optional cloud sync is locked to your account and the family members you invite. We never sell your shop data or take a cut on UPI payments.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+
                         Text(
-                            if (store.isPrototypePreview) {
-                                "The app is designed for a shop owner and trusted people who join with an owner-generated code. Shared data sync is not connected in this prototype."
-                            } else {
-                                "Offline-first on your phone with optional encrypted backup and cloud sync. Your bills, stock, and khata stay private to your shop."
-                            },
+                            "KiranaTap · Offline-first POS",
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SecondaryAction("Help", Modifier.weight(1f)) {
-                                activeSheet = null
-                                noticeTitle = "Help"
-                                notice = "Product setup, billing, stock, customer balances, returns, and encrypted backups all work offline."
-                            }
-                            SecondaryAction("Privacy", Modifier.weight(1f)) {
-                                activeSheet = null
-                                noticeTitle = "Privacy"
-                                notice = "Your shop data lives locally on this phone. Cloud sync and family invites are opt-in and protected by Supabase Row Level Security."
-                            }
-                        }
                     }
                 }
             }

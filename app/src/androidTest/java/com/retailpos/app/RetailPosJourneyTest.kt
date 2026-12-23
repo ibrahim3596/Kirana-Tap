@@ -616,13 +616,13 @@ class RetailPosJourneyTest {
         composeRule.onNodeWithText("Receipt preferences updated in temporary preview data.").assertIsDisplayed()
         composeRule.onNodeWithText("OK").performClick()
 
-        composeRule.onNodeWithText("Encrypted Backup (.rpos)").performScrollTo().performClick()
+        composeRule.onNodeWithText("Phone Backup").performScrollTo().performClick()
         composeRule.onNodeWithText("Create backup").performClick()
         composeRule.onNodeWithText("Preview only").assertIsDisplayed()
         composeRule.onNodeWithText("no backup file has been created", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("OK").performClick()
 
-        composeRule.onNodeWithText("Encrypted Backup (.rpos)").performScrollTo().performClick()
+        composeRule.onNodeWithText("Phone Backup").performScrollTo().performClick()
         composeRule.onNodeWithText("Restore").performClick()
         composeRule.onNodeWithText("Preview only").assertIsDisplayed()
         composeRule.onNodeWithText("no file was selected", substring = true).assertIsDisplayed()

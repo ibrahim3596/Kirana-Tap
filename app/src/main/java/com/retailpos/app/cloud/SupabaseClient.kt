@@ -428,9 +428,11 @@ class SupabaseClient(
         requireConfigured()?.let { return it }
         val safeOffset = offset.coerceAtLeast(0)
         val safePageSize = pageSize.coerceIn(1, 1000)
+        val filterColumn = if (table == "shops") "id" else "shop_id"
+        val encodedShopId = URLEncoder.encode(shopId, "UTF-8")
         val res = transport.request(
             method = "GET",
-            url = "${config.normalizedUrl}/rest/v1/$table?shop_id=eq.$shopId&$timeColumn=gte.$sinceEpochMs&order=$timeColumn.asc&limit=$safePageSize&offset=$safeOffset",
+            url = "${config.normalizedUrl}/rest/v1/$table?$filterColumn=eq.$encodedShopId&$timeColumn=gte.$sinceEpochMs&order=$timeColumn.asc&limit=$safePageSize&offset=$safeOffset",
             headers = baseHeaders(session.accessToken),
         )
         if (!res.isSuccessful) {

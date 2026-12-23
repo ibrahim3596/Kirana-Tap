@@ -402,4 +402,38 @@ class SupabaseClientTest {
         assertEquals("Welcome", shops[0].receiptHeader)
         assertEquals("s-staff", shops[1].id)
     }
+
+    @Test
+    fun pullTableSinceUsesIdForShopsAndShopIdForOtherTables() = runBlocking {
+        val seenUrls = mutableListOf<String>()
+        val transport = FakeSupabaseTransport { method, url, _, _ ->
+            assertEquals("GET", method)
+            seenUrls += url
+            HttpResponse(200, "[]")
+        }
+        val client = SupabaseClient(configured, transport)
+        val session = SupabaseSession("jwt-1", "ref-1", "u-1", "+919876543210")
+
+        val shopsRes = client.pullTableSince(
+            session = session,
+            table = "shops",
+            shopId = "shop-123",
+            timeColumn = "updated_at_ms",
+            sinceEpochMs = 0L,
+        )
+        assertTrue(shopsRes is CloudResult.Success)
+
+        val productsRes = client.pullTableSince(
+            session = session,
+            table = "products",
+            shopId = "shop-123",
+            timeColumn = "updated_at_ms",
+            sinceEpochMs = 0L,
+        )
+        assertTrue(productsRes is CloudResult.Success)
+
+        assertEquals(2, seenUrls.size)
+        assertTrue(seenUrls[0].contains("/rest/v1/shops?id=eq.shop-123&updated_at_ms=gte.0"))
+        assertTrue(seenUrls[1].contains("/rest/v1/products?shop_id=eq.shop-123&updated_at_ms=gte.0"))
+    }
 }

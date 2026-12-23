@@ -424,11 +424,25 @@ class CloudSyncCoordinator(
                     CloudResult.Success(null)
                 } else {
                     saveLinkedShop(shop)
+                    hydrateLocalShopProfile(shop)
                     syncNow()
                     CloudResult.Success(shop)
                 }
             }
         }
+    }
+
+    private suspend fun hydrateLocalShopProfile(shop: CloudShopInfo) = withContext(Dispatchers.IO) {
+        val dao = db.shopProfileDao()
+        val existing = dao.getProfile() ?: ShopProfileEntity()
+        dao.upsert(
+            existing.copy(
+                shopName = shop.name.takeIf { it.isNotBlank() } ?: existing.shopName,
+                shopPhone = shop.phone.ifBlank { existing.shopPhone },
+                receiptHeader = shop.receiptHeader.ifBlank { existing.receiptHeader },
+                receiptFooter = shop.receiptFooter.ifBlank { existing.receiptFooter },
+            ),
+        )
     }
 
     suspend fun generateInviteCode(): CloudResult<CloudInviteInfo> {
@@ -440,7 +454,7 @@ class CloudSyncCoordinator(
             is CloudResult.Success -> _state.value.copy(
                 isBusy = false,
                 activeInvite = res.value,
-                statusMessage = "Family invite code ${res.value.code} ready (24h expiry).",
+                statusMessage = null,
             )
             is CloudResult.Error -> _state.value.copy(isBusy = false, errorMessage = res.message)
         }
@@ -455,6 +469,7 @@ class CloudSyncCoordinator(
             when (res) {
                 is CloudResult.Success -> {
                     saveLinkedShop(res.value)
+                    hydrateLocalShopProfile(res.value)
                     refreshMembersInternal(session, res.value.id)
                     _state.value = _state.value.copy(
                         isBusy = false,
@@ -562,11 +577,13 @@ class CloudSyncCoordinator(
                         }
                         is CloudResult.Error -> {
                             batch.validItems.forEach { db.syncDao().markFailed(it.id, pushRes.message) }
+                            Log.w("CloudSyncCoordinator", "Push sync failed: ${pushRes.message}")
+                            val friendlyMsg = "Couldn't sync right now. Check your internet and try again."
                             _state.value = _state.value.copy(
                                 pendingOutboxCount = db.syncDao().pendingCount(),
-                                errorMessage = pushRes.message,
+                                errorMessage = friendlyMsg,
                             )
-                            return@withContext pushRes
+                            return@withContext CloudResult.Error(friendlyMsg, pushRes.code)
                         }
                     }
                 }
@@ -590,8 +607,10 @@ class CloudSyncCoordinator(
                     )
                 }
                 if (pullRes is CloudResult.Error) {
-                    _state.value = _state.value.copy(errorMessage = pullRes.message)
-                    return@withContext pullRes
+                    Log.w("CloudSyncCoordinator", "Pull sync failed on $table: ${pullRes.message}")
+                    val friendlyMsg = "Couldn't sync right now. Check your internet and try again."
+                    _state.value = _state.value.copy(errorMessage = friendlyMsg)
+                    return@withContext CloudResult.Error(friendlyMsg, pullRes.code)
                 }
                 val rows = (pullRes as CloudResult.Success<JsonArray>).value
                 pulledByTable[table] = rows
@@ -613,7 +632,12 @@ class CloudSyncCoordinator(
             }
             refreshMembersInternal(session, shop.id)
 
-            val summary = "Synced: pushed $pushedCount changes, applied ${appliedCounts.first} stock & ${appliedCounts.second} ledger deltas."
+            val totalUpdates = pushedCount + appliedCounts.first + appliedCounts.second
+            val summary = if (totalUpdates == 0) {
+                "All synced up."
+            } else {
+                "Synced · $totalUpdates updates applied."
+            }
             _state.value = _state.value.copy(
                 pendingOutboxCount = db.syncDao().pendingCount(),
                 lastSyncEpochMs = maxServerCursorMs,
@@ -621,7 +645,8 @@ class CloudSyncCoordinator(
             )
             CloudResult.Success(summary)
         } catch (t: Throwable) {
-            val msg = t.message?.takeIf { it.isNotBlank() } ?: "Cloud sync failed."
+            Log.w("CloudSyncCoordinator", "Cloud sync failed", t)
+            val msg = "Couldn't sync right now. Check your internet and try again."
             _state.value = _state.value.copy(errorMessage = msg)
             CloudResult.Error(msg)
         } finally {
