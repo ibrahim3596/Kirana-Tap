@@ -34,9 +34,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
-import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudDone
@@ -1105,7 +1105,7 @@ fun SettingsPage(
         else -> "Offline mode · Sign in for family sync & backup"
     }
 
-    OverlayFrame("Profile", "Shop account and preferences", onBack) {
+    OverlayFrame("Settings", "Shop account and preferences", onBack) {
         // Unified Shop & Cloud Hero Card
         SurfaceCard {
             Row(
@@ -1705,7 +1705,7 @@ fun SettingsPage(
                         SectionTitle("Contact Support")
                         SettingsGroupCard {
                             SettingsMenuRow(
-                                icon = Icons.Rounded.Chat,
+                                icon = Icons.AutoMirrored.Rounded.Chat,
                                 iconTint = emeraldAccent,
                                 title = "WhatsApp Support",
                                 subtitle = if (SupportConfig.WHATSAPP_NUMBER.isNotBlank()) "Chat with our team" else "Coming soon",

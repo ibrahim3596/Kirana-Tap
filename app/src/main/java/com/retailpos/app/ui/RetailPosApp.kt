@@ -391,7 +391,8 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
                             onStockBarcode = { pushOverlay(RetailOverlay.BarcodeStockEntry) },
                             onStockLoose = { pushOverlay(RetailOverlay.LooseStockEntry) },
                             onReceive = { pushOverlay(RetailOverlay.StockReceive(it)) },
-                            onAdjust = { pushOverlay(RetailOverlay.StockAdjust(it)) }
+                            onAdjust = { pushOverlay(RetailOverlay.StockAdjust(it)) },
+                            onNotify = showSnackbar
                         )
                         MainTab.Bill -> MakeBillTab(
                             store = store,

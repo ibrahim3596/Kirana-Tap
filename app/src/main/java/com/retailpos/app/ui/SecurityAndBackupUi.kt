@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -181,10 +182,13 @@ fun AppLockSettingsDialog(
                     style = MaterialTheme.typography.bodyMedium
                 )
                 if (!needsInitialPin) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("Toggle", "Change PIN").forEach { option ->
-                            if (mode == option) Button(onClick = { mode = option; error = null }) { Text(option) }
-                            else OutlinedButton(onClick = { mode = option; error = null }) { Text(option) }
+                            FilterChip(
+                                selected = mode == option,
+                                onClick = { mode = option; error = null },
+                                label = { Text(option) }
+                            )
                         }
                     }
                 }
