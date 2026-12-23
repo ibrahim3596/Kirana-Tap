@@ -200,4 +200,44 @@ class UpiAndExportTest {
         }
         return sb.toString()
     }
+
+    @Test
+    fun stockValuationCsvClampsNegativeLooseStockAndUsesBigDecimal() {
+        val products = listOf(
+            com.retailpos.app.ui.DemoProduct(
+                id = "p-neg",
+                name = "Loose Rice",
+                brand = "Loose",
+                barcode = "",
+                unit = "kg",
+                sellingPricePaise = 6500L,
+                unitCostPaise = 5000L,
+                stock = -1.5,
+                lowStockAt = 2.0,
+                image = "",
+                category = "Loose",
+                isLoose = true,
+            ),
+            com.retailpos.app.ui.DemoProduct(
+                id = "p-pos",
+                name = "Sugar",
+                brand = "Loose",
+                barcode = "",
+                unit = "kg",
+                sellingPricePaise = 4800L,
+                unitCostPaise = 3333L,
+                stock = 0.3,
+                lowStockAt = 2.0,
+                image = "",
+                category = "Loose",
+                isLoose = true,
+            ),
+        )
+        val csvLines = ReportCsvExporter.stockValuationCsv(products).lines()
+        assertEquals(3, csvLines.size)
+        // Negative loose stock clamps to 0.00 cost value.
+        assertTrue(csvLines[1].contains(",-1.50,50.00,65.00,0.00,"))
+        // 0.3 * 3333 paise = 999.9 -> 1000 paise = 10.00 (no float drift)
+        assertTrue(csvLines[2].contains(",0.30,33.33,48.00,10.00,"))
+    }
 }

@@ -1813,6 +1813,12 @@ class RoomRetailStore(
         return valid
     }
 
+    override fun lockApp() {
+        if (pinConfigured && appLockEnabled) {
+            _isAppLocked = true
+        }
+    }
+
     override fun unlockWithDeviceCredential() {
         failedPinAttempts = 0
         cooldownUntilMs = 0L

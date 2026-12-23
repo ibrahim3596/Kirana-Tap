@@ -235,4 +235,20 @@ class PinAndBackupTest {
         val decoded = BackupCryptoCodec.decrypt(bytes, pass)
         assertEquals("kirana@okaxis", decoded.shopProfile.shopUpiVpa)
     }
+
+    @Test
+    fun biometricAuthenticatorsMatchSdkLevel() {
+        val api29 = BiometricUnlockHelper.allowedAuthenticatorsForSdk(29)
+        assertEquals(
+            androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL,
+            api29,
+        )
+        val api30 = BiometricUnlockHelper.allowedAuthenticatorsForSdk(30)
+        assertEquals(
+            androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL,
+            api30,
+        )
+    }
 }

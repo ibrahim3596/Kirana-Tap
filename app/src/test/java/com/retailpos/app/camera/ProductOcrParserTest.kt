@@ -108,4 +108,11 @@ class ProductOcrParserTest {
         )
         assertEquals(null, multiUnitRate.mrpPaise)
     }
+
+    @Test
+    fun parseRecognizesRegionalAndStationeryBrands() {
+        assertEquals("Vijaya", ProductOcrParser.parse(listOf("Vijaya Toned Milk 500 ml")).brand)
+        assertEquals("Bambino", ProductOcrParser.parse(listOf("Bambino Roasted Vermicelli 400 g")).brand)
+        assertEquals("Classmate", ProductOcrParser.parse(listOf("Classmate Long Notebook 172 Pages")).brand)
+    }
 }

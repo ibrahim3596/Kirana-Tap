@@ -910,10 +910,11 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
                 noticeTitle = "Encrypted backup"
                 notice = "Encrypted backup saved (${encrypted.size / 1024} KB). Keep your passphrase safe to restore on another phone."
             } catch (ex: Exception) {
+                android.util.Log.w("KiranaTap", "Encrypted backup export failed", ex)
                 backupBusy = false
                 showCreatePassphraseDialog = false
                 noticeTitle = "Backup failed"
-                notice = ex.message ?: "Unable to write encrypted backup file."
+                notice = "Unable to save the encrypted backup file. Check storage space and try again."
             }
         }
     }
@@ -1435,7 +1436,10 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
                                     noticeTitle = if (result.isSuccess) "Test print sent" else "Print failed"
                                     notice = result.fold(
                                         onSuccess = { "Test receipt sent to ${printerConfig.name}." },
-                                        onFailure = { it.message ?: "Unable to print." },
+                                        onFailure = { err ->
+                                            android.util.Log.w("KiranaTap", "Thermal test print failed", err)
+                                            "Unable to print right now. Check the Bluetooth printer connection and try again."
+                                        },
                                     )
                                 }
                             },
@@ -1771,11 +1775,13 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
                             noticeTitle = "Backup restored"
                             notice = "Verified encrypted backup restored cleanly for ${store.shopName}."
                         } catch (ex: BackupFormatException) {
+                            android.util.Log.w("KiranaTap", "Backup format error on restore", ex)
                             backupBusy = false
-                            backupError = ex.message ?: "Incorrect passphrase or corrupted backup file."
+                            backupError = "Incorrect passphrase or corrupted backup file."
                         } catch (ex: Exception) {
+                            android.util.Log.w("KiranaTap", "Backup restore failed", ex)
                             backupBusy = false
-                            backupError = ex.message ?: "Restore failed; existing shop data was kept unchanged."
+                            backupError = "Restore failed; existing shop data was kept unchanged."
                         }
                     }
                 }
@@ -1930,11 +1936,13 @@ fun ProductDetailPage(
             }
             SurfaceCard {
                 SectionTitle("Movement history")
+                var showAllMovements by remember(product.id) { mutableStateOf(false) }
                 val movements = store.movements.filter { it.productId == product.id || (it.productId.isBlank() && it.productName == product.name) }
+                val displayedMovements = if (showAllMovements) movements else movements.take(50)
                 if (movements.isEmpty()) {
                     EmptyPanel("No stock activity yet", "Stock receipts, sales, adjustments and returns will appear here.")
                 } else {
-                    movements.forEach { movement ->
+                    displayedMovements.forEach { movement ->
                         Row(modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(movement.description, fontWeight = FontWeight.SemiBold)
@@ -1947,6 +1955,14 @@ fun ProductDetailPage(
                             )
                         }
                         ListDivider()
+                    }
+                    if (!showAllMovements && movements.size > 50) {
+                        TextButton(
+                            onClick = { showAllMovements = true },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Show all (${movements.size})")
+                        }
                     }
                 }
             }
@@ -1966,19 +1982,19 @@ fun ProductEditorPage(
     onArchived: () -> Unit = onBack
 ) {
     val original = remember(productId) { productId?.let { store.product(it) } }
-    var name by remember { mutableStateOf(original?.name.orEmpty()) }
-    var brand by remember { mutableStateOf(original?.brand.orEmpty()) }
-    var variant by remember { mutableStateOf(original?.variant.orEmpty()) }
-    var barcode by remember { mutableStateOf(original?.barcode.orEmpty()) }
-    var sku by remember { mutableStateOf(original?.sku.orEmpty()) }
-    var mrp by remember { mutableStateOf(original?.mrpPaise?.let(::formatRupeesInput).orEmpty()) }
-    var unit by remember { mutableStateOf(original?.unit ?: "pc") }
-    var selling by remember { mutableStateOf(original?.sellingPricePaise?.let(::formatRupeesInput).orEmpty()) }
-    var cost by remember { mutableStateOf(original?.unitCostPaise?.let(::formatRupeesInput).orEmpty()) }
-    var stock by remember { mutableStateOf(original?.stock?.let { quantityLabel(it) } ?: "0") }
-    var low by remember { mutableStateOf(original?.lowStockAt?.let { quantityLabel(it) } ?: "5") }
-    var error by remember { mutableStateOf<String?>(null) }
-    var showArchiveDialog by remember { mutableStateOf(false) }
+    var name by remember(productId) { mutableStateOf(original?.name.orEmpty()) }
+    var brand by remember(productId) { mutableStateOf(original?.brand.orEmpty()) }
+    var variant by remember(productId) { mutableStateOf(original?.variant.orEmpty()) }
+    var barcode by remember(productId) { mutableStateOf(original?.barcode.orEmpty()) }
+    var sku by remember(productId) { mutableStateOf(original?.sku.orEmpty()) }
+    var mrp by remember(productId) { mutableStateOf(original?.mrpPaise?.let(::formatRupeesInput).orEmpty()) }
+    var unit by remember(productId) { mutableStateOf(original?.unit ?: "pc") }
+    var selling by remember(productId) { mutableStateOf(original?.sellingPricePaise?.let(::formatRupeesInput).orEmpty()) }
+    var cost by remember(productId) { mutableStateOf(original?.unitCostPaise?.takeIf { it > 0L }?.let(::formatRupeesInput).orEmpty()) }
+    var stock by remember(productId) { mutableStateOf(original?.stock?.let { quantityLabel(it) } ?: "0") }
+    var low by remember(productId) { mutableStateOf(original?.lowStockAt?.let { quantityLabel(it) } ?: "5") }
+    var error by remember(productId) { mutableStateOf<String?>(null) }
+    var showArchiveDialog by remember(productId) { mutableStateOf(false) }
     val context = LocalContext.current
     val globalCatalog = remember(context) { com.retailpos.app.data.GlobalCatalogRepository.getInstance(context) }
 
@@ -2020,7 +2036,7 @@ fun ProductEditorPage(
             Text("Prices and stock", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             FormField("Selling price (₹ / ${unit})", selling, { selling = it }, "0.00", numeric = true)
             FormField("MRP (optional ₹)", mrp, { mrp = it }, "Leave blank if not applicable", numeric = true)
-            FormField("Purchase / unit cost (₹ / ${unit})", cost, { cost = it }, "0.00", numeric = true)
+            FormField("Purchase / unit cost (₹ / ${unit}, optional)", cost, { cost = it }, "Leave blank if unknown", numeric = true)
             FormField("Current stock (${unit})", stock, { stock = it }, "0", numeric = true)
             FormField("Low-stock alert at (${unit})", low, { low = it }, "5", numeric = true)
             if (original != null) SecondaryAction("Archive product", Modifier.fillMaxWidth()) { showArchiveDialog = true }
@@ -2028,7 +2044,7 @@ fun ProductEditorPage(
         if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
         PrimaryAction("Save product", Modifier.fillMaxWidth()) {
             val sellingPaise = rupeesToPaise(selling)
-            val costPaise = rupeesToPaise(cost)
+            val costPaise = if (cost.isBlank()) 0L else rupeesToPaise(cost)
             val mrpPaise = if (mrp.isBlank()) null else rupeesToPaise(mrp)
             val stockValue = stock.toDoubleOrNull()
             val lowValue = low.toDoubleOrNull()
@@ -2037,8 +2053,8 @@ fun ProductEditorPage(
                 error = "Use an 8, 12, 13 or 14 digit retail barcode, or leave the field blank."
             } else if (unit == "pc" && ((stockValue != null && !hasValidUnitPrecision(unit, stockValue)) || (lowValue != null && !hasValidUnitPrecision(unit, lowValue)))) {
                 error = "Piece stock and low-stock thresholds must be whole numbers."
-            } else if (sellingPaise == null || sellingPaise <= 0L || costPaise == null || (mrp.isNotBlank() && mrpPaise == null) || stockValue == null || lowValue == null || stockValue < 0 || lowValue < 0 || !stockValue.isFinite() || !lowValue.isFinite()) {
-                error = "Selling price must be greater than zero; enter valid purchase cost and quantities."
+            } else if (sellingPaise == null || sellingPaise <= 0L || costPaise == null || costPaise < 0L || (mrp.isNotBlank() && mrpPaise == null) || stockValue == null || lowValue == null || stockValue < 0 || lowValue < 0 || !stockValue.isFinite() || !lowValue.isFinite()) {
+                error = "Selling price must be greater than zero; enter valid quantities (purchase cost is optional)."
             } else {
                 val result = store.saveProduct(productId, name, brand, barcode, unit, sellingPaise, costPaise, stockValue, lowValue, original?.image ?: "📦", sku, mrpPaise, variant)
                 if (result == null) error = "Product could not be saved. The barcode may already belong to another product."
@@ -2499,7 +2515,7 @@ fun LooseStockEntryPage(store: RetailStoreContract, onBack: () -> Unit, onSaved:
 fun UnknownBarcodeSalePage(store: RetailStoreContract, barcode: String, onBack: () -> Unit, onAdded: (String) -> Unit) {
     val context = LocalContext.current
     val globalCatalog = remember(context) { com.retailpos.app.data.GlobalCatalogRepository.getInstance(context) }
-    var name by remember(barcode) { mutableStateOf("New scanned item") }
+    var name by remember(barcode) { mutableStateOf("") }
     var price by remember(barcode) { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var lookupLoading by remember(barcode) { mutableStateOf(false) }
@@ -2624,7 +2640,7 @@ fun BarcodeScannerPage(
                     else -> onUnknownBarcode(detected)
                 }
             }
-            FormField(if (store.isPrototypePreview) "Test barcode value" else "Enter barcode manually", barcode, { barcode = it }, "Enter or simulate barcode")
+            FormField(if (store.isPrototypePreview) "Test barcode value" else "Enter barcode manually", barcode, { barcode = it }, "Enter barcode manually")
             if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
             PrimaryAction("Resolve barcode", Modifier.fillMaxWidth()) {
                 val match = store.productByBarcode(barcode)
@@ -2637,7 +2653,7 @@ fun BarcodeScannerPage(
                 }
             }
         }
-        if (com.retailpos.app.BuildConfig.DEBUG || store.isPrototypePreview) {
+        if (store.isPrototypePreview) {
             SectionTitle("Try sample scans")
             store.filteredProducts().filter { it.barcode.isNotBlank() }.take(4).forEach { product ->
                 SurfaceCard {
@@ -2843,8 +2859,8 @@ fun CaptureReviewPage(
                     recognitionRunning = true
                 }
             }
-            LaunchedEffect(scenario, recognitionRunning) {
-                if (recognitionRunning) {
+            LaunchedEffect(scenario, recognitionRunning, store.isPrototypePreview) {
+                if (store.isPrototypePreview && recognitionRunning) {
                     delay(650)
                     when (scenario) {
                         "Known" -> { name = "Maggi 2-Minute Noodles"; brand = "Maggi"; barcode = "8901058001234"; pack = "70 g"; confidence = "Exact local barcode match" }
@@ -2883,9 +2899,9 @@ fun CaptureReviewPage(
                     else OutlinedButton(onClick = { unit = option }) { Text(option) }
                 }
             }
-            FormField("Opening stock (${unit})", openingStock, { openingStock = it }, "Enter counted quantity", numeric = true)
+            FormField("Opening stock (${unit}, optional)", openingStock, { openingStock = it }, "Blank = 0", numeric = true)
             FormField("Selling price (₹)", selling, { selling = it }, numeric = true)
-            FormField("Purchase cost (₹)", cost, { cost = it }, numeric = true)
+            FormField("Purchase cost (₹, optional)", cost, { cost = it }, "Leave blank if unknown", numeric = true)
             InfoBanner("Recognition never sets selling price, purchase cost or stock automatically. Check every field before saving.")
         }
         if (existingBarcodeProduct != null) {
@@ -2903,19 +2919,19 @@ fun CaptureReviewPage(
             }
         } else {
             PrimaryAction("Save product", Modifier.fillMaxWidth()) {
-                val stockValue = openingStock.toDoubleOrNull()
+                val stockValue = if (openingStock.isBlank()) 0.0 else openingStock.toDoubleOrNull()
                 val sellingValue = rupeesToPaise(selling)
-                val costValue = rupeesToPaise(cost)
+                val costValue = if (cost.isBlank()) 0L else rupeesToPaise(cost)
                 val result = if (
                     stockValue != null && stockValue.isFinite() && stockValue >= 0.0 && hasValidUnitPrecision(unit, stockValue) &&
                     (barcode.isBlank() || isValidRetailBarcode(barcode)) &&
-                    sellingValue != null && sellingValue > 0L && costValue != null
+                    sellingValue != null && sellingValue > 0L && costValue != null && costValue >= 0L
                 ) {
                     store.saveProduct(null, name, brand, barcode, unit, sellingValue, costValue, stockValue, 5.0, "📦", variant = pack)
                 } else null
                 if (barcode.isNotBlank() && !isValidRetailBarcode(barcode)) notice = "Use an 8, 12, 13 or 14 digit retail barcode, or leave the field blank."
                 else if (unit == "pc" && stockValue != null && !hasValidUnitPrecision(unit, stockValue)) notice = "Piece stock must be entered as a whole number."
-                else if (result == null) notice = "Enter valid stock, selling price and purchase cost."
+                else if (result == null) notice = "Enter a valid product name and selling price (stock and purchase cost are optional)."
                 else onSaved(result.id)
             }
             SecondaryAction("Save and add to current bill", Modifier.fillMaxWidth()) {
@@ -2976,7 +2992,10 @@ fun ReceiptPage(store: RetailStoreContract, billId: String, onBack: () -> Unit, 
                     printerBusy = false
                     notice = result.fold(
                         onSuccess = { "Receipt sent to ${activeConfig.name}." },
-                        onFailure = { it.message ?: "Thermal printing failed." },
+                        onFailure = { err ->
+                            android.util.Log.w("KiranaTap", "Thermal receipt print failed", err)
+                            "Unable to print receipt. Check the Bluetooth printer connection and try again."
+                        },
                     )
                 }
             }
@@ -3074,14 +3093,6 @@ fun ReceiptPage(store: RetailStoreContract, billId: String, onBack: () -> Unit, 
                         Text("Customer: ${customer.name} · ${customer.phone}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    (if (store.isPrototypePreview) "Known gross profit (sample): " else "Known gross profit: ") +
-                        moneyPaise(store.grossProfitPaise(listOf(bill))),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.tertiary,
-                    fontWeight = FontWeight.SemiBold
-                )
                 if (store.receiptFooter.isNotBlank()) {
                     Spacer(Modifier.height(8.dp))
                     ReceiptDashedDivider()
@@ -3146,7 +3157,10 @@ fun ReceiptPage(store: RetailStoreContract, billId: String, onBack: () -> Unit, 
                         printerBusy = false
                         notice = result.fold(
                             onSuccess = { "Receipt sent to ${activeConfig.name}." },
-                            onFailure = { it.message ?: "Thermal printing failed." },
+                            onFailure = { err ->
+                                android.util.Log.w("KiranaTap", "Thermal receipt print failed", err)
+                                "Unable to print receipt. Check the Bluetooth printer connection and try again."
+                            },
                         )
                     }
                 }
@@ -3303,9 +3317,11 @@ fun CustomerDetailPage(store: RetailStoreContract, customerId: String, onBack: (
             }
             SurfaceCard {
                 Text("Account history", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                var showAllEntries by remember(customer.id) { mutableStateOf(false) }
                 val entries = store.customerEntries.filter { it.customerId == customer.id }
+                val displayedEntries = if (showAllEntries) entries else entries.take(50)
                 if (entries.isEmpty()) Text("No account activity yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                entries.forEach { entry ->
+                displayedEntries.forEach { entry ->
                     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(entry.title, fontWeight = FontWeight.SemiBold)
@@ -3318,6 +3334,14 @@ fun CustomerDetailPage(store: RetailStoreContract, customerId: String, onBack: (
                         )
                     }
                     ListDivider()
+                }
+                if (!showAllEntries && entries.size > 50) {
+                    TextButton(
+                        onClick = { showAllEntries = true },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Show all (${entries.size})")
+                    }
                 }
             }
             SurfaceCard {
@@ -3576,6 +3600,7 @@ fun ReturnPage(store: RetailStoreContract, initialBillId: String?, onBack: () ->
     }
     var notice by remember { mutableStateOf<String?>(null) }
     var successReturn by remember { mutableStateOf<DemoReturn?>(null) }
+    var showAllBills by remember { mutableStateOf(false) }
     val bill = store.bill(selectedBillId)
     val query = billQuery.trim()
     val matchingBills = store.bills.filter { item ->
@@ -3587,13 +3612,14 @@ fun ReturnPage(store: RetailStoreContract, initialBillId: String?, onBack: () ->
             customer?.name?.contains(query, ignoreCase = true) == true ||
             customer?.phone?.contains(query) == true
     }
+    val displayedBills = if (showAllBills) matchingBills else matchingBills.take(50)
     OverlayFrame("Process return", "Find the original bill and choose returned items", onBack) {
         SurfaceCard {
             Text("Original sale", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             SearchField(billQuery, { billQuery = it }, "Search receipt, date or customer")
             if (store.bills.isEmpty()) EmptyPanel("No bills to return", "A return must be linked to an original sale.")
             else if (matchingBills.isEmpty()) EmptyPanel("No matching original bills", "Search by receipt number, date or customer.")
-            matchingBills.forEach { item ->
+            displayedBills.forEach { item ->
                 Row(modifier = Modifier.fillMaxWidth().selectable(selected = selectedBillId == item.id, role = Role.RadioButton, onClick = {
                     selectedBillId = item.id
                     selectedProductId = item.lines.firstOrNull()?.productId.orEmpty()
@@ -3608,6 +3634,14 @@ fun ReturnPage(store: RetailStoreContract, initialBillId: String?, onBack: () ->
                         Text(item.number, fontWeight = FontWeight.SemiBold)
                         Text("${item.dateLabel} · ${moneyPaise(item.totalPaise)}", style = MaterialTheme.typography.bodySmall)
                     }
+                }
+            }
+            if (!showAllBills && matchingBills.size > 50) {
+                TextButton(
+                    onClick = { showAllBills = true },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Show all (${matchingBills.size})")
                 }
             }
         }
@@ -3664,8 +3698,11 @@ fun ReturnPage(store: RetailStoreContract, initialBillId: String?, onBack: () ->
         val selectedRemaining = selectedLine?.let { (it.quantity - store.returnedQuantity(bill.id, it.productId)).coerceAtLeast(0.0) } ?: 0.0
         PrimaryAction("Record return", Modifier.fillMaxWidth(), enabled = bill != null && selectedRemaining > 0.0) {
             val qty = quantity.toDoubleOrNull()
+            val lineUnit = selectedLine?.unit ?: "pc"
             if (bill == null || qty == null || !qty.isFinite() || qty <= 0.0 || reason.isBlank()) {
                 notice = "Select a valid bill, return quantity and reason."
+            } else if (!hasValidUnitPrecision(lineUnit, qty)) {
+                notice = "Piece returns must be whole numbers."
             } else if (qty > store.returnedQuantity(bill.id, selectedProductId).let { returned ->
                     val sold = bill.lines.firstOrNull { it.productId == selectedProductId }?.quantity ?: 0.0
                     (sold - returned).coerceAtLeast(0.0)

@@ -29,9 +29,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -43,6 +45,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.retailpos.app.data.RetailStoreProvider
 
 enum class MainTab(val label: String, val icon: ImageVector) {
@@ -74,6 +79,66 @@ sealed interface RetailOverlay {
     data class Receipt(val billId: String) : RetailOverlay
 }
 
+private const val OVERLAY_SEP = "\u001F"
+
+private val RetailOverlayStackSaver: Saver<List<RetailOverlay>, ArrayList<String>> = Saver(
+    save = { stack ->
+        ArrayList(stack.map { overlay ->
+            when (overlay) {
+                RetailOverlay.OwnerAuth -> "OwnerAuth"
+                RetailOverlay.Tutorial -> "Tutorial"
+                RetailOverlay.ShopChoice -> "ShopChoice"
+                RetailOverlay.JoinShop -> "JoinShop"
+                RetailOverlay.Settings -> "Settings"
+                RetailOverlay.ShopSetup -> "ShopSetup"
+                RetailOverlay.BarcodeStockEntry -> "BarcodeStockEntry"
+                RetailOverlay.LooseStockEntry -> "LooseStockEntry"
+                RetailOverlay.PendingItems -> "PendingItems"
+                is RetailOverlay.UnknownBarcodeSale -> "UnknownBarcodeSale$OVERLAY_SEP${overlay.barcode}"
+                RetailOverlay.BarcodeScanner -> "BarcodeScanner"
+                is RetailOverlay.Capture -> "Capture$OVERLAY_SEP${overlay.initialBarcode.orEmpty()}"
+                RetailOverlay.Expense -> "Expense"
+                is RetailOverlay.Return -> "Return$OVERLAY_SEP${overlay.billId.orEmpty()}"
+                is RetailOverlay.ProductDetail -> "ProductDetail$OVERLAY_SEP${overlay.productId}"
+                is RetailOverlay.ProductEditor -> "ProductEditor$OVERLAY_SEP${overlay.productId.orEmpty()}"
+                is RetailOverlay.CustomerDetail -> "CustomerDetail$OVERLAY_SEP${overlay.customerId}"
+                is RetailOverlay.StockReceive -> "StockReceive$OVERLAY_SEP${overlay.productId.orEmpty()}"
+                is RetailOverlay.StockAdjust -> "StockAdjust$OVERLAY_SEP${overlay.productId.orEmpty()}"
+                is RetailOverlay.Receipt -> "Receipt$OVERLAY_SEP${overlay.billId}"
+            }
+        })
+    },
+    restore = { list ->
+        list.mapNotNull { encoded ->
+            val parts = encoded.split(OVERLAY_SEP, limit = 2)
+            val arg = parts.getOrNull(1)?.takeIf { it.isNotEmpty() }
+            when (parts.firstOrNull()) {
+                "OwnerAuth" -> RetailOverlay.OwnerAuth
+                "Tutorial" -> RetailOverlay.Tutorial
+                "ShopChoice" -> RetailOverlay.ShopChoice
+                "JoinShop" -> RetailOverlay.JoinShop
+                "Settings" -> RetailOverlay.Settings
+                "ShopSetup" -> RetailOverlay.ShopSetup
+                "BarcodeStockEntry" -> RetailOverlay.BarcodeStockEntry
+                "LooseStockEntry" -> RetailOverlay.LooseStockEntry
+                "PendingItems" -> RetailOverlay.PendingItems
+                "UnknownBarcodeSale" -> arg?.let { RetailOverlay.UnknownBarcodeSale(it) }
+                "BarcodeScanner" -> RetailOverlay.BarcodeScanner
+                "Capture" -> RetailOverlay.Capture(arg)
+                "Expense" -> RetailOverlay.Expense
+                "Return" -> RetailOverlay.Return(arg)
+                "ProductDetail" -> arg?.let { RetailOverlay.ProductDetail(it) }
+                "ProductEditor" -> RetailOverlay.ProductEditor(arg)
+                "CustomerDetail" -> arg?.let { RetailOverlay.CustomerDetail(it) }
+                "StockReceive" -> RetailOverlay.StockReceive(arg)
+                "StockAdjust" -> RetailOverlay.StockAdjust(arg)
+                "Receipt" -> arg?.let { RetailOverlay.Receipt(it) }
+                else -> null
+            }
+        }
+    }
+)
+
 @Composable
 fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
     val context = LocalContext.current
@@ -103,12 +168,22 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
         }
         return
     }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, store.appLockEnabled, store.isPrototypePreview) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && !store.isPrototypePreview && store.appLockEnabled) {
+                store.lockApp()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val cloudSession = remember(store.isPrototypePreview) {
         if (store.isPrototypePreview) null
         else RetailStoreProvider.cloudCoordinator(context).state.value.session
     }
     var selectedTab by rememberSaveable { mutableStateOf(MainTab.Shop) }
-    var overlayStack by remember {
+    var overlayStack by rememberSaveable(stateSaver = RetailOverlayStackSaver) {
         mutableStateOf<List<RetailOverlay>>(
             when {
                 !store.setupComplete -> {

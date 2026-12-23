@@ -1,16 +1,22 @@
 package com.retailpos.app.security
 
+import android.os.Build
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 
 object BiometricUnlockHelper {
-    private const val ALLOWED_AUTHENTICATORS =
-        BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+    internal fun allowedAuthenticatorsForSdk(sdkInt: Int): Int =
+        if (sdkInt >= Build.VERSION_CODES.R) {
+            BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        } else {
+            BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        }
 
     fun canUseDeviceUnlock(activity: FragmentActivity): Boolean =
-        BiometricManager.from(activity).canAuthenticate(ALLOWED_AUTHENTICATORS) == BiometricManager.BIOMETRIC_SUCCESS
+        BiometricManager.from(activity).canAuthenticate(allowedAuthenticatorsForSdk(Build.VERSION.SDK_INT)) ==
+            BiometricManager.BIOMETRIC_SUCCESS
 
     fun promptDeviceUnlock(
         activity: FragmentActivity,
@@ -42,7 +48,7 @@ object BiometricUnlockHelper {
         val info = BiometricPrompt.PromptInfo.Builder()
             .setTitle(title)
             .setSubtitle(subtitle)
-            .setAllowedAuthenticators(ALLOWED_AUTHENTICATORS)
+            .setAllowedAuthenticators(allowedAuthenticatorsForSdk(Build.VERSION.SDK_INT))
             .build()
         prompt.authenticate(info)
     }

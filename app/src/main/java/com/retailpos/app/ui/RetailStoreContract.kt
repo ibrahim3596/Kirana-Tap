@@ -136,6 +136,7 @@ interface RetailStoreContract {
     fun setAppLockEnabled(enabled: Boolean, verificationPin: String): Boolean
     fun changeOwnerPin(currentPin: String, newPin: String): Boolean
     fun verifyAppLockPin(pin: String): Boolean
+    fun lockApp() {}
     fun unlockWithDeviceCredential()
     fun resetPinWithDeviceCredential(newPin: String): Boolean
     fun createEncryptedBackupBytes(passphrase: String): ByteArray

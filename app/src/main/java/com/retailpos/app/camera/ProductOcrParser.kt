@@ -68,7 +68,9 @@ object ProductOcrParser {
         "Real", "Tropicana", "Sting", "Milky Mist", "Heritage", "Dodla", "Nandini",
         "Hatsun", "Arokya", "Kellogg's", "Yippee", "Top Ramen", "Ching's", "Knorr",
         "Bournvita", "Horlicks", "Boost", "Glucon-D", "Vicks", "Eno", "Stayfree",
-        "Sofy", "Huggies"
+        "Sofy", "Huggies", "Vijaya", "Jersey", "Bambino", "Swastik", "Eastern",
+        "Idhayam", "Arun", "Kwality Wall's", "Classmate", "Cello", "Reynolds",
+        "Camlin", "Cycle", "Mangaldeep"
     )
 
     private val categoryKeywords = listOf(

@@ -1627,18 +1627,21 @@ fun MakeBillTab(
         ModalBottomSheet(onDismissRequest = { showUpiSheet = false }) {
             var upiInput by remember(store.shopUpiVpa) { mutableStateOf(store.shopUpiVpa) }
             var upiError by remember { mutableStateOf<String?>(null) }
+            val trimmedVpa = upiInput.trim()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = RetailSpacing.screenHorizontal)
                     .padding(bottom = 28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text("UPI Payment · ${moneyPaise(total)}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                if (UpiPaymentHelper.isValidVpa(upiInput)) {
+                if (UpiPaymentHelper.isValidVpa(trimmedVpa)) {
                     val upiUri = UpiPaymentHelper.buildUpiPayUri(
-                        vpa = upiInput,
+                        vpa = trimmedVpa,
                         payeeName = store.shopName,
                         amountPaise = total
                     )
@@ -1652,8 +1655,10 @@ fun MakeBillTab(
                     FormField("Shop UPI ID (VPA)", upiInput, { upiInput = it }, "e.g. sharmakirana@okaxis")
                     if (upiError != null) Text(upiError.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     SecondaryAction("Save UPI ID & Show QR", Modifier.fillMaxWidth()) {
-                        if (UpiPaymentHelper.isValidVpa(upiInput)) {
-                            store.shopUpiVpa = upiInput
+                        val clean = upiInput.trim()
+                        if (UpiPaymentHelper.isValidVpa(clean)) {
+                            store.shopUpiVpa = clean
+                            upiInput = clean
                             upiError = null
                         } else {
                             upiError = "Enter a valid UPI ID (example: shopname@okaxis)."
@@ -1662,8 +1667,12 @@ fun MakeBillTab(
                 }
                 PrimaryAction("Mark Paid", Modifier.fillMaxWidth()) {
                     val sale = store.completeDemoSale("UPI", null)
-                    showUpiSheet = false
-                    if (sale != null) onReceipt(sale.id)
+                    if (sale != null) {
+                        showUpiSheet = false
+                        onReceipt(sale.id)
+                    } else {
+                        upiError = "Could not complete sale. Check stock for packaged items and try again."
+                    }
                 }
             }
         }
@@ -1679,6 +1688,8 @@ fun MakeBillTab(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = RetailSpacing.screenHorizontal)
                     .padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -1775,7 +1786,17 @@ fun MySalesTab(
     val periodProfit = store.grossProfitPaise(periodBills)
     val costCoverage = store.knownCostCoveragePercent(periodBills)
     val periodExpenseTotal = periodExpenses.sumOf { it.amountPaise }
+    val periodNetProfit = periodProfit - periodExpenseTotal
     val periodCollections = store.collectionsReceivedPaise(reportRange)
+    val subscriptionEval = remember(store.isPrototypePreview, context) {
+        if (store.isPrototypePreview) {
+            null
+        } else {
+            val sub = com.retailpos.app.cloud.CloudSyncCoordinator.getInstance(context).state.value.subscription
+            com.retailpos.app.domain.SubscriptionPolicy.evaluate(sub, System.currentTimeMillis())
+        }
+    }
+    val canExportCsv = subscriptionEval?.canExportCsv ?: true
     val customerAgings by remember(store, segment) {
         derivedStateOf {
             if (segment == SalesSegment.Udhaar) {
@@ -1933,13 +1954,13 @@ fun MySalesTab(
                                     color = Color.White.copy(alpha = 0.76f)
                                 )
                                 Text(
-                                    moneyPaise(periodProfit),
+                                    moneyPaise(periodNetProfit),
                                     style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = Color.White
                                 )
                                 Text(
-                                    "$costCoverage% cost known",
+                                    "Gross ${moneyPaise(periodProfit)} · $costCoverage% cost known",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Color.White.copy(alpha = 0.70f)
                                 )
@@ -1988,16 +2009,28 @@ fun MySalesTab(
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             TextButton(onClick = {
-                                pendingCsv = ReportCsvExporter.salesRegisterCsv(periodBills, store::customer)
-                                saveCsvLauncher.launch(ReportCsvKind.SALES.defaultFileName)
+                                if (!canExportCsv) {
+                                    exportNotice = "CSV export requires an active plan. Renew in Settings to unlock exports."
+                                } else {
+                                    pendingCsv = ReportCsvExporter.salesRegisterCsv(periodBills, store::customer)
+                                    saveCsvLauncher.launch(ReportCsvKind.SALES.defaultFileName)
+                                }
                             }) { Text("Sales") }
                             TextButton(onClick = {
-                                pendingCsv = ReportCsvExporter.stockValuationCsv(store.products)
-                                saveCsvLauncher.launch(ReportCsvKind.STOCK.defaultFileName)
+                                if (!canExportCsv) {
+                                    exportNotice = "CSV export requires an active plan. Renew in Settings to unlock exports."
+                                } else {
+                                    pendingCsv = ReportCsvExporter.stockValuationCsv(store.products)
+                                    saveCsvLauncher.launch(ReportCsvKind.STOCK.defaultFileName)
+                                }
                             }) { Text("Stock") }
                             TextButton(onClick = {
-                                pendingCsv = ReportCsvExporter.udhaarLedgerCsv(store.customers)
-                                saveCsvLauncher.launch(ReportCsvKind.UDHAAR.defaultFileName)
+                                if (!canExportCsv) {
+                                    exportNotice = "CSV export requires an active plan. Renew in Settings to unlock exports."
+                                } else {
+                                    pendingCsv = ReportCsvExporter.udhaarLedgerCsv(store.customers)
+                                    saveCsvLauncher.launch(ReportCsvKind.UDHAAR.defaultFileName)
+                                }
                             }) { Text("Udhaar") }
                         }
                         if (exportNotice != null) {

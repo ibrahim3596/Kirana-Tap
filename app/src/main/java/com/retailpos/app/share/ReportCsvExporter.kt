@@ -3,12 +3,12 @@ package com.retailpos.app.share
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
+import com.retailpos.app.domain.RetailMoney
 import com.retailpos.app.ui.DemoBill
 import com.retailpos.app.ui.DemoCustomer
 import com.retailpos.app.ui.DemoProduct
 import java.io.File
 import java.util.Locale
-import kotlin.math.roundToLong
 
 enum class ReportCsvKind(val label: String, val defaultFileName: String) {
     SALES("Sales Register", "kiranatap_sales_register.csv"),
@@ -57,7 +57,7 @@ object ReportCsvExporter {
     fun stockValuationCsv(products: List<DemoProduct>): String = buildString {
         appendLine("Product Name,Brand,Barcode,Category,Unit,Stock,Unit Cost (INR),Selling Price (INR),Stock Cost Value (INR),Low Stock At")
         products.filter { !it.archived }.forEach { p ->
-            val stockValuePaise = (p.stock * p.unitCostPaise).roundToLong()
+            val stockValuePaise = RetailMoney.lineTotalPaise(p.unitCostPaise, p.stock.coerceAtLeast(0.0))
             appendLine(
                 listOf(
                     escapeCsv(p.name),
