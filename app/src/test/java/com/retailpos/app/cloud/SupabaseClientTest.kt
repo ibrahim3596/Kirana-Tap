@@ -375,4 +375,31 @@ class SupabaseClientTest {
         assertNotNull(snap?.currentPeriodEndEpochMs)
         assertNotNull(snap?.graceUntilEpochMs)
     }
+
+    @Test
+    fun fetchUserShopsParsesNestedShopsAndOrdersOwnerFirst() = runBlocking {
+        val transport = FakeSupabaseTransport { method, url, _, _ ->
+            assertEquals("GET", method)
+            assertTrue(url.contains("/rest/v1/shop_members?user_id=eq.u-1"))
+            assertTrue(url.contains("shops(id,name,phone,receipt_header,receipt_footer)"))
+            HttpResponse(
+                200,
+                """[
+                    {"shop_id":"s-staff","role":"staff","shops":{"id":"s-staff","name":"Brother Shop","phone":"9111122222","receipt_header":"H1","receipt_footer":"F1"}},
+                    {"shop_id":"s-owner","role":"owner","shops":{"id":"s-owner","name":"My Kirana","phone":"9876543210","receipt_header":"Welcome","receipt_footer":"Thanks"}}
+                ]"""
+            )
+        }
+        val client = SupabaseClient(configured, transport)
+        val session = SupabaseSession("jwt-1", "ref-1", "u-1", "+919876543210")
+
+        val res = client.fetchUserShops(session)
+        assertTrue(res is CloudResult.Success)
+        val shops = (res as CloudResult.Success).value
+        assertEquals(2, shops.size)
+        assertEquals("s-owner", shops[0].id)
+        assertEquals("My Kirana", shops[0].name)
+        assertEquals("Welcome", shops[0].receiptHeader)
+        assertEquals("s-staff", shops[1].id)
+    }
 }

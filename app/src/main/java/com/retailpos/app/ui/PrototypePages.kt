@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -90,7 +91,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.retailpos.app.security.BackupCryptoCodec
 import com.retailpos.app.security.BackupFormatException
 import com.retailpos.app.share.BillShareFormatter
@@ -117,34 +121,453 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun OwnerAuthPage(store: RetailStoreContract, onContinue: () -> Unit) {
-    var phone by remember { mutableStateOf(store.ownerPhone) }
-    var pin by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    OverlayFrame("Welcome to KiranaTap", "Create your shop account", onBack = {}, showBack = false) {
-        SurfaceCard {
-            Text("Your mobile number", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            FormField("Mobile number", phone, { phone = it.filter(Char::isDigit).take(10) }, "10-digit mobile number", phoneInput = true)
-            FormField("Create a 4-digit PIN", pin, { pin = it.filter(Char::isDigit).take(4) }, "••••", numeric = true, secure = true)
-            if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
-            PrimaryAction("Continue", Modifier.fillMaxWidth()) {
-                val cleanPhone = phone.filter(Char::isDigit).takeLast(10)
-                if (cleanPhone.length != 10) error = "Enter a valid 10-digit mobile number."
-                else if (pin.length != 4) error = "Create a 4-digit PIN."
-                else if (store.configureOwnerPin(cleanPhone, pin)) {
-                    onContinue()
+fun WelcomeAuthPage(
+    store: RetailStoreContract,
+    onExistingShopRestored: () -> Unit,
+    onSignedInNeedsShop: () -> Unit,
+    onContinueOffline: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val coordinator = remember(store.isPrototypePreview) {
+        if (store.isPrototypePreview) null else com.retailpos.app.data.RetailStoreProvider.cloudCoordinator(context)
+    }
+    val cloudState = coordinator?.state?.collectAsState()?.value
+
+    var channel by remember { mutableStateOf(com.retailpos.app.cloud.OtpChannel.SMS) }
+    var phone by remember { mutableStateOf(store.ownerPhone.filter(Char::isDigit).takeLast(10)) }
+    var otp by remember { mutableStateOf("") }
+    var otpSent by remember { mutableStateOf(false) }
+    var checkingShop by remember { mutableStateOf(false) }
+    var localError by remember { mutableStateOf<String?>(null) }
+
+    suspend fun handlePostAuth() {
+        val activeCoordinator = coordinator ?: return
+        checkingShop = true
+        localError = null
+        when (val res = activeCoordinator.resolveExistingShopAndSync()) {
+            is com.retailpos.app.cloud.CloudResult.Success -> {
+                checkingShop = false
+                if (res.value != null) {
+                    store.refreshFromStore()
+                    store.setupComplete = true
+                    store.tutorialSeen = true
+                    onExistingShopRestored()
                 } else {
-                    error = "Enter a valid 10-digit mobile number and 4-digit PIN."
+                    onSignedInNeedsShop()
+                }
+            }
+            is com.retailpos.app.cloud.CloudResult.Error -> {
+                checkingShop = false
+                localError = res.message
+            }
+        }
+    }
+
+    LaunchedEffect(coordinator) {
+        if (coordinator == null) return@LaunchedEffect
+        com.retailpos.app.cloud.OAuthCallbackBus.uris.collect { uri ->
+            val authRes = try {
+                coordinator.handleOAuthUri(uri)
+            } finally {
+                com.retailpos.app.cloud.OAuthCallbackBus.consume(uri)
+            }
+            if (authRes is com.retailpos.app.cloud.CloudResult.Success) {
+                handlePostAuth()
+            }
+        }
+    }
+
+    val isBusy = (cloudState?.isBusy == true) || checkingShop
+    val cloudConfigured = cloudState?.isConfigured == true
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .imePadding()
+            .verticalScroll(rememberScrollState())
+            .testTag("overlay-scroll")
+            .padding(horizontal = 24.dp, vertical = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(Modifier.height(24.dp))
+        KiranaTapBrandBadge(size = 64.dp)
+        Spacer(Modifier.height(14.dp))
+        Text(
+            text = "KiranaTap",
+            fontSize = 28.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "Bill in seconds. Track every rupee.",
+            fontSize = 15.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(28.dp))
+
+        if (checkingShop) {
+            SurfaceCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.5.dp)
+                    Text("Checking your shop...", fontWeight = FontWeight.SemiBold)
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+
+        Button(
+            onClick = {
+                localError = null
+                val url = coordinator?.googleOAuthUrl()
+                if (url == null) {
+                    localError = "Cloud login is unavailable in this build."
+                } else {
+                    try {
+                        context.startActivity(
+                            android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url))
+                        )
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        localError = "No browser app found to open Google sign-in."
+                    }
+                }
+            },
+            enabled = !isBusy && cloudConfigured && !store.isPrototypePreview,
+            modifier = Modifier.fillMaxWidth().heightIn(min = RetailSpacing.fieldHeight),
+            shape = RoundedCornerShape(RetailRadii.field),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            ),
+        ) {
+            Text("Continue with Google", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        }
+
+        if (!cloudConfigured && !store.isPrototypePreview) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Cloud sign-in is unavailable without Supabase keys; use Continue offline below.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+
+        Spacer(Modifier.height(20.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            androidx.compose.material3.HorizontalDivider(
+                modifier = Modifier.weight(1f),
+                color = MaterialTheme.colorScheme.outlineVariant,
+            )
+            Text(
+                "or sign in with mobile",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            androidx.compose.material3.HorizontalDivider(
+                modifier = Modifier.weight(1f),
+                color = MaterialTheme.colorScheme.outlineVariant,
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+
+        SurfaceCard {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                com.retailpos.app.cloud.OtpChannel.entries.forEach { option ->
+                    androidx.compose.material3.FilterChip(
+                        selected = channel == option,
+                        onClick = { channel = option },
+                        label = { Text(option.label) },
+                    )
+                }
+            }
+            OutlinedTextField(
+                value = phone,
+                onValueChange = {
+                    phone = it.filter(Char::isDigit).take(10)
+                    localError = null
+                },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Mobile number") },
+                prefix = { Text("+91 ") },
+                placeholder = { Text("9876543210") },
+                singleLine = true,
+                shape = RoundedCornerShape(RetailRadii.field),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+            )
+            if (otpSent) {
+                OutlinedTextField(
+                    value = otp,
+                    onValueChange = {
+                        otp = it.filter(Char::isDigit).take(6)
+                        localError = null
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("OTP code") },
+                    placeholder = { Text("6-digit OTP") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(RetailRadii.field),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        if (coordinator == null) return@OutlinedButton
+                        localError = null
+                        scope.launch {
+                            if (!otpSent) {
+                                val res = coordinator.sendPhoneOtp(phone, channel)
+                                if (res is com.retailpos.app.cloud.CloudResult.Success) otpSent = true
+                            } else {
+                                val res = coordinator.verifyPhoneOtp(phone, otp)
+                                if (res is com.retailpos.app.cloud.CloudResult.Success) {
+                                    handlePostAuth()
+                                }
+                            }
+                        }
+                    },
+                    enabled = !isBusy && cloudConfigured && !store.isPrototypePreview,
+                    modifier = Modifier.weight(1f).heightIn(min = RetailSpacing.actionHeight),
+                    shape = RoundedCornerShape(RetailRadii.field),
+                ) {
+                    Text(if (otpSent) "Verify OTP" else "Send OTP", fontWeight = FontWeight.SemiBold)
+                }
+                if (otpSent) {
+                    OutlinedButton(
+                        onClick = {
+                            if (coordinator == null) return@OutlinedButton
+                            scope.launch { coordinator.sendPhoneOtp(phone, channel) }
+                        },
+                        enabled = !isBusy,
+                        modifier = Modifier.heightIn(min = RetailSpacing.actionHeight),
+                        shape = RoundedCornerShape(RetailRadii.field),
+                    ) {
+                        Text("Resend")
+                    }
                 }
             }
         }
-        InfoBanner(
-            if (store.isPrototypePreview) {
-                "Prototype only: this screen does not send an OTP or securely save your PIN yet. Authentication will be implemented in the account/security stage."
-            } else {
-                "Offline shop setup: your owner PIN is hashed and saved on this phone. OTP and cloud account verification will connect in the shared-shop stage."
+
+        val displayedError = localError ?: cloudState?.errorMessage
+        if (!displayedError.isNullOrBlank()) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                displayedError,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                textAlign = TextAlign.Center,
+            )
+        } else if (!cloudState?.statusMessage.isNullOrBlank()) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                cloudState?.statusMessage.orEmpty(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                textAlign = TextAlign.Center,
+            )
+        }
+
+        Spacer(Modifier.weight(1f, fill = true))
+        Spacer(Modifier.height(16.dp))
+        TextButton(
+            onClick = {
+                localError = null
+                onContinueOffline()
+            },
+            enabled = !checkingShop,
+            modifier = Modifier.heightIn(min = RetailSpacing.actionHeight),
+        ) {
+            Text(
+                "Continue offline",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+    }
+}
+
+@Composable
+fun ShopQuickSetupPage(
+    store: RetailStoreContract,
+    onShopReady: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val coordinator = remember(store.isPrototypePreview) {
+        if (store.isPrototypePreview) null else com.retailpos.app.data.RetailStoreProvider.cloudCoordinator(context)
+    }
+    val cloudState = coordinator?.state?.collectAsState()?.value
+    val isSignedIn = cloudState?.session != null
+
+    val initialPhone = remember(store.shopPhone, cloudState?.session?.phone) {
+        store.shopPhone.ifBlank {
+            cloudState?.session?.phone?.filter(Char::isDigit)?.takeLast(10).orEmpty()
+        }
+    }
+    var shopName by remember { mutableStateOf(if (store.shopName == "Your Shop") "" else store.shopName) }
+    var shopPhone by remember { mutableStateOf(initialPhone) }
+    var showInviteSection by remember { mutableStateOf(false) }
+    var inviteCode by remember { mutableStateOf("") }
+    var memberName by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .imePadding()
+            .verticalScroll(rememberScrollState())
+            .testTag("overlay-scroll")
+            .padding(horizontal = 24.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Spacer(Modifier.height(16.dp))
+        KiranaTapBrandBadge(size = 48.dp)
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                "Name your shop",
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            Text(
+                "You can change this anytime in Profile.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        SurfaceCard {
+            FormField("Shop name", shopName, {
+                shopName = it
+                error = null
+            }, "e.g. Sharma Kirana Store")
+            FormField("Shop phone (optional)", shopPhone, {
+                shopPhone = it.filter(Char::isDigit).take(10)
+            }, "10-digit mobile number", phoneInput = true)
+
+            if (error != null) {
+                Text(error.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
-        )
+
+            Button(
+                onClick = {
+                    val cleanName = shopName.trim()
+                    if (cleanName.isBlank()) {
+                        error = "Enter a shop name."
+                        return@Button
+                    }
+                    val cleanPhone = shopPhone.filter(Char::isDigit).takeLast(10)
+                    if (coordinator != null && isSignedIn) {
+                        busy = true
+                        error = null
+                        scope.launch {
+                            store.updateShopIdentity(cleanName, cleanPhone)
+                            val res = coordinator.createCloudShop(
+                                shopName = cleanName,
+                                shopPhone = cleanPhone,
+                                receiptHeader = store.receiptHeader,
+                                receiptFooter = store.receiptFooter,
+                            )
+                            busy = false
+                            if (res is com.retailpos.app.cloud.CloudResult.Error) {
+                                error = res.message
+                            } else {
+                                store.setupComplete = true
+                                store.tutorialSeen = true
+                                onShopReady()
+                            }
+                        }
+                    } else {
+                        store.updateShopIdentity(cleanName, cleanPhone)
+                        store.setupComplete = true
+                        store.tutorialSeen = true
+                        onShopReady()
+                    }
+                },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth().heightIn(min = RetailSpacing.fieldHeight),
+                shape = RoundedCornerShape(RetailRadii.field),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+            ) {
+                Text(if (busy) "Opening shop..." else "Open my shop", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            }
+        }
+
+        if (isSignedIn && coordinator != null) {
+            TextButton(
+                onClick = { showInviteSection = !showInviteSection },
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            ) {
+                Text("Joining a family shop? Enter invite code")
+            }
+            if (showInviteSection) {
+                SurfaceCard {
+                    OutlinedTextField(
+                        value = inviteCode,
+                        onValueChange = {
+                            inviteCode = it.uppercase().filter(Char::isLetterOrDigit).take(12)
+                            error = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Family invite code") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(RetailRadii.field),
+                    )
+                    FormField("Your name", memberName, { memberName = it }, "For family member list")
+                    OutlinedButton(
+                        onClick = {
+                            busy = true
+                            error = null
+                            scope.launch {
+                                when (val joinRes = coordinator.joinByInviteCode(inviteCode, memberName)) {
+                                    is com.retailpos.app.cloud.CloudResult.Success -> {
+                                        coordinator.syncNow()
+                                        store.refreshFromStore()
+                                        store.setupComplete = true
+                                        store.tutorialSeen = true
+                                        busy = false
+                                        onShopReady()
+                                    }
+                                    is com.retailpos.app.cloud.CloudResult.Error -> {
+                                        busy = false
+                                        error = joinRes.message
+                                    }
+                                }
+                            }
+                        },
+                        enabled = !busy && inviteCode.length in 6..12,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = RetailSpacing.actionHeight),
+                        shape = RoundedCornerShape(RetailRadii.field),
+                    ) {
+                        Text("Join shop", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -659,7 +1082,7 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
                         }
                     }
                 } else {
-                    PrimaryAction("Sign in", Modifier.weight(1f)) {
+                    PrimaryAction("Sign in to back up & sync", Modifier.weight(1.4f)) {
                         cloudBannerMessage = null
                         activeSheet = SettingsSheet.CloudSync
                     }

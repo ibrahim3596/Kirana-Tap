@@ -354,6 +354,42 @@ class SupabaseClient(
         return CloudResult.Success(members)
     }
 
+    suspend fun fetchUserShops(
+        session: SupabaseSession,
+    ): CloudResult<List<CloudShopInfo>> {
+        requireConfigured()?.let { return it }
+        val encodedUid = URLEncoder.encode(session.userId, "UTF-8")
+        val res = transport.request(
+            method = "GET",
+            url = "${config.normalizedUrl}/rest/v1/shop_members?user_id=eq.$encodedUid&select=shop_id,role,shops(id,name,phone,receipt_header,receipt_footer)",
+            headers = baseHeaders(session.accessToken),
+        )
+        if (!res.isSuccessful) {
+            return CloudResult.Error(extractError(res.body, "Could not fetch your shops"), res.statusCode)
+        }
+        val arr = runCatching { json.parseToJsonElement(res.body).jsonArray }.getOrNull()
+            ?: return CloudResult.Error("Invalid user shops response")
+        val shopsWithRole = arr.mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            val role = obj["role"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val shopObj = obj["shops"] as? JsonObject ?: return@mapNotNull null
+            val id = shopObj["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            if (id.isBlank()) return@mapNotNull null
+            val info = CloudShopInfo(
+                id = id,
+                name = shopObj["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                phone = shopObj["phone"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                receiptHeader = shopObj["receipt_header"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                receiptFooter = shopObj["receipt_footer"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            )
+            role to info
+        }
+        val ordered = shopsWithRole
+            .sortedByDescending { it.first.equals("owner", ignoreCase = true) }
+            .map { it.second }
+        return CloudResult.Success(ordered)
+    }
+
     // --- 3. Append-Only & Idempotent PostgREST Upsert / Pull ---
 
     suspend fun upsertRows(

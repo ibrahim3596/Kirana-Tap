@@ -144,42 +144,27 @@ class RetailPosJourneyTest {
     }
 
     private fun completeOwnerOnboarding(captureOnboarding: Boolean = false) {
-        composeRule.onNodeWithText("Welcome to KiranaTap").assertIsDisplayed()
+        composeRule.onNodeWithText("KiranaTap").assertIsDisplayed()
         if (captureOnboarding) captureScreen("welcome-owner-auth")
-        composeRule.onNodeWithText("Mobile number").performScrollTo().performTextReplacement("9876543210")
-        composeRule.onNodeWithText("Create a 4-digit PIN").performScrollTo().performTextReplacement("1234")
-        composeRule.onNodeWithText("Continue").performScrollTo().performClick()
+        composeRule.onNodeWithText("Continue offline").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Quick shop tour").assertIsDisplayed()
-        if (captureOnboarding) captureScreen("tutorial-first-step")
-        composeRule.onNodeWithText("Skip tutorial").performScrollTo().performClick()
-        composeRule.waitForIdle()
-        if (composeRule.onAllNodesWithText("Set up your shop").fetchSemanticsNodes().isEmpty()) {
-            dismissSystemAnrDialogs()
-            if (composeRule.onAllNodesWithText("Skip tutorial").fetchSemanticsNodes().isNotEmpty()) {
-                composeRule.onNodeWithText("Skip tutorial").performScrollTo().performClick()
-                composeRule.waitForIdle()
-            }
-        }
-        composeRule.onNodeWithText("Set up your shop").assertIsDisplayed()
+        composeRule.onNodeWithText("Name your shop").assertIsDisplayed()
         if (captureOnboarding) captureScreen("shop-choice")
     }
 
     private fun composeTestRuleShopSetup(shopName: String) {
-        composeRule.onNodeWithText("Set up a shop").performScrollTo().performClick()
         composeRule.onNodeWithText("Shop name").performScrollTo().performTextReplacement(shopName)
-        composeRule.onNodeWithText("Save shop profile").performScrollTo().performClick()
+        composeRule.onNodeWithText("Open my shop").performScrollTo().performClick()
     }
 
     @Test
     fun ownerCanSetUpShopAndNavigatePrimaryTabs() {
-        composeRule.onNodeWithText("Welcome to KiranaTap").assertIsDisplayed()
+        composeRule.onNodeWithText("KiranaTap").assertIsDisplayed()
         completeOwnerOnboarding(captureOnboarding = true)
 
-        composeRule.onNodeWithText("Set up your shop").assertIsDisplayed()
-        composeRule.onNodeWithText("Set up a shop").performScrollTo().performClick()
+        composeRule.onNodeWithText("Name your shop").assertIsDisplayed()
         composeRule.onNodeWithText("Shop name").performScrollTo().performTextReplacement("Test Kirana")
-        composeRule.onNodeWithText("Save shop profile").performClick()
+        composeRule.onNodeWithText("Open my shop").performClick()
 
         composeRule.onNodeWithText("Test Kirana").assertIsDisplayed()
         composeRule.onNodeWithText("Make Bill").assertIsDisplayed()

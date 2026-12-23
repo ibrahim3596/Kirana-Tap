@@ -409,6 +409,28 @@ class CloudSyncCoordinator(
         res
     }
 
+    suspend fun resolveExistingShopAndSync(): CloudResult<CloudShopInfo?> = withContext(Dispatchers.IO) {
+        val session = _state.value.session ?: return@withContext CloudResult.Error("Sign in first.")
+        _state.value = _state.value.copy(isBusy = true, statusMessage = null, errorMessage = null)
+        when (val shopsRes = client.fetchUserShops(session)) {
+            is CloudResult.Error -> {
+                _state.value = _state.value.copy(isBusy = false, errorMessage = shopsRes.message)
+                shopsRes
+            }
+            is CloudResult.Success -> {
+                val shop = shopsRes.value.firstOrNull()
+                if (shop == null) {
+                    _state.value = _state.value.copy(isBusy = false)
+                    CloudResult.Success(null)
+                } else {
+                    saveLinkedShop(shop)
+                    syncNow()
+                    CloudResult.Success(shop)
+                }
+            }
+        }
+    }
+
     suspend fun generateInviteCode(): CloudResult<CloudInviteInfo> {
         val session = _state.value.session ?: return CloudResult.Error("Sign in first.")
         val shop = _state.value.linkedShop ?: return CloudResult.Error("Create or join a cloud shop first.")

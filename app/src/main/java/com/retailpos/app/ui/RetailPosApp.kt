@@ -103,13 +103,18 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
         }
         return
     }
+    val cloudSession = remember(store.isPrototypePreview) {
+        if (store.isPrototypePreview) null
+        else RetailStoreProvider.cloudCoordinator(context).state.value.session
+    }
     var selectedTab by rememberSaveable { mutableStateOf(MainTab.Shop) }
     var overlayStack by remember {
         mutableStateOf<List<RetailOverlay>>(
             when {
-                !store.pinConfigured -> listOf(RetailOverlay.OwnerAuth)
-                !store.tutorialSeen -> listOf(RetailOverlay.Tutorial)
-                !store.setupComplete -> listOf(RetailOverlay.ShopChoice)
+                !store.setupComplete -> {
+                    if (cloudSession != null) listOf(RetailOverlay.ShopSetup)
+                    else listOf(RetailOverlay.OwnerAuth)
+                }
                 else -> emptyList()
             }
         )
@@ -123,8 +128,7 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
     val clearOverlays: () -> Unit = { overlayStack = emptyList() }
     val blockSystemBack = overlayStack.size == 1 && (
         currentOverlay == RetailOverlay.OwnerAuth ||
-        currentOverlay == RetailOverlay.ShopChoice ||
-        (currentOverlay == RetailOverlay.Tutorial && !store.tutorialSeen)
+        currentOverlay == RetailOverlay.ShopSetup
     )
 
     BackHandler(enabled = !blockSystemBack && (overlayStack.isNotEmpty() || selectedTab != MainTab.Shop)) {
@@ -239,18 +243,24 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
                 .padding(padding)
         ) {
             when (val page = currentOverlay) {
-                RetailOverlay.OwnerAuth -> OwnerAuthPage(store) {
-                    replaceOverlay(RetailOverlay.Tutorial)
-                }
+                RetailOverlay.OwnerAuth -> WelcomeAuthPage(
+                    store = store,
+                    onExistingShopRestored = {
+                        clearOverlays()
+                        selectedTab = MainTab.Shop
+                    },
+                    onSignedInNeedsShop = { replaceOverlay(RetailOverlay.ShopSetup) },
+                    onContinueOffline = { replaceOverlay(RetailOverlay.ShopSetup) },
+                )
                 RetailOverlay.Tutorial -> TutorialPage(
                     store = store,
                     onSkip = {
                         store.tutorialSeen = true
-                        if (overlayStack.size > 1) popOverlay() else replaceOverlay(RetailOverlay.ShopChoice)
+                        popOverlay()
                     },
                     onDone = {
                         store.tutorialSeen = true
-                        if (overlayStack.size > 1) popOverlay() else replaceOverlay(RetailOverlay.ShopChoice)
+                        popOverlay()
                     }
                 )
                 RetailOverlay.ShopChoice -> ShopChoicePage(
@@ -298,15 +308,25 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
                     onShopProfile = { pushOverlay(RetailOverlay.ShopSetup) },
                     onTutorial = { pushOverlay(RetailOverlay.Tutorial) }
                 )
-                RetailOverlay.ShopSetup -> ShopSetupPage(
-                    store = store,
-                    onBack = popOverlay,
-                    onSaved = {
-                        store.setupComplete = true
-                        val cameFromSettings = overlayStack.size > 1 && overlayStack[overlayStack.lastIndex - 1] == RetailOverlay.Settings
-                        if (cameFromSettings) popOverlay() else clearOverlays()
-                    }
-                )
+                RetailOverlay.ShopSetup -> if (!store.setupComplete) {
+                    ShopQuickSetupPage(
+                        store = store,
+                        onShopReady = {
+                            clearOverlays()
+                            selectedTab = MainTab.Shop
+                        },
+                    )
+                } else {
+                    ShopSetupPage(
+                        store = store,
+                        onBack = popOverlay,
+                        onSaved = {
+                            store.setupComplete = true
+                            val cameFromSettings = overlayStack.size > 1 && overlayStack[overlayStack.lastIndex - 1] == RetailOverlay.Settings
+                            if (cameFromSettings) popOverlay() else clearOverlays()
+                        }
+                    )
+                }
                 RetailOverlay.BarcodeStockEntry -> BarcodeStockEntryPage(
                     store = store,
                     initialBarcode = null,

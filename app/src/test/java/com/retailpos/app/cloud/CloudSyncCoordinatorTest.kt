@@ -317,4 +317,24 @@ class CloudSyncCoordinatorTest {
         assertEquals(2, err.code)
         assertEquals("Cancelled", err.description)
     }
+
+    @Test
+    fun fetchUserShopsReturnsEmptyListWhenUserHasNoShop() = runBlocking {
+        val transport = object : SupabaseTransport {
+            override suspend fun request(
+                method: String,
+                url: String,
+                headers: Map<String, String>,
+                body: String?,
+            ): HttpResponse = HttpResponse(200, "[]")
+        }
+        val client = SupabaseClient(
+            SupabaseConfig("https://demo-shop.supabase.co", "anon-key-123"),
+            transport,
+        )
+        val session = SupabaseSession("jwt-1", "ref-1", "u-new", "+919876543210")
+        val res = client.fetchUserShops(session)
+        assertTrue(res is CloudResult.Success)
+        assertTrue((res as CloudResult.Success).value.isEmpty())
+    }
 }

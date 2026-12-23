@@ -285,14 +285,11 @@ class RoomPersistenceAndSecurityTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             composeRule.waitForIdle()
             dismissAnrDialogs()
-            composeRule.onNodeWithText("Welcome to KiranaTap").assertIsDisplayed()
-            composeRule.onNodeWithText("Mobile number").performScrollTo().performTextInput("9876543210")
-            composeRule.onNodeWithText("Create a 4-digit PIN").performScrollTo().performTextInput("1234")
-            composeRule.onNodeWithText("Continue").performScrollTo().performClick()
-            composeRule.onNodeWithText("Skip tutorial").performScrollTo().performClick()
-            composeRule.onNodeWithText("Set up a shop").performScrollTo().performClick()
+            composeRule.onNodeWithText("KiranaTap").assertIsDisplayed()
+            composeRule.onNodeWithText("Continue offline").performScrollTo().performClick()
+            composeRule.onNodeWithText("Name your shop").assertIsDisplayed()
             composeRule.onNodeWithText("Shop name").performScrollTo().performTextReplacement("Room Kirana")
-            composeRule.onNodeWithText("Save shop profile").performScrollTo().performClick()
+            composeRule.onNodeWithText("Open my shop").performScrollTo().performClick()
 
             composeRule.onNodeWithText("Room Kirana").assertIsDisplayed()
             composeRule.onNodeWithText("Add").performClick()
