@@ -39,7 +39,11 @@ class SyncOutboxWriter(
         }
     }
 
-    fun enqueueShop(profile: ShopProfileEntity, updatedAtMs: Long = System.currentTimeMillis()) {
+    fun enqueueShop(
+        profile: ShopProfileEntity,
+        updatedAtMs: Long = System.currentTimeMillis(),
+        createdBy: String? = db.syncDao().getState(STATE_USER_ID)?.takeIf { it.isNotBlank() },
+    ) {
         val shopId = linkedShopId() ?: return
         val payload = buildJsonObject {
             put("id", shopId)
@@ -47,6 +51,9 @@ class SyncOutboxWriter(
             put("phone", profile.shopPhone)
             put("receipt_header", profile.receiptHeader)
             put("receipt_footer", profile.receiptFooter)
+            if (!createdBy.isNullOrBlank()) {
+                put("created_by", createdBy)
+            }
             put("updated_at_ms", updatedAtMs)
         }.toString()
         db.syncDao().enqueue(
@@ -154,6 +161,7 @@ class SyncOutboxWriter(
         bill: SaleBillEntity,
         dateLabel: String = formatDateLabel(bill.createdAtEpochMs),
         timeLabel: String = formatTimeLabel(bill.createdAtEpochMs),
+        updatedAtMs: Long = System.currentTimeMillis(),
     ) {
         val shopId = linkedShopId() ?: return
         val payload = buildJsonObject {
@@ -170,6 +178,7 @@ class SyncOutboxWriter(
             put("is_credit_paid", bill.isCreditPaid)
             put("client_checkout_token", bill.clientCheckoutToken)
             put("created_at_ms", bill.createdAtEpochMs)
+            put("updated_at_ms", updatedAtMs)
             put("device_id", deviceId())
         }.toString()
         db.syncDao().enqueue(
@@ -179,7 +188,7 @@ class SyncOutboxWriter(
                 entityId = bill.id,
                 operation = "INSERT",
                 payloadJson = payload,
-                createdAtEpochMs = bill.createdAtEpochMs,
+                createdAtEpochMs = updatedAtMs,
             )
         )
     }
@@ -187,6 +196,7 @@ class SyncOutboxWriter(
     fun enqueueSaleBillLine(
         line: SaleBillLineEntity,
         createdAtEpochMs: Long = System.currentTimeMillis(),
+        updatedAtMs: Long = System.currentTimeMillis(),
     ) {
         val shopId = linkedShopId() ?: return
         val payload = buildJsonObject {
@@ -200,6 +210,8 @@ class SyncOutboxWriter(
             put("unit_price_paise", line.unitPricePaiseSnapshot)
             put("unit_cost_paise", line.unitCostPaiseSnapshot)
             put("cost_known", line.costKnown)
+            put("created_at_ms", createdAtEpochMs)
+            put("updated_at_ms", updatedAtMs)
         }.toString()
         db.syncDao().enqueue(
             SyncOutboxEntity(
@@ -208,7 +220,7 @@ class SyncOutboxWriter(
                 entityId = line.id,
                 operation = "INSERT",
                 payloadJson = payload,
-                createdAtEpochMs = createdAtEpochMs,
+                createdAtEpochMs = updatedAtMs,
             )
         )
     }
@@ -362,5 +374,6 @@ class SyncOutboxWriter(
     companion object {
         const val STATE_LINKED_SHOP_ID = "linked_shop_id"
         const val STATE_DEVICE_ID = "device_id"
+        const val STATE_USER_ID = "signed_in_user_id"
     }
 }

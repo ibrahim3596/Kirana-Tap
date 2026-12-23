@@ -106,6 +106,37 @@ class CloudSyncCoordinator(
             val ageMs = System.currentTimeMillis() - savedAt
             if (!stored.isNullOrBlank() && ageMs in 0..PKCE_TTL_MS) decryptToken(stored) else null
         },
+        savePendingOAuthState = { state ->
+            if (state.isNullOrBlank()) {
+                prefs.edit()
+                    .remove(KEY_OAUTH_STATE)
+                    .remove(KEY_OAUTH_STATE_SAVED_AT_MS)
+                    .apply()
+            } else {
+                val encrypted = encryptToken(state)
+                if (encrypted != null) {
+                    prefs.edit()
+                        .putString(KEY_OAUTH_STATE, encrypted)
+                        .putLong(KEY_OAUTH_STATE_SAVED_AT_MS, System.currentTimeMillis())
+                        .apply()
+                } else {
+                    prefs.edit()
+                        .remove(KEY_OAUTH_STATE)
+                        .remove(KEY_OAUTH_STATE_SAVED_AT_MS)
+                        .apply()
+                }
+            }
+        },
+        consumePendingOAuthState = {
+            val stored = prefs.getString(KEY_OAUTH_STATE, null)
+            val savedAt = prefs.getLong(KEY_OAUTH_STATE_SAVED_AT_MS, 0L)
+            prefs.edit()
+                .remove(KEY_OAUTH_STATE)
+                .remove(KEY_OAUTH_STATE_SAVED_AT_MS)
+                .apply()
+            val ageMs = System.currentTimeMillis() - savedAt
+            if (!stored.isNullOrBlank() && ageMs in 0..PKCE_TTL_MS) decryptToken(stored) else null
+        },
     )
     private val json = Json { ignoreUnknownKeys = true }
     private val outboxWriter = SyncOutboxWriter(db)
@@ -202,10 +233,16 @@ class CloudSyncCoordinator(
     private fun saveSession(session: SupabaseSession?) {
         if (session == null) {
             prefs.edit().remove(KEY_SESSION).apply()
+            ioScope.launch { db.syncDao().clearState(SyncOutboxWriter.STATE_USER_ID) }
             _state.value = _state.value.copy(session = null)
         } else {
             val encoded = json.encodeToString(session)
             val encrypted = encryptToken(encoded)
+            ioScope.launch {
+                if (session.userId.isNotBlank()) {
+                    db.syncDao().putState(SyncStateEntity(SyncOutboxWriter.STATE_USER_ID, session.userId))
+                }
+            }
             if (encrypted == null) {
                 _state.value = _state.value.copy(
                     session = session,
@@ -492,6 +529,8 @@ class CloudSyncCoordinator(
         prefs.edit()
             .remove(KEY_PKCE_VERIFIER)
             .remove(KEY_PKCE_SAVED_AT_MS)
+            .remove(KEY_OAUTH_STATE)
+            .remove(KEY_OAUTH_STATE_SAVED_AT_MS)
             .apply()
         db.syncDao().clearOutbox()
         db.syncDao().clearState(STATE_LAST_SYNC_MS)
@@ -577,8 +616,12 @@ class CloudSyncCoordinator(
                         }
                         is CloudResult.Error -> {
                             batch.validItems.forEach { db.syncDao().markFailed(it.id, pushRes.message) }
-                            Log.w("CloudSyncCoordinator", "Push sync failed: ${pushRes.message}")
-                            val friendlyMsg = "Couldn't sync right now. Check your internet and try again."
+                            Log.w("CloudSyncCoordinator", "Push sync failed (${pushRes.code}): ${pushRes.message}")
+                            val friendlyMsg = when {
+                                pushRes.code == 0 -> "Couldn't sync right now. Check your internet and try again."
+                                pushRes.code == 401 || pushRes.code == 403 -> "Session expired or access denied. Please sign in again."
+                                else -> "Couldn't sync a change right now (error ${pushRes.code}). Please try again."
+                            }
                             _state.value = _state.value.copy(
                                 pendingOutboxCount = db.syncDao().pendingCount(),
                                 errorMessage = friendlyMsg,
@@ -656,12 +699,172 @@ class CloudSyncCoordinator(
 
     private fun applyRemoteDeltas(
         pulledByTable: Map<String, JsonArray>,
-    ): Pair<Int, Int> {
-        var appliedStock = 0
-        var appliedLedger = 0
-        val localDevice = deviceId
+    ): Pair<Int, Int> = applyRemoteDeltasToDb(db, deviceId, pulledByTable)
 
-        db.runInTransaction {
+    suspend fun refreshSubscription(): CloudResult<SubscriptionSnapshot?> = withContext(Dispatchers.IO) {
+        val session = _state.value.session ?: return@withContext CloudResult.Error("Sign in first.")
+        val shop = _state.value.linkedShop ?: return@withContext CloudResult.Error("Link or join a cloud shop first.")
+        val res = client.fetchShopSubscription(session.accessToken, shop.id)
+        if (res is CloudResult.Success) {
+            saveCachedSubscription(res.value)
+        }
+        res
+    }
+
+    suspend fun startSubscriptionCheckout(planCode: String): CloudResult<SubscriptionCheckoutResponse> =
+        withContext(Dispatchers.IO) {
+            val session = _state.value.session ?: return@withContext CloudResult.Error("Sign in first to manage your subscription.")
+            val shop = _state.value.linkedShop ?: return@withContext CloudResult.Error("Link or join a cloud shop first.")
+            client.createSubscriptionCheckout(session.accessToken, shop.id, planCode)
+        }
+
+    suspend fun verifyAndRefreshSubscription(
+        subscriptionId: String,
+        paymentId: String = "",
+        signature: String = "",
+    ): CloudResult<SubscriptionSnapshot?> = withContext(Dispatchers.IO) {
+        val session = _state.value.session ?: return@withContext CloudResult.Error("Sign in first.")
+        val shop = _state.value.linkedShop ?: return@withContext CloudResult.Error("Link or join a cloud shop first.")
+        val res = client.verifySubscriptionPayment(
+            accessToken = session.accessToken,
+            shopId = shop.id,
+            subscriptionId = subscriptionId,
+            paymentId = paymentId,
+            signature = signature,
+        )
+        if (res is CloudResult.Success && res.value != null) {
+            saveCachedSubscription(res.value)
+            return@withContext res
+        }
+        val fallback = client.fetchShopSubscription(session.accessToken, shop.id)
+        if (fallback is CloudResult.Success) {
+            saveCachedSubscription(fallback.value)
+        }
+        fallback
+    }
+
+    private suspend fun refreshSubscriptionInternal(session: SupabaseSession, shopId: String) {
+        val res = client.fetchShopSubscription(session.accessToken, shopId)
+        if (res is CloudResult.Success) {
+            saveCachedSubscription(res.value)
+        }
+    }
+
+    private suspend fun refreshMembersInternal(session: SupabaseSession, shopId: String) {
+        val res = client.listShopMembers(session, shopId)
+        if (res is CloudResult.Success) {
+            _state.value = _state.value.copy(members = res.value)
+        }
+    }
+
+    companion object {
+        const val MAX_OUTBOX_ATTEMPTS = 5
+        const val PULL_PAGE_SIZE = 500
+        private const val KEY_SESSION = "supabase_session"
+        private const val KEY_SHOP = "linked_shop"
+        private const val KEY_SUBSCRIPTION = "shop_subscription"
+        private const val KEY_DEVICE_ID = "device_id"
+        private const val KEY_PKCE_VERIFIER = "pkce_verifier"
+        private const val KEY_PKCE_SAVED_AT_MS = "pkce_saved_at_ms"
+        private const val KEY_OAUTH_STATE = "oauth_state"
+        private const val KEY_OAUTH_STATE_SAVED_AT_MS = "oauth_state_saved_at_ms"
+        private const val PKCE_TTL_MS = 10L * 60L * 1000L
+        private const val STATE_LAST_SYNC_MS = "last_sync_epoch_ms"
+        private const val KEYSTORE_ALIAS = "retailpos_cloud_token_key"
+        private const val ENC_PREFIX = "v1_gcm:"
+
+        @Volatile
+        private var instance: CloudSyncCoordinator? = null
+
+        fun getInstance(context: Context): CloudSyncCoordinator =
+            instance ?: synchronized(this) {
+                instance ?: CloudSyncCoordinator(
+                    context = context.applicationContext,
+                    db = RetailPosDatabase.getInstance(context.applicationContext),
+                ).also { instance = it }
+            }
+
+        val PUSH_ORDER = listOf(
+            "shops",
+            "products",
+            "product_barcodes",
+            "customers",
+            "sale_bills",
+            "sale_bill_lines",
+            "stock_movements",
+            "customer_ledger_entries",
+            "returns",
+            "expenses",
+        )
+
+        val PULL_TABLES = listOf(
+            "shops" to "updated_at_ms",
+            "products" to "updated_at_ms",
+            "product_barcodes" to "updated_at_ms",
+            "customers" to "updated_at_ms",
+            "sale_bills" to "updated_at_ms",
+            "sale_bill_lines" to "updated_at_ms",
+            "stock_movements" to "created_at_ms",
+            "customer_ledger_entries" to "created_at_ms",
+            "returns" to "created_at_ms",
+            "expenses" to "created_at_ms",
+        )
+    }
+}
+
+internal data class ParsedOutboxBatch(
+    val validItems: List<SyncOutboxEntity>,
+    val validRows: JsonArray,
+    val malformedItems: List<SyncOutboxEntity>,
+)
+
+internal fun partitionOutboxItems(items: List<SyncOutboxEntity>, json: Json): ParsedOutboxBatch {
+    val validItems = mutableListOf<SyncOutboxEntity>()
+    val malformedItems = mutableListOf<SyncOutboxEntity>()
+    val rows = buildJsonArray {
+        items.forEach { item ->
+            val obj = runCatching { json.parseToJsonElement(item.payloadJson).jsonObject }.getOrNull()
+            if (obj != null) {
+                validItems += item
+                add(obj)
+            } else {
+                malformedItems += item
+            }
+        }
+    }
+    return ParsedOutboxBatch(validItems, rows, malformedItems)
+}
+
+internal fun shouldApplyRemoteLww(remoteUpdatedAtMs: Long, localUpdatedAtMs: Long): Boolean =
+    remoteUpdatedAtMs >= localUpdatedAtMs
+
+internal suspend fun pullAllTablePages(
+    pageSize: Int = CloudSyncCoordinator.PULL_PAGE_SIZE,
+    fetchPage: suspend (offset: Int, size: Int) -> CloudResult<JsonArray>,
+): CloudResult<JsonArray> {
+    val allRows = mutableListOf<JsonElement>()
+    var offset = 0
+    while (true) {
+        val pageRes = fetchPage(offset, pageSize)
+        if (pageRes is CloudResult.Error) return pageRes
+        val page = (pageRes as CloudResult.Success<JsonArray>).value
+        allRows.addAll(page)
+        if (page.size < pageSize) break
+        offset += pageSize
+    }
+    return CloudResult.Success(JsonArray(allRows))
+}
+
+internal fun applyRemoteDeltasToDb(
+    db: RetailPosDatabase,
+    localDevice: String,
+    pulledByTable: Map<String, JsonArray>,
+): Pair<Int, Int> {
+    var appliedStock = 0
+    var appliedLedger = 0
+
+    db.runInTransaction {
+
             val shopRows = pulledByTable["shops"] ?: JsonArray(emptyList())
             val shopDao = db.shopProfileDao()
             shopRows.forEach { el ->
@@ -684,6 +887,7 @@ class CloudSyncCoordinator(
             val syncDao = db.syncDao()
             val productDao = db.productDao()
             val productRows = pulledByTable["products"] ?: JsonArray(emptyList())
+            val newlyInsertedProductIds = mutableSetOf<String>()
             var nextProdOrder = productDao.getAllProducts().maxOfOrNull { it.sortOrder } ?: 0L
             productRows.forEach { el ->
                 val obj = el as? JsonObject ?: return@forEach
@@ -696,6 +900,9 @@ class CloudSyncCoordinator(
                 if (existing != null && !shouldApplyRemoteLww(remoteUpdatedAt, localUpdatedAt)) {
                     return@forEach
                 }
+                if (existing == null) {
+                    newlyInsertedProductIds.add(id)
+                }
                 val sortOrder = existing?.sortOrder ?: (++nextProdOrder)
                 productDao.upsertProduct(
                     ProductEntity(
@@ -703,7 +910,7 @@ class CloudSyncCoordinator(
                         name = name,
                         brand = obj["brand"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                         barcode = obj["barcode"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                        unit = obj["unit"]?.jsonPrimitive?.contentOrNull ?: "pcs",
+                        unit = obj["unit"]?.jsonPrimitive?.contentOrNull ?: "pc",
                         sellingPricePaise = obj["selling_price_paise"]?.jsonPrimitive?.longOrNull ?: 0L,
                         unitCostPaise = obj["unit_cost_paise"]?.jsonPrimitive?.longOrNull ?: 0L,
                         stock = existing?.stock ?: (obj["stock"]?.jsonPrimitive?.doubleOrNull ?: 0.0),
@@ -713,7 +920,9 @@ class CloudSyncCoordinator(
                         sku = obj["sku"]?.jsonPrimitive?.contentOrNull ?: existing?.sku.orEmpty(),
                         mrpPaise = obj["mrp_paise"]?.jsonPrimitive?.longOrNull?.takeIf { it > 0L } ?: existing?.mrpPaise,
                         archived = obj["archived"]?.jsonPrimitive?.booleanOrNull ?: false,
+                        pendingSetup = obj["pending_setup"]?.jsonPrimitive?.booleanOrNull ?: existing?.pendingSetup ?: false,
                         isLoose = obj["is_loose"]?.jsonPrimitive?.booleanOrNull ?: existing?.isLoose ?: false,
+                        variant = obj["variant"]?.jsonPrimitive?.contentOrNull ?: existing?.variant.orEmpty(),
                         sortOrder = sortOrder,
                     )
                 )
@@ -734,6 +943,7 @@ class CloudSyncCoordinator(
 
             val customerDao = db.customerDao()
             val customerRows = pulledByTable["customers"] ?: JsonArray(emptyList())
+            val newlyInsertedCustomerIds = mutableSetOf<String>()
             var nextCustOrder = customerDao.getAllCustomers().maxOfOrNull { it.sortOrder } ?: 0L
             customerRows.forEach { el ->
                 val obj = el as? JsonObject ?: return@forEach
@@ -745,6 +955,9 @@ class CloudSyncCoordinator(
                 val localUpdatedAt = syncDao.getState(lwwKey)?.toLongOrNull() ?: 0L
                 if (existing != null && !shouldApplyRemoteLww(remoteUpdatedAt, localUpdatedAt)) {
                     return@forEach
+                }
+                if (existing == null) {
+                    newlyInsertedCustomerIds.add(id)
                 }
                 val sortOrder = existing?.sortOrder ?: (++nextCustOrder)
                 customerDao.upsert(
@@ -825,7 +1038,7 @@ class CloudSyncCoordinator(
                     quantity = obj["quantity"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
                     unitSnapshot = obj["unit_snapshot"]?.jsonPrimitive?.contentOrNull
                         ?: obj["unit"]?.jsonPrimitive?.contentOrNull
-                        ?: "pcs",
+                        ?: "pc",
                     unitPricePaiseSnapshot = obj["unit_price_paise_snapshot"]?.jsonPrimitive?.longOrNull
                         ?: obj["unit_price_paise"]?.jsonPrimitive?.longOrNull
                         ?: 0L,
@@ -853,7 +1066,9 @@ class CloudSyncCoordinator(
                 val createdMs = obj["created_at_ms"]?.jsonPrimitive?.longOrNull ?: System.currentTimeMillis()
                 val existingProduct = productDao.getById(productId)
                 if (existingProduct != null) {
-                    productDao.upsertProduct(existingProduct.copy(stock = existingProduct.stock + delta))
+                    if (productId !in newlyInsertedProductIds) {
+                        productDao.upsertProduct(existingProduct.copy(stock = existingProduct.stock + delta))
+                    }
                     nextMovOrder += 1L
                     productDao.insertMovement(
                         StockMovementEntity(
@@ -885,7 +1100,9 @@ class CloudSyncCoordinator(
                 val createdMs = obj["created_at_ms"]?.jsonPrimitive?.longOrNull ?: System.currentTimeMillis()
                 val existingCustomer = customerDao.getById(customerId)
                 if (existingCustomer != null) {
-                    customerDao.upsert(existingCustomer.copy(balancePaise = existingCustomer.balancePaise + deltaPaise))
+                    if (customerId !in newlyInsertedCustomerIds) {
+                        customerDao.upsert(existingCustomer.copy(balancePaise = existingCustomer.balancePaise + deltaPaise))
+                    }
                     nextLedgerOrder += 1L
                     customerDao.insertLedgerEntry(
                         CustomerLedgerEntryEntity(
@@ -921,7 +1138,7 @@ class CloudSyncCoordinator(
                         productId = productId,
                         productName = obj["product_name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                         quantity = obj["quantity"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
-                        unit = obj["unit"]?.jsonPrimitive?.contentOrNull ?: "pcs",
+                        unit = obj["unit"]?.jsonPrimitive?.contentOrNull ?: "pc",
                         refundPaise = obj["refund_paise"]?.jsonPrimitive?.longOrNull ?: 0L,
                         reason = obj["reason"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                         refundMethod = obj["refund_method"]?.jsonPrimitive?.contentOrNull ?: "Cash",
@@ -952,158 +1169,7 @@ class CloudSyncCoordinator(
                     )
                 )
             }
-        }
-        return appliedStock to appliedLedger
+
     }
-
-    suspend fun refreshSubscription(): CloudResult<SubscriptionSnapshot?> = withContext(Dispatchers.IO) {
-        val session = _state.value.session ?: return@withContext CloudResult.Error("Sign in first.")
-        val shop = _state.value.linkedShop ?: return@withContext CloudResult.Error("Link or join a cloud shop first.")
-        val res = client.fetchShopSubscription(session.accessToken, shop.id)
-        if (res is CloudResult.Success) {
-            saveCachedSubscription(res.value)
-        }
-        res
-    }
-
-    suspend fun startSubscriptionCheckout(planCode: String): CloudResult<SubscriptionCheckoutResponse> =
-        withContext(Dispatchers.IO) {
-            val session = _state.value.session ?: return@withContext CloudResult.Error("Sign in first to manage your subscription.")
-            val shop = _state.value.linkedShop ?: return@withContext CloudResult.Error("Link or join a cloud shop first.")
-            client.createSubscriptionCheckout(session.accessToken, shop.id, planCode)
-        }
-
-    suspend fun verifyAndRefreshSubscription(
-        subscriptionId: String,
-        paymentId: String = "",
-        signature: String = "",
-    ): CloudResult<SubscriptionSnapshot?> = withContext(Dispatchers.IO) {
-        val session = _state.value.session ?: return@withContext CloudResult.Error("Sign in first.")
-        val shop = _state.value.linkedShop ?: return@withContext CloudResult.Error("Link or join a cloud shop first.")
-        val res = client.verifySubscriptionPayment(
-            accessToken = session.accessToken,
-            shopId = shop.id,
-            subscriptionId = subscriptionId,
-            paymentId = paymentId,
-            signature = signature,
-        )
-        if (res is CloudResult.Success && res.value != null) {
-            saveCachedSubscription(res.value)
-            return@withContext res
-        }
-        val fallback = client.fetchShopSubscription(session.accessToken, shop.id)
-        if (fallback is CloudResult.Success) {
-            saveCachedSubscription(fallback.value)
-        }
-        fallback
-    }
-
-    private suspend fun refreshSubscriptionInternal(session: SupabaseSession, shopId: String) {
-        val res = client.fetchShopSubscription(session.accessToken, shopId)
-        if (res is CloudResult.Success) {
-            saveCachedSubscription(res.value)
-        }
-    }
-
-    private suspend fun refreshMembersInternal(session: SupabaseSession, shopId: String) {
-        val res = client.listShopMembers(session, shopId)
-        if (res is CloudResult.Success) {
-            _state.value = _state.value.copy(members = res.value)
-        }
-    }
-
-    companion object {
-        const val MAX_OUTBOX_ATTEMPTS = 5
-        const val PULL_PAGE_SIZE = 500
-        private const val KEY_SESSION = "supabase_session"
-        private const val KEY_SHOP = "linked_shop"
-        private const val KEY_SUBSCRIPTION = "shop_subscription"
-        private const val KEY_DEVICE_ID = "device_id"
-        private const val KEY_PKCE_VERIFIER = "pkce_verifier"
-        private const val KEY_PKCE_SAVED_AT_MS = "pkce_saved_at_ms"
-        private const val PKCE_TTL_MS = 10L * 60L * 1000L
-        private const val STATE_LAST_SYNC_MS = "last_sync_epoch_ms"
-        private const val KEYSTORE_ALIAS = "retailpos_cloud_token_key"
-        private const val ENC_PREFIX = "v1_gcm:"
-
-        @Volatile
-        private var instance: CloudSyncCoordinator? = null
-
-        fun getInstance(context: Context): CloudSyncCoordinator =
-            instance ?: synchronized(this) {
-                instance ?: CloudSyncCoordinator(
-                    context = context.applicationContext,
-                    db = RetailPosDatabase.getInstance(context.applicationContext),
-                ).also { instance = it }
-            }
-
-        val PUSH_ORDER = listOf(
-            "shops",
-            "products",
-            "product_barcodes",
-            "customers",
-            "sale_bills",
-            "sale_bill_lines",
-            "stock_movements",
-            "customer_ledger_entries",
-            "returns",
-            "expenses",
-        )
-
-        val PULL_TABLES = listOf(
-            "shops" to "updated_at_ms",
-            "products" to "updated_at_ms",
-            "product_barcodes" to "updated_at_ms",
-            "customers" to "updated_at_ms",
-            "sale_bills" to "created_at_ms",
-            "sale_bill_lines" to "created_at_ms",
-            "stock_movements" to "created_at_ms",
-            "customer_ledger_entries" to "created_at_ms",
-            "returns" to "created_at_ms",
-            "expenses" to "created_at_ms",
-        )
-    }
-}
-
-internal data class ParsedOutboxBatch(
-    val validItems: List<SyncOutboxEntity>,
-    val validRows: JsonArray,
-    val malformedItems: List<SyncOutboxEntity>,
-)
-
-internal fun partitionOutboxItems(items: List<SyncOutboxEntity>, json: Json): ParsedOutboxBatch {
-    val validItems = mutableListOf<SyncOutboxEntity>()
-    val malformedItems = mutableListOf<SyncOutboxEntity>()
-    val rows = buildJsonArray {
-        items.forEach { item ->
-            val obj = runCatching { json.parseToJsonElement(item.payloadJson).jsonObject }.getOrNull()
-            if (obj != null) {
-                validItems += item
-                add(obj)
-            } else {
-                malformedItems += item
-            }
-        }
-    }
-    return ParsedOutboxBatch(validItems, rows, malformedItems)
-}
-
-internal fun shouldApplyRemoteLww(remoteUpdatedAtMs: Long, localUpdatedAtMs: Long): Boolean =
-    remoteUpdatedAtMs >= localUpdatedAtMs
-
-internal suspend fun pullAllTablePages(
-    pageSize: Int = CloudSyncCoordinator.PULL_PAGE_SIZE,
-    fetchPage: suspend (offset: Int, size: Int) -> CloudResult<JsonArray>,
-): CloudResult<JsonArray> {
-    val allRows = mutableListOf<JsonElement>()
-    var offset = 0
-    while (true) {
-        val pageRes = fetchPage(offset, pageSize)
-        if (pageRes is CloudResult.Error) return pageRes
-        val page = (pageRes as CloudResult.Success<JsonArray>).value
-        allRows.addAll(page)
-        if (page.size < pageSize) break
-        offset += pageSize
-    }
-    return CloudResult.Success(JsonArray(allRows))
+    return appliedStock to appliedLedger
 }

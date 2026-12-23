@@ -67,15 +67,36 @@ object SubscriptionPolicy {
 
         return when {
             status == "active" -> {
-                val days = periodEnd?.let { daysBetweenCeil(nowEpochMs, it) } ?: 30
-                SubscriptionEvaluation(
-                    state = EntitlementState.Active,
-                    daysRemaining = days,
-                    canUseCloudSync = true,
-                    canExportCsv = true,
-                    canUseOfflineBilling = true,
-                    bannerText = null
-                )
+                if (periodEnd == null || nowEpochMs <= periodEnd) {
+                    val days = periodEnd?.let { daysBetweenCeil(nowEpochMs, it) } ?: 30
+                    SubscriptionEvaluation(
+                        state = EntitlementState.Active,
+                        daysRemaining = days,
+                        canUseCloudSync = true,
+                        canExportCsv = true,
+                        canUseOfflineBilling = true,
+                        bannerText = null
+                    )
+                } else if (graceEnd != null && nowEpochMs <= graceEnd) {
+                    val days = daysBetweenCeil(nowEpochMs, graceEnd)
+                    SubscriptionEvaluation(
+                        state = EntitlementState.GracePeriod,
+                        daysRemaining = days,
+                        canUseCloudSync = true,
+                        canExportCsv = true,
+                        canUseOfflineBilling = true,
+                        bannerText = "Subscription renewal pending · ${days}d grace period left before cloud sync pauses."
+                    )
+                } else {
+                    SubscriptionEvaluation(
+                        state = EntitlementState.SoftExpired,
+                        daysRemaining = 0,
+                        canUseCloudSync = false,
+                        canExportCsv = false,
+                        canUseOfflineBilling = true,
+                        bannerText = "Cloud sync & CSV exports paused. Offline billing & backups remain active."
+                    )
+                }
             }
             (status == "trial" || status == "created") -> {
                 if (trialEnd == null || nowEpochMs <= trialEnd) {

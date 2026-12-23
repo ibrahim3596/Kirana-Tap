@@ -117,12 +117,20 @@ fun CloudAccountSyncCard(
     var channel by remember { mutableStateOf(OtpChannel.SMS) }
     var joinCode by remember { mutableStateOf("") }
     var memberName by remember { mutableStateOf("") }
+    var showJoinSection by remember { mutableStateOf(false) }
     var localNotice by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(coordinator) {
         OAuthCallbackBus.uris.collect { uri ->
             try {
-                coordinator.handleOAuthUri(uri)
+                val res = coordinator.handleOAuthUri(uri)
+                if (res is CloudResult.Success) {
+                    val shopRes = coordinator.resolveExistingShopAndSync()
+                    if (shopRes is CloudResult.Success && shopRes.value != null) {
+                        onShopLinked?.invoke()
+                        onSyncApplied?.invoke()
+                    }
+                }
             } finally {
                 OAuthCallbackBus.consume(uri)
             }
@@ -240,30 +248,41 @@ fun CloudAccountSyncCard(
                         if (res is CloudResult.Success) onShopLinked?.invoke()
                     }
                 }
-                OutlinedTextField(
-                    value = joinCode,
-                    onValueChange = { joinCode = it.uppercase().filter(Char::isLetterOrDigit).take(12) },
-                    label = { Text("Join family shop by invite code") },
-                    singleLine = true,
+                TextButton(
+                    onClick = { showJoinSection = !showJoinSection },
                     modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = memberName,
-                    onValueChange = { memberName = it },
-                    label = { Text("Your name (for family member list)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedButton(
-                    onClick = {
-                        scope.launch {
-                            val res = coordinator.joinByInviteCode(joinCode, memberName)
-                            if (res is CloudResult.Success) onShopLinked?.invoke()
-                        }
-                    },
-                    enabled = !state.isBusy && joinCode.length in 6..12,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Join shop") }
+                ) {
+                    Text(
+                        if (showJoinSection) "Hide family invite code"
+                        else "Joining a family member's shop?"
+                    )
+                }
+                if (showJoinSection) {
+                    OutlinedTextField(
+                        value = joinCode,
+                        onValueChange = { joinCode = it.uppercase().filter(Char::isLetterOrDigit).take(12) },
+                        label = { Text("Join family shop by invite code") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = memberName,
+                        onValueChange = { memberName = it },
+                        label = { Text("Your name (for family member list)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                val res = coordinator.joinByInviteCode(joinCode, memberName)
+                                if (res is CloudResult.Success) onShopLinked?.invoke()
+                            }
+                        },
+                        enabled = !state.isBusy && joinCode.length in 6..12,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Join shop") }
+                }
             } else {
                 SurfaceCard {
                     Row(

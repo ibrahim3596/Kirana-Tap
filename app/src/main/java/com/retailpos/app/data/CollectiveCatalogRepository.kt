@@ -2,6 +2,10 @@ package com.retailpos.app.data
 
 import android.content.Context
 import com.retailpos.app.camera.ParsedProductSuggestion
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -31,11 +35,14 @@ class CollectiveCatalogRepository(
     private val context: Context,
 ) {
     private val lock = Any()
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val cacheFile = File(context.filesDir, "collective_catalog.json")
     private val entries = linkedMapOf<String, CollectiveProductEntry>()
 
     init {
-        loadFromDisk()
+        ioScope.launch {
+            loadFromDisk()
+        }
     }
 
     fun lookupByBarcode(barcode: String): CollectiveProductEntry? {
@@ -53,7 +60,7 @@ class CollectiveCatalogRepository(
         val cleanBarcode = suggestion.barcode.trim()
         if (cleanBarcode.isBlank()) return null
 
-        return synchronized(lock) {
+        val saved = synchronized(lock) {
             val existing = entries[cleanBarcode]
             val merged = CollectiveProductEntry(
                 barcode = cleanBarcode,
@@ -69,9 +76,12 @@ class CollectiveCatalogRepository(
                 updatedAtMillis = System.currentTimeMillis(),
             )
             entries[cleanBarcode] = merged
-            saveToDiskLocked()
-            merged
+            merged to entries.values.toList()
         }
+        ioScope.launch {
+            saveSnapshotToDisk(saved.second)
+        }
+        return saved.first
     }
 
     private fun loadFromDisk() {
@@ -101,30 +111,32 @@ class CollectiveCatalogRepository(
         }
     }
 
-    private fun saveToDiskLocked() {
-        runCatching {
-            val arr = JSONArray()
-            entries.values.forEach { entry ->
-                arr.put(
-                    JSONObject().apply {
-                        put("barcode", entry.barcode)
-                        put("name", entry.name)
-                        put("brand", entry.brand)
-                        put("packVariant", entry.packVariant)
-                        put("unit", entry.unit)
-                        put("category", entry.category)
-                        put("mrpPaise", entry.mrpPaise)
-                        put("iconPath", entry.iconPath.orEmpty())
-                        put("contributorShopCount", entry.contributorShopCount)
-                        put("updatedAtMillis", entry.updatedAtMillis)
-                    }
-                )
-            }
-            cacheFile.parentFile?.mkdirs()
-            val tmpFile = File(cacheFile.parentFile, "${cacheFile.name}.tmp")
-            tmpFile.writeText(arr.toString())
-            if (!tmpFile.renameTo(cacheFile)) {
-                tmpFile.delete()
+    private fun saveSnapshotToDisk(snapshot: List<CollectiveProductEntry>) {
+        synchronized(lock) {
+            runCatching {
+                val arr = JSONArray()
+                snapshot.forEach { entry ->
+                    arr.put(
+                        JSONObject().apply {
+                            put("barcode", entry.barcode)
+                            put("name", entry.name)
+                            put("brand", entry.brand)
+                            put("packVariant", entry.packVariant)
+                            put("unit", entry.unit)
+                            put("category", entry.category)
+                            put("mrpPaise", entry.mrpPaise)
+                            put("iconPath", entry.iconPath.orEmpty())
+                            put("contributorShopCount", entry.contributorShopCount)
+                            put("updatedAtMillis", entry.updatedAtMillis)
+                        }
+                    )
+                }
+                cacheFile.parentFile?.mkdirs()
+                val tmpFile = File(cacheFile.parentFile, "${cacheFile.name}.tmp")
+                tmpFile.writeText(arr.toString())
+                if (!tmpFile.renameTo(cacheFile)) {
+                    tmpFile.delete()
+                }
             }
         }
     }

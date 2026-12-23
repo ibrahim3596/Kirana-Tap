@@ -299,6 +299,7 @@ class RoomDataAndAccountingTest {
         val db = InMemoryRetailDb()
         db.syncStateMap["shop_upi_vpa"] = "merchant@upi"
         db.syncStateMap[SyncOutboxWriter.STATE_DEVICE_ID] = "dev-uuid-123"
+        db.syncStateMap[SyncOutboxWriter.STATE_LINKED_SHOP_ID] = "shop-uuid-456"
         db.syncStateMap["last_pull_products"] = "99999"
 
         val snapshot = BackupSnapshot(
@@ -333,7 +334,58 @@ class RoomDataAndAccountingTest {
         RoomBackupManager.restoreSnapshotAtomically(db, snapshot)
         assertEquals("merchant@upi", db.syncStateMap["shop_upi_vpa"])
         assertEquals("dev-uuid-123", db.syncStateMap[SyncOutboxWriter.STATE_DEVICE_ID])
+        assertEquals("shop-uuid-456", db.syncStateMap[SyncOutboxWriter.STATE_LINKED_SHOP_ID])
         assertEquals(null, db.syncStateMap["last_pull_products"])
+
+        // When the backup itself carries a shopUpiVpa, restore it instead of keeping the old value.
+        val withBackupVpa = snapshot.copy(
+            shopProfile = snapshot.shopProfile.copy(shopUpiVpa = "backup@upi"),
+        )
+        RoomBackupManager.restoreSnapshotAtomically(db, withBackupVpa)
+        assertEquals("backup@upi", db.syncStateMap["shop_upi_vpa"])
+        assertEquals("shop-uuid-456", db.syncStateMap[SyncOutboxWriter.STATE_LINKED_SHOP_ID])
+    }
+
+    @Test
+    fun initialRemotePullDoesNotDoubleCountStockOrUdhaarWhileIncrementalMovesApply() {
+        val db = InMemoryRetailDb()
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+
+        val initialPull = mapOf(
+            "products" to json.parseToJsonElement(
+                """[{"id":"p-1","name":"Tata Salt","stock":10.0,"selling_price_paise":2800,"unit_cost_paise":2000,"updated_at_ms":1000}]""",
+            ) as kotlinx.serialization.json.JsonArray,
+            "stock_movements" to json.parseToJsonElement(
+                """[{"id":"m-1","product_id":"p-1","delta":10.0,"reason":"Opening","created_at_ms":900,"device_id":"other-dev"}]""",
+            ) as kotlinx.serialization.json.JsonArray,
+            "customers" to json.parseToJsonElement(
+                """[{"id":"c-1","name":"Ramesh","phone":"9999999999","balance_paise":50000,"updated_at_ms":1000}]""",
+            ) as kotlinx.serialization.json.JsonArray,
+            "customer_ledger_entries" to json.parseToJsonElement(
+                """[{"id":"l-1","customer_id":"c-1","delta_paise":50000,"kind":"credit","note":"Old bill","created_at_ms":900,"device_id":"other-dev"}]""",
+            ) as kotlinx.serialization.json.JsonArray,
+        )
+
+        com.retailpos.app.cloud.applyRemoteDeltasToDb(db, "local-dev", initialPull)
+        assertEquals(10.0, db.productDao().getById("p-1")!!.stock, 0.0001)
+        assertTrue(db.productDao().hasMovement("m-1"))
+        assertEquals(50000L, db.customerDao().getById("c-1")!!.balancePaise)
+        assertTrue(db.customerDao().hasLedgerEntry("l-1"))
+
+        val incrementalPull = mapOf(
+            "stock_movements" to json.parseToJsonElement(
+                """[{"id":"m-2","product_id":"p-1","delta":-2.0,"reason":"Sale","created_at_ms":2000,"device_id":"other-dev"}]""",
+            ) as kotlinx.serialization.json.JsonArray,
+            "customer_ledger_entries" to json.parseToJsonElement(
+                """[{"id":"l-2","customer_id":"c-1","delta_paise":15000,"kind":"credit","note":"New bill","created_at_ms":2000,"device_id":"other-dev"}]""",
+            ) as kotlinx.serialization.json.JsonArray,
+        )
+
+        com.retailpos.app.cloud.applyRemoteDeltasToDb(db, "local-dev", incrementalPull)
+        assertEquals(8.0, db.productDao().getById("p-1")!!.stock, 0.0001)
+        assertTrue(db.productDao().hasMovement("m-2"))
+        assertEquals(65000L, db.customerDao().getById("c-1")!!.balancePaise)
+        assertTrue(db.customerDao().hasLedgerEntry("l-2"))
     }
 
     @Test

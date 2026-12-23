@@ -988,9 +988,9 @@ class RoomRetailStore(
                         val recomputed = RetailCosting.computeBillTotals(updatedSnapshots, sale.bill.discountPaise)
                         val updatedBill = sale.bill.copy(profitPaise = recomputed.profitPaise)
                         database.saleDao().updateBill(updatedBill)
-                        outboxWriter.enqueueSaleBill(updatedBill)
+                        outboxWriter.enqueueSaleBill(updatedBill, updatedAtMs = now)
                         updatedLines.forEach { line ->
-                            outboxWriter.enqueueSaleBillLine(line, updatedBill.createdAtEpochMs)
+                            outboxWriter.enqueueSaleBillLine(line, updatedBill.createdAtEpochMs, updatedAtMs = now)
                         }
                     }
                 }
@@ -1204,7 +1204,7 @@ class RoomRetailStore(
                     stock = stock,
                     lowStockAt = lowStockAt,
                     image = image.ifBlank { "📦" },
-                    category = if (resolvedUnit == "pc") "Packaged" else "Loose",
+                    category = previous?.category?.takeIf { it.isNotBlank() } ?: "General",
                     sku = sku.trim(),
                     mrpPaise = mrpPaise,
                     archived = previous?.archived ?: false,

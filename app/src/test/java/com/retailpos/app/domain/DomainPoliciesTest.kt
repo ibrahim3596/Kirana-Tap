@@ -259,4 +259,38 @@ class DomainPoliciesTest {
         )
         assertEquals(0L, zeroRefund)
     }
+
+    @Test
+    fun activeSubscriptionPastPeriodEndTransitionsToGraceThenExpiredWithOfflineBillingEnabled() {
+        val dayMs = 86_400_000L
+        val periodEnd = 100L * dayMs
+        val graceEnd = periodEnd + 7L * dayMs
+        val snapshot = SubscriptionSnapshot(
+            shopId = "shop-1",
+            planCode = SubscriptionPlan.Monthly199.code,
+            status = "active",
+            currentPeriodEndEpochMs = periodEnd,
+            graceUntilEpochMs = graceEnd,
+        )
+
+        val stillActive = SubscriptionPolicy.evaluate(snapshot, periodEnd)
+        assertEquals(EntitlementState.Active, stillActive.state)
+        assertTrue(stillActive.canUseCloudSync)
+        assertTrue(stillActive.canExportCsv)
+        assertTrue(stillActive.canUseOfflineBilling)
+
+        val inGrace = SubscriptionPolicy.evaluate(snapshot, periodEnd + 2L * dayMs)
+        assertEquals(EntitlementState.GracePeriod, inGrace.state)
+        assertEquals(5, inGrace.daysRemaining)
+        assertTrue(inGrace.canUseCloudSync)
+        assertTrue(inGrace.canExportCsv)
+        assertTrue(inGrace.canUseOfflineBilling)
+
+        val expired = SubscriptionPolicy.evaluate(snapshot, graceEnd + 1L)
+        assertEquals(EntitlementState.SoftExpired, expired.state)
+        assertEquals(0, expired.daysRemaining)
+        assertFalse(expired.canUseCloudSync)
+        assertFalse(expired.canExportCsv)
+        assertTrue(expired.canUseOfflineBilling)
+    }
 }

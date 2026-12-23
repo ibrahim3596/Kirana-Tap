@@ -198,4 +198,41 @@ class PinAndBackupTest {
         } catch (_: BackupFormatException) {
         }
     }
+
+    @Test
+    fun decryptToleratesUnknownJsonFieldsAndRoundTripsShopUpiVpa() {
+        val base = sampleSnapshot().copy(
+            shopProfile = sampleSnapshot().shopProfile.copy(shopUpiVpa = "kirana@okaxis"),
+        )
+        val pass = "valid-pass-123"
+        val encoded = BackupCryptoCodec.encrypt(base, pass)
+        val roundTripped = BackupCryptoCodec.decrypt(encoded, pass)
+        assertEquals("kirana@okaxis", roundTripped.shopProfile.shopUpiVpa)
+
+        // Inject an unknown future JSON field and confirm decrypt succeeds with ignoreUnknownKeys = true.
+        val rawJson = kotlinx.serialization.json.Json { encodeDefaults = true }
+            .encodeToString(BackupSnapshot.serializer(), base)
+        val withExtraField = rawJson.replaceFirst("{", "{\"futureField\":\"hello\",")
+        val salt = ByteArray(16) { (it + 3).toByte() }
+        val iv = ByteArray(12) { (it + 5).toByte() }
+        val header = java.io.ByteArrayOutputStream().apply {
+            java.io.DataOutputStream(this).use { out ->
+                out.write("RPOS2".toByteArray(Charsets.US_ASCII))
+                out.writeInt(BackupCryptoCodec.SUPPORTED_SCHEMA_VERSION)
+                out.write(salt)
+                out.write(iv)
+            }
+        }.toByteArray()
+        val keySpec = javax.crypto.spec.PBEKeySpec(pass.toCharArray(), salt, BackupCryptoCodec.PBKDF2_ITERATIONS_V2, 256)
+        val key = javax.crypto.spec.SecretKeySpec(
+            javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(keySpec).encoded,
+            "AES",
+        )
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, key, javax.crypto.spec.GCMParameterSpec(128, iv))
+        cipher.updateAAD(header)
+        val bytes = header + cipher.doFinal(withExtraField.encodeToByteArray())
+        val decoded = BackupCryptoCodec.decrypt(bytes, pass)
+        assertEquals("kirana@okaxis", decoded.shopProfile.shopUpiVpa)
+    }
 }

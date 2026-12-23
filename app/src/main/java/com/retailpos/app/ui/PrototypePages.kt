@@ -1098,7 +1098,10 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
                         }
                     }
                 } else {
-                    PrimaryAction("Sign in to back up & sync", Modifier.weight(1.4f)) {
+                    PrimaryAction(
+                        text = if (isSignedIn && !isLinked) "Link & Sync Shop" else "Sign in to back up & sync",
+                        modifier = Modifier.weight(1.4f),
+                    ) {
                         cloudBannerMessage = null
                         activeSheet = SettingsSheet.CloudSync
                     }

@@ -32,7 +32,8 @@ data class BackupShopProfile(
     val joinedShopCode: String? = null,
     val trialDaysRemaining: Int = 30,
     val nextBillSeq: Long = 1001L,
-    val lastReceiptId: String? = null
+    val lastReceiptId: String? = null,
+    val shopUpiVpa: String = ""
 )
 
 @Serializable
@@ -198,7 +199,7 @@ object BackupCryptoCodec {
     const val MIN_ENCRYPT_PASSPHRASE_LENGTH = 6
 
     private val json = Json {
-        ignoreUnknownKeys = false
+        ignoreUnknownKeys = true
         encodeDefaults = true
     }
     private val random = SecureRandom()

@@ -24,6 +24,8 @@ class SupabaseClient(
     private val transport: SupabaseTransport = HttpSupabaseTransport(),
     private val savePendingPkce: ((String) -> Unit)? = null,
     private val consumePendingPkce: (() -> String?)? = null,
+    private val savePendingOAuthState: ((String?) -> Unit)? = null,
+    private val consumePendingOAuthState: (() -> String?)? = null,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -115,6 +117,7 @@ class SupabaseClient(
         pendingPkceVerifier = verifier
         pendingOAuthState = null
         savePendingPkce?.invoke(verifier)
+        savePendingOAuthState?.invoke(pendingOAuthState)
         val encodedRedirect = URLEncoder.encode(redirectTo, "UTF-8")
         return "${config.normalizedUrl}/auth/v1/authorize?provider=google&redirect_to=$encodedRedirect&code_challenge=$challenge&code_challenge_method=s256"
     }
@@ -129,7 +132,7 @@ class SupabaseClient(
         val queryParams = parseQueryParams(parsed?.rawQuery.orEmpty())
         val merged = queryParams + fragmentParams
 
-        val expectedState = pendingOAuthState
+        val expectedState = consumePendingOAuthState?.invoke() ?: pendingOAuthState
         val verifier = consumePendingPkce?.invoke() ?: pendingPkceVerifier
         pendingOAuthState = null
         pendingPkceVerifier = null

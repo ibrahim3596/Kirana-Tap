@@ -70,7 +70,8 @@ object RoomBackupManager {
                     joinedShopCode = profile.joinedShopCode,
                     trialDaysRemaining = profile.trialDaysRemaining,
                     nextBillSeq = profile.nextBillSeq,
-                    lastReceiptId = profile.lastReceiptId
+                    lastReceiptId = profile.lastReceiptId,
+                    shopUpiVpa = database.syncDao().getState("shop_upi_vpa").orEmpty()
                 ),
                 products = products.map {
                     BackupProduct(
@@ -176,6 +177,8 @@ object RoomBackupManager {
         database.runInTransaction {
             val preservedUpiVpa = database.syncDao().getState("shop_upi_vpa")
             val preservedDeviceId = database.syncDao().getState(SyncOutboxWriter.STATE_DEVICE_ID)
+            val preservedLinkedShopId = database.syncDao().getState(SyncOutboxWriter.STATE_LINKED_SHOP_ID)
+            val preservedUserId = database.syncDao().getState(SyncOutboxWriter.STATE_USER_ID)
 
             database.cartDao().clearLines()
             database.cartDao().clearMeta()
@@ -192,11 +195,18 @@ object RoomBackupManager {
             database.syncDao().clearOutbox()
             database.syncDao().clearAllState()
 
-            if (preservedUpiVpa != null) {
-                database.syncDao().putState(SyncStateEntity("shop_upi_vpa", preservedUpiVpa))
+            val restoredUpiVpa = snapshot.shopProfile.shopUpiVpa.takeIf { it.isNotBlank() } ?: preservedUpiVpa
+            if (!restoredUpiVpa.isNullOrBlank()) {
+                database.syncDao().putState(SyncStateEntity("shop_upi_vpa", restoredUpiVpa))
             }
             if (!preservedDeviceId.isNullOrBlank()) {
                 database.syncDao().putState(SyncStateEntity(SyncOutboxWriter.STATE_DEVICE_ID, preservedDeviceId))
+            }
+            if (!preservedLinkedShopId.isNullOrBlank()) {
+                database.syncDao().putState(SyncStateEntity(SyncOutboxWriter.STATE_LINKED_SHOP_ID, preservedLinkedShopId))
+            }
+            if (!preservedUserId.isNullOrBlank()) {
+                database.syncDao().putState(SyncStateEntity(SyncOutboxWriter.STATE_USER_ID, preservedUserId))
             }
 
             val p = snapshot.shopProfile
