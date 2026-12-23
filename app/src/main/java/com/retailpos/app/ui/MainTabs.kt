@@ -59,6 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -1928,13 +1929,14 @@ fun MySalesTab(
     val periodExpenseTotal = periodExpenses.sumOf { it.amountPaise }
     val periodNetProfit = periodProfit - periodExpenseTotal
     val periodCollections = store.collectionsReceivedPaise(reportRange)
-    val subscriptionEval = remember(store.isPrototypePreview, context) {
-        if (store.isPrototypePreview) {
-            null
-        } else {
-            val sub = com.retailpos.app.cloud.CloudSyncCoordinator.getInstance(context).state.value.subscription
-            com.retailpos.app.domain.SubscriptionPolicy.evaluate(sub, System.currentTimeMillis())
-        }
+    val cloudCoordinator = remember(store.isPrototypePreview, context) {
+        if (store.isPrototypePreview) null
+        else com.retailpos.app.cloud.CloudSyncCoordinator.getInstance(context)
+    }
+    val cloudState = cloudCoordinator?.state?.collectAsState()?.value
+    val subscriptionEval = remember(cloudState?.subscription, store.isPrototypePreview) {
+        if (store.isPrototypePreview) null
+        else com.retailpos.app.domain.SubscriptionPolicy.evaluate(cloudState?.subscription, System.currentTimeMillis())
     }
     val canExportCsv = subscriptionEval?.canExportCsv ?: true
     val customerAgings by remember(store, segment) {
@@ -2332,7 +2334,7 @@ fun MySalesTab(
                                 Text(
                                     moneyPaise(customer.balancePaise),
                                     fontWeight = FontWeight.Bold,
-                                    color = if (customer.balancePaise > 0L) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                                    color = if (customer.balancePaise > 0L) LocalRetailSemanticColors.current.udhaar else MaterialTheme.colorScheme.primary
                                 )
                             }
                             if (customer.balancePaise > 0L) {

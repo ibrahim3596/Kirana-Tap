@@ -68,8 +68,6 @@ enum class MainTab(val label: String, val icon: ImageVector) {
 sealed interface RetailOverlay {
     data object OwnerAuth : RetailOverlay
     data object Tutorial : RetailOverlay
-    data object ShopChoice : RetailOverlay
-    data object JoinShop : RetailOverlay
     data object Settings : RetailOverlay
     data object ShopSetup : RetailOverlay
     data object BarcodeStockEntry : RetailOverlay
@@ -96,8 +94,6 @@ private val RetailOverlayStackSaver: Saver<List<RetailOverlay>, ArrayList<String
             when (overlay) {
                 RetailOverlay.OwnerAuth -> "OwnerAuth"
                 RetailOverlay.Tutorial -> "Tutorial"
-                RetailOverlay.ShopChoice -> "ShopChoice"
-                RetailOverlay.JoinShop -> "JoinShop"
                 RetailOverlay.Settings -> "Settings"
                 RetailOverlay.ShopSetup -> "ShopSetup"
                 RetailOverlay.BarcodeStockEntry -> "BarcodeStockEntry"
@@ -124,8 +120,6 @@ private val RetailOverlayStackSaver: Saver<List<RetailOverlay>, ArrayList<String
             when (parts.firstOrNull()) {
                 "OwnerAuth" -> RetailOverlay.OwnerAuth
                 "Tutorial" -> RetailOverlay.Tutorial
-                "ShopChoice" -> RetailOverlay.ShopChoice
-                "JoinShop" -> RetailOverlay.JoinShop
                 "Settings" -> RetailOverlay.Settings
                 "ShopSetup" -> RetailOverlay.ShopSetup
                 "BarcodeStockEntry" -> RetailOverlay.BarcodeStockEntry
@@ -381,15 +375,6 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
                         store.tutorialSeen = true
                         popOverlay()
                     }
-                )
-                RetailOverlay.ShopChoice -> ShopChoicePage(
-                    onSetupShop = { pushOverlay(RetailOverlay.ShopSetup) },
-                    onJoinShop = { pushOverlay(RetailOverlay.JoinShop) }
-                )
-                RetailOverlay.JoinShop -> JoinShopPage(
-                    store = store,
-                    onBack = popOverlay,
-                    onJoined = { clearOverlays(); selectedTab = MainTab.Shop }
                 )
                 null -> Crossfade(
                     targetState = selectedTab,

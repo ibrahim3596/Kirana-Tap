@@ -641,62 +641,6 @@ fun TutorialPage(store: RetailStoreContract, onSkip: () -> Unit, onDone: () -> U
     }
 }
 
-@Composable
-fun ShopChoicePage(onSetupShop: () -> Unit, onJoinShop: () -> Unit) {
-    OverlayFrame("Set up your shop", "Choose how you want to get started", onBack = {}, showBack = false) {
-        SurfaceCard {
-            Text("I'm the shop owner", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text("Create a new shop and start adding products, billing customers and tracking sales.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            PrimaryAction("Set up a shop", Modifier.fillMaxWidth(), onClick = onSetupShop)
-        }
-        SurfaceCard {
-            Text("I'm joining an existing shop", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text("Enter a joining code shared by the shop owner. Partners and shop colleagues can use the same shop on another phone.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            SecondaryAction("Join a shop", Modifier.fillMaxWidth(), onJoinShop)
-        }
-    }
-}
-
-@Composable
-fun JoinShopPage(store: RetailStoreContract, onBack: () -> Unit, onJoined: () -> Unit) {
-    var code by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    var notice by remember { mutableStateOf<String?>(null) }
-    OverlayFrame("Join a shop", "Sign in and enter the invite code shared by your shop owner", onBack) {
-        if (store.isPrototypePreview) {
-            SurfaceCard {
-                FormField("Joining code", code, {
-                    code = it.filter(Char::isDigit).take(6)
-                    error = null
-                    notice = null
-                }, "6-digit code", wholeNumber = true)
-                if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
-                if (notice != null) InfoBanner(notice.orEmpty())
-                PrimaryAction("Join shop", Modifier.fillMaxWidth()) {
-                    when {
-                        code.length != 6 -> error = "Enter the 6-digit code shared by the shop owner."
-                        store.joinShop(code) -> onJoined()
-                        else -> notice = "Invitation verification is not connected yet. No shop access has been granted."
-                    }
-                }
-            }
-            InfoBanner("This screen previews code entry only. It cannot verify invitations or sync shop data, so entering a code does not grant access.")
-        } else {
-            CloudAccountSyncCard(
-                shopName = store.shopName,
-                shopPhone = store.shopPhone,
-                receiptHeader = store.receiptHeader,
-                receiptFooter = store.receiptFooter,
-                isPrototypePreview = false,
-                onShopLinked = {
-                    store.setupComplete = true
-                    onJoined()
-                },
-            )
-        }
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun OverlayFrame(
@@ -3018,7 +2962,10 @@ fun CaptureReviewPage(
                     }
                 )
             }
-            StatusTag(confidence, if (scenario == "Known") TagTone.Success else TagTone.Warning)
+            StatusTag(
+                confidence,
+                if (verifiedCatalogHit || (store.isPrototypePreview && scenario == "Known")) TagTone.Success else TagTone.Warning
+            )
         }
         SurfaceCard {
             Text("Review suggested details", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -3071,17 +3018,17 @@ fun CaptureReviewPage(
             SecondaryAction("Save and add to current bill", Modifier.fillMaxWidth()) {
                 val stockValue = openingStock.toDoubleOrNull()
                 val sellingValue = rupeesToPaise(selling)
-                val costValue = rupeesToPaise(cost)
+                val costValue = if (cost.isBlank()) 0L else rupeesToPaise(cost)
                 val saved = if (
                     stockValue != null && stockValue.isFinite() && stockValue >= 1.0 && hasValidUnitPrecision(unit, stockValue) &&
                     (barcode.isBlank() || isValidRetailBarcode(barcode)) &&
-                    sellingValue != null && sellingValue > 0L && costValue != null
+                    sellingValue != null && sellingValue > 0L && costValue != null && costValue >= 0L
                 ) {
                     store.saveProduct(null, name, brand, barcode, unit, sellingValue, costValue, stockValue, 5.0, "📦", variant = pack)
                 } else null
                 if (barcode.isNotBlank() && !isValidRetailBarcode(barcode)) notice = "Use an 8, 12, 13 or 14 digit retail barcode."
                 else if (unit == "pc" && stockValue != null && !hasValidUnitPrecision(unit, stockValue)) notice = "Piece stock must be entered as a whole number."
-                else if (saved == null) notice = "Enter valid prices and at least one unit of opening stock to add this product to the bill."
+                else if (saved == null) notice = "Enter a valid selling price and at least one unit of opening stock to add this product to the bill."
                 else onAddToBill(saved.id)
             }
         }
@@ -3384,7 +3331,12 @@ fun CustomerDetailPage(store: RetailStoreContract, customerId: String, onBack: (
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(moneyPaise(customer.balancePaise), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        moneyPaise(customer.balancePaise),
+                        style = MaterialTheme.typography.headlineLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = if (customer.balancePaise > 0L) LocalRetailSemanticColors.current.udhaar else MaterialTheme.colorScheme.primary
+                    )
                     if (customer.balancePaise > 0L && aging.label.isNotBlank()) {
                         val tagTone = when (aging.bucket) {
                             com.retailpos.app.domain.UdhaarAgingBucket.Critical30Plus -> TagTone.Danger
