@@ -31,14 +31,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Scale
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
@@ -48,8 +53,13 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import com.retailpos.app.ui.theme.LocalRetailSemanticColors
 import androidx.compose.ui.res.painterResource
 import com.retailpos.app.R
 import androidx.compose.material3.LinearProgressIndicator
@@ -205,14 +215,14 @@ fun WelcomeAuthPage(
         Spacer(Modifier.height(14.dp))
         Text(
             text = "KiranaTap",
-            fontSize = 28.sp,
+            style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.ExtraBold,
             color = MaterialTheme.colorScheme.onBackground,
         )
         Spacer(Modifier.height(4.dp))
         Text(
             text = "Bill in seconds. Track every rupee.",
-            fontSize = 15.sp,
+            style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
@@ -272,7 +282,7 @@ fun WelcomeAuthPage(
                         modifier = Modifier.size(16.dp),
                     )
                 }
-                Text("Continue with Google", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text("Continue with Google", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
             }
         }
 
@@ -470,7 +480,7 @@ fun ShopQuickSetupPage(
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 "Name your shop",
-                fontSize = 26.sp,
+                style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground,
             )
@@ -537,7 +547,11 @@ fun ShopQuickSetupPage(
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                 ),
             ) {
-                Text(if (busy) "Opening shop..." else "Open my shop", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text(
+                    if (busy) "Opening shop..." else "Open my shop",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
 
@@ -683,6 +697,7 @@ fun JoinShopPage(store: RetailStoreContract, onBack: () -> Unit, onJoined: () ->
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun OverlayFrame(
     title: String,
@@ -692,17 +707,44 @@ internal fun OverlayFrame(
     content: @Composable ColumnScope.() -> Unit
 ) {
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = RetailSpacing.sm, vertical = RetailSpacing.sm),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (showBack) TextButton(onClick = onBack, modifier = Modifier.semantics { contentDescription = "Back" }) { Text("‹ Back") }
-            else Spacer(Modifier.width(56.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
+        TopAppBar(
+            title = {
+                Column {
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (subtitle != null) {
+                        Text(
+                            subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            },
+            navigationIcon = {
+                if (showBack) {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back"
+                        )
+                    }
+                }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = MaterialTheme.colorScheme.surface,
+                titleContentColor = MaterialTheme.colorScheme.onSurface,
+                navigationIconContentColor = MaterialTheme.colorScheme.onSurface
+            )
+        )
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Column(
             modifier = Modifier.weight(1f).imePadding().verticalScroll(rememberScrollState()).testTag("overlay-scroll").padding(horizontal = RetailSpacing.lg, vertical = RetailSpacing.md),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -834,12 +876,18 @@ private fun SettingsGroupCard(content: @Composable ColumnScope.() -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: () -> Unit, onTutorial: () -> Unit) {
+fun SettingsPage(
+    store: RetailStoreContract,
+    onBack: () -> Unit,
+    onShopProfile: () -> Unit,
+    onTutorial: () -> Unit,
+    onNotify: (String) -> Unit = {}
+) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val semantic = LocalRetailSemanticColors.current
     val emeraldAccent = MaterialTheme.colorScheme.primary
-    val marigoldAccent = if (isDark) Color(0xFFFFB547) else Color(0xFFD97706)
+    val marigoldAccent = semantic.marigold
     val slateAccent = MaterialTheme.colorScheme.onSurfaceVariant
 
     val coordinator = remember(store.isPrototypePreview) {
@@ -918,8 +966,7 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
                 }
                 backupBusy = false
                 showCreatePassphraseDialog = false
-                noticeTitle = "Encrypted backup"
-                notice = "Encrypted backup saved (${encrypted.size / 1024} KB). Keep your passphrase safe to restore on another phone."
+                onNotify("Encrypted backup saved (${encrypted.size / 1024} KB). Keep your passphrase safe.")
             } catch (ex: Exception) {
                 android.util.Log.w("KiranaTap", "Encrypted backup export failed", ex)
                 backupBusy = false
@@ -1036,8 +1083,12 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
                     }
                 }
                 is com.retailpos.app.cloud.RazorpayCheckoutEvent.Error -> {
-                    noticeTitle = event.title
-                    notice = event.description
+                    if (event.title == "Payment cancelled") {
+                        onNotify(event.description)
+                    } else {
+                        noticeTitle = event.title
+                        notice = event.description
+                    }
                 }
             }
         }
@@ -1111,8 +1162,7 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
                                     when (val res = coordinator.syncNow()) {
                                         is com.retailpos.app.cloud.CloudResult.Success -> {
                                             store.refreshFromStore()
-                                            noticeTitle = "Cloud sync"
-                                            notice = res.value
+                                            onNotify(res.value)
                                         }
                                         is com.retailpos.app.cloud.CloudResult.Error -> {
                                             noticeTitle = "Cloud sync"
@@ -1781,10 +1831,7 @@ fun SettingsPage(store: RetailStoreContract, onBack: () -> Unit, onShopProfile: 
             AppLockSettingsDialog(
                 store = store,
                 onDismiss = { showAppLockDialog = false },
-                onMessage = { message ->
-                    noticeTitle = "App lock"
-                    notice = message
-                }
+                onMessage = { message -> onNotify(message) }
             )
         }
         if (showCreatePassphraseDialog) {
@@ -1998,11 +2045,17 @@ fun ProductDetailPage(
             }
             SurfaceCard {
                 SectionTitle("Product identifiers")
-                if (product.variant.isNotBlank()) ItemRow("🏷️", "Pack / variant", product.variant, "")
+                if (product.variant.isNotBlank()) ItemRow("", "Pack / variant", product.variant, "", icon = Icons.Rounded.LocalOffer)
                 if (product.barcode.isNotBlank()) ItemRow("▥", "Barcode", product.barcode, "")
                 if (product.sku.isNotBlank()) ItemRow("⌗", "Shop SKU", product.sku, "")
                 product.mrpPaise?.let { mrp -> ItemRow("₹", "MRP", "Printed maximum retail price", moneyPaise(mrp)) }
-                ItemRow(if (product.isLoose) "⚖️" else "📦", "Selling unit", if (product.isLoose) "Loose item" else "Packaged item", product.unit)
+                ItemRow(
+                    "",
+                    "Selling unit",
+                    if (product.isLoose) "Loose item" else "Packaged item",
+                    product.unit,
+                    icon = if (product.isLoose) Icons.Rounded.Scale else Icons.Rounded.Inventory2
+                )
             }
             SurfaceCard {
                 SectionTitle("Movement history")
@@ -2712,7 +2765,7 @@ fun BarcodeScannerPage(
             }
             FormField(if (store.isPrototypePreview) "Test barcode value" else "Enter barcode manually", barcode, { barcode = it }, "Enter barcode manually")
             if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
-            PrimaryAction("Resolve barcode", Modifier.fillMaxWidth()) {
+            PrimaryAction("Look up barcode", Modifier.fillMaxWidth()) {
                 val match = store.productByBarcode(barcode)
                 when {
                     barcode.isBlank() -> error = "Scan or enter a barcode first."
@@ -2735,7 +2788,7 @@ fun BarcodeScannerPage(
             }
             store.pendingProducts().take(3).forEach { pending ->
                 SurfaceCard {
-                    ItemRow("📦", pending.name, "Pending stock setup · ${pending.barcode}", moneyPaise(pending.sellingPricePaise)) {
+                    ItemRow("", pending.name, "Pending stock setup · ${pending.barcode}", moneyPaise(pending.sellingPricePaise), icon = Icons.Rounded.Inventory2) {
                         barcode = pending.barcode
                         error = null
                     }
@@ -2903,11 +2956,22 @@ fun CaptureReviewPage(
                 captureTriggerSeq += 1
             }
             if (capturedIconPath != null) {
-                Text(
-                    text = "Product image captured ✓",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "Product image captured",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
             if (store.isPrototypePreview) {
                 Text("Try a sample result", style = MaterialTheme.typography.labelLarge)
@@ -3655,8 +3719,8 @@ fun StockAdjustPage(store: RetailStoreContract, productId: String?, onBack: () -
         com.retailpos.app.domain.RetailUnits.addLooseQuantity(product.stock, delta)
     } else null
 
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val removeColor = if (isDark) Color(0xFFFCA5A5) else RetailPalette.Danger
+    val semantic = LocalRetailSemanticColors.current
+    val removeColor = semantic.udhaar
     val addColor = MaterialTheme.colorScheme.primary
 
     OverlayFrame("Adjust stock", "Correct a count with a clear reason", onBack) {

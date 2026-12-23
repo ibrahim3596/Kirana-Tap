@@ -45,22 +45,19 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.retailpos.app.R
+import com.retailpos.app.ui.theme.LocalRetailSemanticColors
 import com.retailpos.app.ui.theme.RetailElevation
-import com.retailpos.app.ui.theme.RetailPalette
 import com.retailpos.app.ui.theme.RetailRadii
 import com.retailpos.app.ui.theme.RetailSpacing
 
@@ -142,22 +139,20 @@ fun HeroCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val gradientColors = if (isDark) {
-        listOf(Color(0xFF064E3B), Color(0xFF04382B))
-    } else {
-        listOf(Color(0xFF057A55), Color(0xFF046244))
-    }
+    val semantic = LocalRetailSemanticColors.current
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
-        elevation = CardDefaults.cardElevation(defaultElevation = RetailElevation.raised)
+        colors = CardDefaults.cardColors(
+            containerColor = semantic.heroContainer,
+            contentColor = semantic.onHeroContainer
+        ),
+        border = BorderStroke(1.dp, semantic.onHeroContainer.copy(alpha = 0.14f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = RetailElevation.card)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Brush.linearGradient(gradientColors))
                 .padding(horizontal = RetailSpacing.lg, vertical = RetailSpacing.md),
             content = content
         )
@@ -169,8 +164,7 @@ fun PaperReceiptCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val paperColor = if (isDark) MaterialTheme.colorScheme.surface else Color.White
+    val paperColor = MaterialTheme.colorScheme.surface
     val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)
     Column(
         modifier = modifier
@@ -304,7 +298,7 @@ fun ProductAvatar(
     unit: String = "",
     isPending: Boolean = false
 ) {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val semantic = LocalRetailSemanticColors.current
     val lower = name.lowercase()
     val isLoose = unit in listOf("kg", "g", "L", "ml")
     val isCafe = listOf("tea", "chai", "coffee", "bru", "nescafe", "bournvita", "horlicks").any { lower.contains(it) } || emoji == "☕" || emoji == "🍵"
@@ -314,33 +308,33 @@ fun ProductAvatar(
     val (icon: ImageVector, bgColor: Color, fgColor: Color) = when {
         isPending -> Triple(
             Icons.Rounded.PendingActions,
-            if (isDark) Color(0xFF451A03) else RetailPalette.MarigoldContainer,
-            if (isDark) Color(0xFFFFB547) else RetailPalette.Marigold
+            semantic.marigoldContainer,
+            semantic.marigold
         )
         isLoose -> Triple(
             Icons.Rounded.Scale,
-            if (isDark) Color(0xFF451A03) else RetailPalette.MarigoldContainer,
-            if (isDark) Color(0xFFFFB547) else RetailPalette.Marigold
+            semantic.marigoldContainer,
+            semantic.marigold
         )
         isCafe -> Triple(
             Icons.Rounded.LocalCafe,
-            if (isDark) Color(0xFF2E2218) else Color(0xFFF6EFE7),
-            if (isDark) Color(0xFFE0B089) else Color(0xFF92400E)
+            semantic.cafeContainer,
+            semantic.onCafeContainer
         )
         isDrink -> Triple(
             Icons.Rounded.LocalDrink,
-            if (isDark) Color(0xFF0C2D3E) else Color(0xFFEFF6FF),
-            if (isDark) Color(0xFF7DD3FC) else Color(0xFF0369A1)
+            semantic.infoContainer,
+            semantic.info
         )
         isSnackOrGrocery -> Triple(
             Icons.Rounded.ShoppingBag,
-            if (isDark) Color(0xFF1F2937) else RetailPalette.SurfaceMuted,
-            if (isDark) Color(0xFFD1D5DB) else Color(0xFF44403C)
+            semantic.snackContainer,
+            semantic.onSnackContainer
         )
         else -> Triple(
             Icons.Rounded.Inventory2,
-            if (isDark) Color(0xFF064E3B).copy(alpha = 0.7f) else Color(0xFFECFDF5),
-            if (isDark) Color(0xFF6EE7B7) else RetailPalette.EmeraldDeep
+            semantic.successContainer,
+            semantic.success
         )
     }
 
@@ -364,17 +358,18 @@ fun ProductAvatar(
 
 @Composable
 fun StatusTag(text: String, tone: TagTone = TagTone.Neutral) {
-    val isDarkSurface = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val semantic = LocalRetailSemanticColors.current
     val color = when (tone) {
-        TagTone.Success -> MaterialTheme.colorScheme.tertiary
-        TagTone.Warning -> if (isDarkSurface) Color(0xFFFFB547) else RetailPalette.Marigold
-        TagTone.Danger -> if (isDarkSurface) MaterialTheme.colorScheme.error else RetailPalette.Danger
+        TagTone.Success -> semantic.success
+        TagTone.Warning -> semantic.marigold
+        TagTone.Danger -> semantic.udhaar
         TagTone.Neutral -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     val containerColor = when (tone) {
-        TagTone.Warning -> if (isDarkSurface) color.copy(alpha = 0.14f) else RetailPalette.MarigoldContainer
-        TagTone.Danger -> if (isDarkSurface) color.copy(alpha = 0.14f) else RetailPalette.DangerContainer
-        else -> color.copy(alpha = 0.10f)
+        TagTone.Success -> semantic.successContainer
+        TagTone.Warning -> semantic.marigoldContainer
+        TagTone.Danger -> semantic.udhaarContainer
+        TagTone.Neutral -> MaterialTheme.colorScheme.surfaceVariant
     }
     Box(
         modifier = Modifier.background(containerColor, CircleShape).padding(horizontal = RetailSpacing.sm, vertical = RetailSpacing.xs)
@@ -439,6 +434,7 @@ fun ItemRow(
     title: String,
     subtitle: String,
     trailing: String,
+    icon: ImageVector? = null,
     onClick: (() -> Unit)? = null
 ) {
     val content: @Composable () -> Unit = {
@@ -447,7 +443,24 @@ fun ItemRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            ProductAvatar(emoji, size = 44, name = title)
+            if (icon != null) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(RetailRadii.field))
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp).clearAndSetSemantics {}
+                    )
+                }
+            } else {
+                ProductAvatar(emoji, size = 44, name = title)
+            }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

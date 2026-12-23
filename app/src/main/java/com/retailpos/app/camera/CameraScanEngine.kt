@@ -154,10 +154,12 @@ fun LiveBarcodeScannerCard(
         }
     }
 
+    var permissionDenied by remember { mutableStateOf(false) }
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasCameraPermission = granted
+        if (!granted) permissionDenied = true
     }
 
     val toneGenerator = remember {
@@ -174,6 +176,7 @@ fun LiveBarcodeScannerCard(
             isCapture = false,
             heightDp = heightDp,
             showGrantButton = !hasCameraPermission,
+            showOpenSettings = !hasCameraPermission && permissionDenied,
             onGrantCamera = { permissionLauncher.launch(Manifest.permission.CAMERA) }
         )
         return
@@ -349,10 +352,12 @@ fun LiveProductCaptureCard(
         }
     }
 
+    var permissionDenied by remember { mutableStateOf(false) }
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasCameraPermission = granted
+        if (!granted) permissionDenied = true
     }
 
     if (!hasCameraPermission || cameraUnavailable) {
@@ -362,6 +367,7 @@ fun LiveProductCaptureCard(
             isCapture = true,
             heightDp = 160,
             showGrantButton = !hasCameraPermission,
+            showOpenSettings = !hasCameraPermission && permissionDenied,
             onGrantCamera = { permissionLauncher.launch(Manifest.permission.CAMERA) }
         )
         return
@@ -491,6 +497,7 @@ private fun CameraFallbackCard(
     isCapture: Boolean,
     heightDp: Int,
     showGrantButton: Boolean,
+    showOpenSettings: Boolean,
     onGrantCamera: () -> Unit
 ) {
     Card(
@@ -525,16 +532,18 @@ private fun CameraFallbackCard(
                     TextButton(onClick = onGrantCamera) {
                         Text("Enable camera")
                     }
-                    TextButton(onClick = {
-                        val intent = android.content.Intent(
-                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            android.net.Uri.fromParts("package", ctx.packageName, null)
-                        ).apply {
-                            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    if (showOpenSettings) {
+                        TextButton(onClick = {
+                            val intent = android.content.Intent(
+                                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                android.net.Uri.fromParts("package", ctx.packageName, null)
+                            ).apply {
+                                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            ctx.startActivity(intent)
+                        }) {
+                            Text("Open Settings")
                         }
-                        ctx.startActivity(intent)
-                    }) {
-                        Text("Open Settings")
                     }
                 }
             }

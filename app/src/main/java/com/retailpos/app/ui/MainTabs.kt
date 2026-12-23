@@ -70,7 +70,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -80,7 +79,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.retailpos.app.camera.LiveBarcodeScannerCard
 import com.retailpos.app.data.GlobalCatalogEntry
 import com.retailpos.app.data.GlobalCatalogRepository
@@ -96,7 +94,7 @@ import com.retailpos.app.share.WhatsAppShareHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import com.retailpos.app.ui.theme.RetailPalette
+import com.retailpos.app.ui.theme.LocalRetailSemanticColors
 import com.retailpos.app.ui.theme.RetailRadii
 import com.retailpos.app.ui.theme.RetailSpacing
 import kotlin.math.roundToLong
@@ -300,53 +298,127 @@ fun MyShopTab(
 
         if (segment == ShopSegment.Items) {
             item {
-                val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-                val tileItems = listOf(
-                    Triple("Barcode", Icons.Rounded.QrCodeScanner, onStockBarcode),
-                    Triple("Loose", Icons.Rounded.Scale, onStockLoose),
-                    Triple("Capture", Icons.Rounded.DocumentScanner, onCapture),
-                    Triple("Manual", Icons.Rounded.EditNote, onNewProduct)
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    tileItems.forEachIndexed { idx, (label, icon, action) ->
-                        val (wellBg, wellFg) = when (idx) {
-                            0 -> (if (isDark) Color(0xFF064E3B) else Color(0xFFECFDF5)) to (if (isDark) Color(0xFF6EE7B7) else RetailPalette.EmeraldDeep)
-                            1 -> (if (isDark) Color(0xFF451A03) else RetailPalette.MarigoldContainer) to (if (isDark) Color(0xFFFFB547) else RetailPalette.Marigold)
-                            2 -> (if (isDark) Color(0xFF0C2D3E) else Color(0xFFEFF6FF)) to (if (isDark) Color(0xFF7DD3FC) else Color(0xFF0369A1))
-                            else -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
-                        }
+                val semantic = LocalRetailSemanticColors.current
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Row 1 — Primary quick-stock actions (wider tinted cards)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         Surface(
-                            onClick = action,
+                            onClick = onStockBarcode,
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            shadowElevation = 1.dp
+                            color = semantic.successContainer,
+                            border = BorderStroke(1.dp, semantic.success.copy(alpha = 0.25f))
                         ) {
-                            Column(
-                                modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(wellBg),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(icon, contentDescription = null, tint = wellFg, modifier = Modifier.size(18.dp))
-                                }
+                                Icon(
+                                    Icons.Rounded.QrCodeScanner,
+                                    contentDescription = null,
+                                    tint = semantic.success,
+                                    modifier = Modifier.size(22.dp)
+                                )
                                 Text(
-                                    label,
-                                    style = MaterialTheme.typography.labelSmall,
+                                    "Barcode",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = semantic.onSuccessContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Surface(
+                            onClick = onStockLoose,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp),
+                            color = semantic.marigoldContainer,
+                            border = BorderStroke(1.dp, semantic.marigold.copy(alpha = 0.30f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Scale,
+                                    contentDescription = null,
+                                    tint = semantic.marigold,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Text(
+                                    "Loose",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = semantic.onMarigoldContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                    // Row 2 — Secondary quick-stock pills
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            onClick = onCapture,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(RetailRadii.pill),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Rounded.DocumentScanner,
+                                    contentDescription = null,
+                                    tint = semantic.info,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    "Capture",
+                                    style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
-                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Surface(
+                            onClick = onNewProduct,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(RetailRadii.pill),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Rounded.EditNote,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    "Manual",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -438,9 +510,7 @@ fun MyShopTab(
 
             if (lowStock.isNotEmpty()) {
                 item {
-                    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-                    val marigoldBg = if (isDark) Color(0xFF451A03) else RetailPalette.MarigoldContainer
-                    val marigoldFg = if (isDark) Color(0xFFFFB547) else RetailPalette.Marigold
+                    val semantic = LocalRetailSemanticColors.current
                     OutlinedButton(
                         onClick = {
                             distributorPhone = localPrefs.getString("distributor_phone", "").orEmpty()
@@ -451,10 +521,10 @@ fun MyShopTab(
                             .heightIn(min = RetailSpacing.actionHeight),
                         shape = RoundedCornerShape(RetailRadii.field),
                         colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = marigoldBg,
-                            contentColor = marigoldFg
+                            containerColor = semantic.marigoldContainer,
+                            contentColor = semantic.marigold
                         ),
-                        border = BorderStroke(1.dp, marigoldFg)
+                        border = BorderStroke(1.dp, semantic.marigold)
                     ) {
                         Text("WhatsApp Reorder (${lowStock.size})", fontWeight = FontWeight.SemiBold)
                     }
@@ -834,7 +904,8 @@ fun MakeBillTab(
     onScanBarcode: () -> Unit,
     onUnknownBarcode: (String) -> Unit,
     onReceipt: (String) -> Unit,
-    onStockLoose: () -> Unit
+    onStockLoose: () -> Unit,
+    onNotifyWithAction: (String, String, () -> Unit) -> Unit = { _, _, _ -> }
 ) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
@@ -940,35 +1011,43 @@ fun MakeBillTab(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-                    val marigoldBg = if (isDark) Color(0xFF451A03) else RetailPalette.MarigoldContainer
-                    val marigoldFg = if (isDark) Color(0xFFFFB547) else RetailPalette.Marigold
+                    val semantic = LocalRetailSemanticColors.current
                     Surface(
                         onClick = { showLooseSheet = true },
                         shape = CircleShape,
-                        color = marigoldBg,
-                        border = BorderStroke(1.dp, marigoldFg)
+                        color = semantic.marigoldContainer,
+                        border = BorderStroke(1.dp, semantic.marigold)
                     ) {
                         Text(
                             "+ Loose",
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            color = marigoldFg
+                            color = semantic.marigold
                         )
                     }
-                    IconButton(onClick = { showSearch = !showSearch }, modifier = Modifier.size(36.dp)) {
+                    IconButton(onClick = { showSearch = !showSearch }) {
                         Icon(
                             if (showSearch) Icons.Rounded.Close else Icons.Rounded.Search,
                             contentDescription = "Search items"
                         )
                     }
-                    IconButton(onClick = onScanBarcode, modifier = Modifier.size(36.dp)) {
+                    IconButton(onClick = onScanBarcode) {
                         Icon(Icons.Rounded.QrCodeScanner, contentDescription = "Manual barcode")
                     }
                     if (store.cart.isNotEmpty()) {
                         TextButton(
-                            onClick = { store.clearCart() },
+                            onClick = {
+                                val savedCart = store.cart.toList()
+                                val savedDiscount = store.billDiscountPaise
+                                store.clearCart()
+                                onNotifyWithAction("Bill cleared", "Undo") {
+                                    savedCart.forEach { line ->
+                                        store.setCartQuantity(line.productId, line.quantity)
+                                    }
+                                    if (savedDiscount > 0L) store.setBillDiscountPaise(savedDiscount)
+                                }
+                            },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                         ) {
                             Text("Clear", style = MaterialTheme.typography.labelMedium)
@@ -1048,9 +1127,7 @@ fun MakeBillTab(
                                     ) { Text("+") }
                                 }
                                 if (product.isLoose || product.unit in listOf("kg", "g", "L", "ml")) {
-                                    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-                                    val marigoldBg = if (isDark) Color(0xFF451A03) else RetailPalette.MarigoldContainer
-                                    val marigoldFg = if (isDark) Color(0xFFFFB547) else RetailPalette.Marigold
+                                    val semantic = LocalRetailSemanticColors.current
                                     val addPresets = when (product.unit) {
                                         "kg" -> listOf("+250g" to 0.25, "+500g" to 0.5, "+1kg" to 1.0, "+2kg" to 2.0)
                                         "L" -> listOf("+250ml" to 0.25, "+500ml" to 0.5, "+1L" to 1.0, "+2L" to 2.0)
@@ -1068,15 +1145,15 @@ fun MakeBillTab(
                                                     store.setCartQuantity(product.id, nextQty)
                                                 },
                                                 shape = CircleShape,
-                                                color = marigoldBg,
-                                                border = BorderStroke(1.dp, marigoldFg)
+                                                color = semantic.marigoldContainer,
+                                                border = BorderStroke(1.dp, semantic.marigold)
                                             ) {
                                                 Text(
                                                     label,
                                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     fontWeight = FontWeight.SemiBold,
-                                                    color = marigoldFg,
+                                                    color = semantic.marigold,
                                                     maxLines = 1,
                                                     softWrap = false,
                                                 )
@@ -1234,9 +1311,8 @@ fun MakeBillTab(
             }
 
             // Elevated Tactile Docked Register Bar
-            val isDarkDock = MaterialTheme.colorScheme.background.luminance() < 0.5f
-            val udhaarBg = if (isDarkDock) Color(0xFF450A0A) else RetailPalette.DangerContainer
-            val udhaarFg = if (isDarkDock) Color(0xFFFCA5A5) else RetailPalette.Danger
+            val semanticDock = LocalRetailSemanticColors.current
+            val stackDockLabels = configuration.fontScale > 1.15f
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1263,7 +1339,6 @@ fun MakeBillTab(
                         )
                         Text(
                             moneyPaise(total),
-                            fontSize = 24.sp,
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -1293,41 +1368,62 @@ fun MakeBillTab(
                             enabled = total > 0L,
                             modifier = Modifier.weight(1f).heightIn(min = RetailSpacing.fieldHeight),
                             shape = RoundedCornerShape(RetailRadii.field),
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                            contentPadding = PaddingValues(horizontal = if (stackDockLabels) 2.dp else 4.dp, vertical = 8.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                             elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp, pressedElevation = 0.dp)
                         ) {
-                            Icon(Icons.Rounded.Payments, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.size(4.dp))
-                            Text("Cash", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                            if (stackDockLabels) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Icon(Icons.Rounded.Payments, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Text("Cash", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                }
+                            } else {
+                                Icon(Icons.Rounded.Payments, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.size(4.dp))
+                                Text("Cash", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                         OutlinedButton(
                             onClick = { showUpiSheet = true },
                             enabled = total > 0L,
                             modifier = Modifier.weight(1f).heightIn(min = RetailSpacing.fieldHeight),
                             shape = RoundedCornerShape(RetailRadii.field),
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                            contentPadding = PaddingValues(horizontal = if (stackDockLabels) 2.dp else 4.dp, vertical = 8.dp),
                             border = BorderStroke(1.dp, if (total > 0L) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
                         ) {
-                            Icon(Icons.Rounded.QrCode2, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.size(4.dp))
-                            Text("UPI", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                            if (stackDockLabels) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Icon(Icons.Rounded.QrCode2, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Text("UPI", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                }
+                            } else {
+                                Icon(Icons.Rounded.QrCode2, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.size(4.dp))
+                                Text("UPI", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                         OutlinedButton(
                             onClick = { showUdhaarSheet = true },
                             enabled = total > 0L,
                             modifier = Modifier.weight(1f).heightIn(min = RetailSpacing.fieldHeight),
                             shape = RoundedCornerShape(RetailRadii.field),
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                            contentPadding = PaddingValues(horizontal = if (stackDockLabels) 2.dp else 4.dp, vertical = 8.dp),
                             colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = if (total > 0L) udhaarBg else Color.Transparent,
-                                contentColor = if (total > 0L) udhaarFg else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                containerColor = if (total > 0L) semanticDock.udhaarContainer else Color.Transparent,
+                                contentColor = if (total > 0L) semanticDock.udhaar else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
                             ),
-                            border = BorderStroke(1.dp, if (total > 0L) udhaarFg.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant)
+                            border = BorderStroke(1.dp, if (total > 0L) semanticDock.udhaar.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant)
                         ) {
-                            Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.size(4.dp))
-                            Text("Udhaar", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                            if (stackDockLabels) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Text("Udhaar", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                }
+                            } else {
+                                Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.size(4.dp))
+                                Text("Udhaar", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
                 }
@@ -1923,16 +2019,16 @@ fun MySalesTab(
 
                 item {
                     val pendingUdhaar = store.totalReceivablePaise()
-                    val isDarkHero = MaterialTheme.colorScheme.background.luminance() < 0.5f
+                    val semanticHero = LocalRetailSemanticColors.current
                     val udhaarPillBg = if (pendingUdhaar > 0L) {
-                        if (isDarkHero) Color(0xFF7F1D1D) else Color(0xFFFEF2F2)
+                        semanticHero.udhaarContainer
                     } else {
-                        Color.White.copy(alpha = 0.16f)
+                        semanticHero.onHeroContainer.copy(alpha = 0.16f)
                     }
                     val udhaarPillFg = if (pendingUdhaar > 0L) {
-                        if (isDarkHero) Color(0xFFFECACA) else RetailPalette.Danger
+                        semanticHero.onUdhaarContainer
                     } else {
-                        Color.White
+                        semanticHero.onHeroContainer
                     }
                     HeroCard {
                         Row(
@@ -1947,15 +2043,13 @@ fun MySalesTab(
                                 Text(
                                     "$reportRange Sales",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = Color.White.copy(alpha = 0.80f)
+                                    color = semanticHero.onHeroContainer.copy(alpha = 0.80f)
                                 )
                                 Text(
                                     moneyPaise(periodSales),
-                                    fontSize = 30.sp,
-                                    lineHeight = 36.sp,
                                     style = MaterialTheme.typography.headlineLarge,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = Color.White,
+                                    color = semanticHero.onHeroContainer,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )

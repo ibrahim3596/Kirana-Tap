@@ -7,6 +7,9 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -151,15 +154,84 @@ private val AppShapes = Shapes(
     extraLarge = RoundedCornerShape(30.dp)
 )
 
+@Immutable
+data class RetailSemanticColors(
+    val marigold: Color,
+    val marigoldContainer: Color,
+    val onMarigoldContainer: Color,
+    val info: Color,
+    val infoContainer: Color,
+    val onInfoContainer: Color,
+    val udhaar: Color,
+    val udhaarContainer: Color,
+    val onUdhaarContainer: Color,
+    val success: Color,
+    val successContainer: Color,
+    val onSuccessContainer: Color,
+    val heroContainer: Color,
+    val onHeroContainer: Color,
+    val cafeContainer: Color,
+    val onCafeContainer: Color,
+    val snackContainer: Color,
+    val onSnackContainer: Color
+)
+
+private val LightSemanticColors = RetailSemanticColors(
+    marigold = RetailPalette.Marigold,
+    marigoldContainer = RetailPalette.MarigoldContainer,
+    onMarigoldContainer = Color(0xFF92400E),
+    info = Color(0xFF0369A1),
+    infoContainer = Color(0xFFEFF6FF),
+    onInfoContainer = Color(0xFF0C4A6E),
+    udhaar = RetailPalette.Danger,
+    udhaarContainer = RetailPalette.DangerContainer,
+    onUdhaarContainer = Color(0xFF991B1B),
+    success = RetailPalette.EmeraldDeep,
+    successContainer = Color(0xFFECFDF5),
+    onSuccessContainer = Color(0xFF065F46),
+    heroContainer = RetailPalette.EmeraldDeep,
+    onHeroContainer = Color.White,
+    cafeContainer = Color(0xFFF6EFE7),
+    onCafeContainer = Color(0xFF92400E),
+    snackContainer = RetailPalette.SurfaceMuted,
+    onSnackContainer = Color(0xFF44403C)
+)
+
+private val DarkSemanticColors = RetailSemanticColors(
+    marigold = Color(0xFFFFB547),
+    marigoldContainer = Color(0xFF451A03),
+    onMarigoldContainer = Color(0xFFFDE68A),
+    info = Color(0xFF7DD3FC),
+    infoContainer = Color(0xFF0C2D3E),
+    onInfoContainer = Color(0xFFBAE6FD),
+    udhaar = Color(0xFFFCA5A5),
+    udhaarContainer = Color(0xFF450A0A),
+    onUdhaarContainer = Color(0xFFFECACA),
+    success = Color(0xFF6EE7B7),
+    successContainer = Color(0xFF064E3B),
+    onSuccessContainer = Color(0xFFD1FAE5),
+    heroContainer = Color(0xFF064E3B),
+    onHeroContainer = Color(0xFFF8FAFC),
+    cafeContainer = Color(0xFF2E2218),
+    onCafeContainer = Color(0xFFE0B089),
+    snackContainer = Color(0xFF1F2937),
+    onSnackContainer = Color(0xFFD1D5DB)
+)
+
+val LocalRetailSemanticColors = staticCompositionLocalOf { LightSemanticColors }
+
 @Composable
 fun RetailPosTheme(
     darkTheme: Boolean = androidx.compose.foundation.isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
-    MaterialTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
-        typography = AppTypography,
-        shapes = AppShapes,
-        content = content
-    )
+    val semanticColors = if (darkTheme) DarkSemanticColors else LightSemanticColors
+    CompositionLocalProvider(LocalRetailSemanticColors provides semanticColors) {
+        MaterialTheme(
+            colorScheme = if (darkTheme) DarkColors else LightColors,
+            typography = AppTypography,
+            shapes = AppShapes,
+            content = content
+        )
+    }
 }

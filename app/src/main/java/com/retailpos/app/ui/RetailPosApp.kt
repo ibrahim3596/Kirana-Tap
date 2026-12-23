@@ -1,9 +1,11 @@
 package com.retailpos.app.ui
 
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,12 +14,14 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BarChart
@@ -26,6 +30,10 @@ import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,22 +41,23 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.retailpos.app.data.RetailStoreProvider
+import kotlinx.coroutines.launch
 
 enum class MainTab(val label: String, val icon: ImageVector) {
     Shop("My Shop", Icons.Rounded.Storefront),
@@ -206,6 +215,31 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
         currentOverlay == RetailOverlay.ShopSetup
     )
 
+    val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarScope = rememberCoroutineScope()
+    val showSnackbar: (String) -> Unit = { message ->
+        snackbarScope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(message = message, duration = SnackbarDuration.Short)
+        }
+    }
+    val showSnackbarWithAction: (String, String, () -> Unit) -> Unit = { message, actionLabel, onAction ->
+        snackbarScope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val result = snackbarHostState.showSnackbar(
+                message = message,
+                actionLabel = actionLabel,
+                duration = SnackbarDuration.Short
+            )
+            if (result == SnackbarResult.ActionPerformed) onAction()
+        }
+    }
+    val reduceMotion = remember(context) {
+        runCatching {
+            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        }.getOrDefault(false)
+    }
+
     BackHandler(enabled = !blockSystemBack && (overlayStack.isNotEmpty() || selectedTab != MainTab.Shop)) {
         if (overlayStack.isNotEmpty()) {
             popOverlay()
@@ -218,10 +252,9 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             if (currentOverlay == null) {
-                val config = LocalConfiguration.current
-                val navLabelFontSize = if (config.screenWidthDp < 360 || config.fontScale > 1.15f) 10.sp else 12.sp
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
                     shadowElevation = 6.dp,
@@ -239,11 +272,17 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
                             val selected = selectedTab == tab
                             if (tab == MainTab.Bill) {
                                 Surface(
-                                    onClick = {
-                                        selectedTab = tab
-                                        store.searchQuery = ""
-                                    },
-                                    modifier = Modifier.weight(1.15f),
+                                    modifier = Modifier
+                                        .weight(1.15f)
+                                        .heightIn(min = 48.dp)
+                                        .selectable(
+                                            selected = selected,
+                                            role = Role.Tab,
+                                            onClick = {
+                                                selectedTab = tab
+                                                store.searchQuery = ""
+                                            }
+                                        ),
                                     shape = RoundedCornerShape(100.dp),
                                     color = MaterialTheme.colorScheme.primary,
                                     shadowElevation = if (selected) 4.dp else 2.dp
@@ -263,7 +302,7 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
                                             tab.label,
                                             maxLines = 1,
                                             softWrap = false,
-                                            fontSize = navLabelFontSize,
+                                            style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.onPrimary
                                         )
@@ -275,13 +314,18 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
                                 Column(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clickable {
-                                            selectedTab = tab
-                                            store.searchQuery = ""
-                                        }
+                                        .heightIn(min = 48.dp)
+                                        .selectable(
+                                            selected = selected,
+                                            role = Role.Tab,
+                                            onClick = {
+                                                selectedTab = tab
+                                                store.searchQuery = ""
+                                            }
+                                        )
                                         .padding(vertical = 2.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
                                 ) {
                                     Box(
                                         modifier = Modifier
@@ -300,7 +344,7 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
                                         tab.label,
                                         maxLines = 1,
                                         softWrap = false,
-                                        fontSize = navLabelFontSize,
+                                        style = MaterialTheme.typography.labelMedium,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                         color = tint
                                     )
@@ -347,41 +391,49 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
                     onBack = popOverlay,
                     onJoined = { clearOverlays(); selectedTab = MainTab.Shop }
                 )
-                null -> when (selectedTab) {
-                    MainTab.Shop -> MyShopTab(
-                        store = store,
-                        onSettings = { pushOverlay(RetailOverlay.Settings) },
-                        onProduct = { pushOverlay(RetailOverlay.ProductDetail(it)) },
-                        onNewProduct = { pushOverlay(RetailOverlay.ProductEditor(null)) },
-                        onCapture = { pushOverlay(RetailOverlay.Capture()) },
-                        onStockBarcode = { pushOverlay(RetailOverlay.BarcodeStockEntry) },
-                        onStockLoose = { pushOverlay(RetailOverlay.LooseStockEntry) },
-                        onReceive = { pushOverlay(RetailOverlay.StockReceive(it)) },
-                        onAdjust = { pushOverlay(RetailOverlay.StockAdjust(it)) }
-                    )
-                    MainTab.Bill -> MakeBillTab(
-                        store = store,
-                        onScanBarcode = { pushOverlay(RetailOverlay.BarcodeScanner) },
-                        onUnknownBarcode = { pushOverlay(RetailOverlay.UnknownBarcodeSale(it)) },
-                        onReceipt = { pushOverlay(RetailOverlay.Receipt(it)) },
-                        onStockLoose = { pushOverlay(RetailOverlay.LooseStockEntry) }
-                    )
-                    MainTab.Sales -> MySalesTab(
-                        store = store,
-                        onSettings = { pushOverlay(RetailOverlay.Settings) },
-                        onReceipt = { pushOverlay(RetailOverlay.Receipt(it)) },
-                        onExpense = { pushOverlay(RetailOverlay.Expense) },
-                        onReturn = { pushOverlay(RetailOverlay.Return(null)) },
-                        onCustomer = { pushOverlay(RetailOverlay.CustomerDetail(it)) },
-                        onAddCustomer = { pushOverlay(RetailOverlay.CustomerDetail("new")) },
-                        onPaid = { store.markCreditBillPaid(it) }
-                    )
+                null -> Crossfade(
+                    targetState = selectedTab,
+                    animationSpec = tween(durationMillis = if (reduceMotion) 0 else 160),
+                    label = "main-tab-crossfade"
+                ) { activeTab ->
+                    when (activeTab) {
+                        MainTab.Shop -> MyShopTab(
+                            store = store,
+                            onSettings = { pushOverlay(RetailOverlay.Settings) },
+                            onProduct = { pushOverlay(RetailOverlay.ProductDetail(it)) },
+                            onNewProduct = { pushOverlay(RetailOverlay.ProductEditor(null)) },
+                            onCapture = { pushOverlay(RetailOverlay.Capture()) },
+                            onStockBarcode = { pushOverlay(RetailOverlay.BarcodeStockEntry) },
+                            onStockLoose = { pushOverlay(RetailOverlay.LooseStockEntry) },
+                            onReceive = { pushOverlay(RetailOverlay.StockReceive(it)) },
+                            onAdjust = { pushOverlay(RetailOverlay.StockAdjust(it)) }
+                        )
+                        MainTab.Bill -> MakeBillTab(
+                            store = store,
+                            onScanBarcode = { pushOverlay(RetailOverlay.BarcodeScanner) },
+                            onUnknownBarcode = { pushOverlay(RetailOverlay.UnknownBarcodeSale(it)) },
+                            onReceipt = { pushOverlay(RetailOverlay.Receipt(it)) },
+                            onStockLoose = { pushOverlay(RetailOverlay.LooseStockEntry) },
+                            onNotifyWithAction = showSnackbarWithAction
+                        )
+                        MainTab.Sales -> MySalesTab(
+                            store = store,
+                            onSettings = { pushOverlay(RetailOverlay.Settings) },
+                            onReceipt = { pushOverlay(RetailOverlay.Receipt(it)) },
+                            onExpense = { pushOverlay(RetailOverlay.Expense) },
+                            onReturn = { pushOverlay(RetailOverlay.Return(null)) },
+                            onCustomer = { pushOverlay(RetailOverlay.CustomerDetail(it)) },
+                            onAddCustomer = { pushOverlay(RetailOverlay.CustomerDetail("new")) },
+                            onPaid = { store.markCreditBillPaid(it) }
+                        )
+                    }
                 }
                 RetailOverlay.Settings -> SettingsPage(
                     store = store,
                     onBack = popOverlay,
                     onShopProfile = { pushOverlay(RetailOverlay.ShopSetup) },
-                    onTutorial = { pushOverlay(RetailOverlay.Tutorial) }
+                    onTutorial = { pushOverlay(RetailOverlay.Tutorial) },
+                    onNotify = showSnackbar
                 )
                 RetailOverlay.ShopSetup -> if (!store.setupComplete) {
                     ShopQuickSetupPage(
