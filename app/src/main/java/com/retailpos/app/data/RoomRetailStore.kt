@@ -587,7 +587,8 @@ class RoomRetailStore(
         val p = product(productId) ?: return false
         if (p.archived) return false
         val current = cart.firstOrNull { it.productId == productId }?.quantity ?: 0.0
-        if (!p.pendingSetup && current + 1.0 > p.stock) return false
+        val allowUntrackedStock = p.pendingSetup || p.isLoose || p.unit in RetailUnits.looseUnits
+        if (!allowUntrackedStock && current + 1.0 > p.stock) return false
         val nextQty = current + 1.0
         runDb {
             database.runInTransaction {
@@ -622,7 +623,8 @@ class RoomRetailStore(
             removeFromCart(productId)
             return true
         }
-        if (!p.pendingSetup && quantity > p.stock) return false
+        val allowUntrackedStock = p.pendingSetup || p.isLoose || p.unit in RetailUnits.looseUnits
+        if (!allowUntrackedStock && quantity > p.stock) return false
         val index = cart.indexOfFirst { it.productId == productId }
         if (index < 0) {
             cart.add(DemoCartLine(productId, quantity))
@@ -727,7 +729,8 @@ class RoomRetailStore(
                     val lineSnapshots = mutableListOf<SaleLineSnapshot>()
                     currentLines.forEach { cartLine ->
                         val p = database.productDao().getById(cartLine.productId)
-                        if (p == null || (!p.pendingSetup && cartLine.quantity > p.stock)) {
+                        val allowUntrackedStock = p != null && (p.pendingSetup || p.isLoose || p.unit in RetailUnits.looseUnits)
+                        if (p == null || (!allowUntrackedStock && cartLine.quantity > p.stock)) {
                             throw SaleAbortException()
                         }
                         lineSnapshots.add(
@@ -791,8 +794,14 @@ class RoomRetailStore(
                 lineSnapshots.forEach { snap ->
                     val prod = database.productDao().getById(snap.productId)!!
                     if (!prod.pendingSetup) {
+                        val isLooseItem = prod.isLoose || prod.unit in RetailUnits.looseUnits
+                        val newStock = if (isLooseItem) {
+                            prod.stock - snap.quantity
+                        } else {
+                            (prod.stock - snap.quantity).coerceAtLeast(0.0)
+                        }
                         upsertAndQueueProduct(
-                            prod.copy(stock = (prod.stock - snap.quantity).coerceAtLeast(0.0))
+                            prod.copy(stock = newStock)
                         )
                         movementSort += 1L
                         insertAndQueueMovement(
@@ -1064,7 +1073,7 @@ class RoomRetailStore(
         totalPurchaseCostPaise: Long,
         sellingPricePaise: Long
     ): DemoProduct? {
-        if (name.isBlank() || unit !in RetailUnits.looseUnits || !quantity.isFinite() || quantity <= 0.0 || totalPurchaseCostPaise < 0L || sellingPricePaise <= 0L) {
+        if (name.isBlank() || unit !in RetailUnits.looseUnits || !quantity.isFinite() || quantity < 0.0 || totalPurchaseCostPaise < 0L || sellingPricePaise <= 0L) {
             return null
         }
         val existing = findLooseProduct(name, unit)
@@ -1074,17 +1083,21 @@ class RoomRetailStore(
             runDb {
                 database.runInTransaction {
                     val item = database.productDao().getById(existing.id) ?: return@runInTransaction
-                    if (item.pendingSetup || !RetailUnits.hasValidPrecision(item.unit, quantity)) {
+                    if (item.pendingSetup || (quantity > 0.0 && !RetailUnits.hasValidPrecision(item.unit, quantity))) {
                         return@runInTransaction
                     }
                     val newStock = item.stock + quantity
                     if (!newStock.isFinite()) return@runInTransaction
-                    val averageCost = RetailCosting.movingAverageUnitCostPaise(
-                        currentStock = item.stock,
-                        currentUnitCostPaise = item.unitCostPaise,
-                        addedQuantity = quantity,
-                        totalBatchCostPaise = totalPurchaseCostPaise,
-                    ) ?: return@runInTransaction
+                    val averageCost = if (quantity > 0.0 && totalPurchaseCostPaise > 0L) {
+                        RetailCosting.movingAverageUnitCostPaise(
+                            currentStock = item.stock,
+                            currentUnitCostPaise = item.unitCostPaise,
+                            addedQuantity = quantity,
+                            totalBatchCostPaise = totalPurchaseCostPaise,
+                        ) ?: return@runInTransaction
+                    } else {
+                        item.unitCostPaise
+                    }
                     upsertAndQueueProduct(
                         item.copy(
                             stock = newStock,
@@ -1092,17 +1105,19 @@ class RoomRetailStore(
                             sellingPricePaise = sellingPricePaise,
                         )
                     )
-                    insertAndQueueMovement(
-                        StockMovementEntity(
-                            id = "m_${UUID.randomUUID()}",
-                            productId = item.id,
-                            productName = item.name,
-                            description = "Stock received",
-                            quantityDelta = quantity,
-                            createdAtEpochMs = now,
-                            sortOrder = database.productDao().maxMovementSortOrder() + 1L,
+                    if (quantity > 0.0) {
+                        insertAndQueueMovement(
+                            StockMovementEntity(
+                                id = "m_${UUID.randomUUID()}",
+                                productId = item.id,
+                                productName = item.name,
+                                description = "Stock received",
+                                quantityDelta = quantity,
+                                createdAtEpochMs = now,
+                                sortOrder = database.productDao().maxMovementSortOrder() + 1L,
+                            )
                         )
-                    )
+                    }
                     mergedOk = true
                 }
             }
@@ -1110,7 +1125,11 @@ class RoomRetailStore(
             hydrateFromDatabase(applyStartupLock = false)
             return product(existing.id)
         }
-        val unitCost = RetailCosting.movingAverageUnitCostPaise(0.0, 0L, quantity, totalPurchaseCostPaise) ?: return null
+        val unitCost = if (quantity > 0.0 && totalPurchaseCostPaise > 0L) {
+            RetailCosting.movingAverageUnitCostPaise(0.0, 0L, quantity, totalPurchaseCostPaise) ?: return null
+        } else {
+            0L
+        }
         val now = nowProvider()
         val id = "p_${UUID.randomUUID()}"
         runDb {
@@ -1131,17 +1150,19 @@ class RoomRetailStore(
                     sortOrder = database.productDao().maxSortOrder() + 1L
                 )
                 upsertAndQueueProduct(entity)
-                insertAndQueueMovement(
-                    StockMovementEntity(
-                        id = "m_${UUID.randomUUID()}",
-                        productId = id,
-                        productName = entity.name,
-                        description = "Opening stock received",
-                        quantityDelta = quantity,
-                        createdAtEpochMs = now,
-                        sortOrder = database.productDao().maxMovementSortOrder() + 1L
+                if (quantity > 0.0) {
+                    insertAndQueueMovement(
+                        StockMovementEntity(
+                            id = "m_${UUID.randomUUID()}",
+                            productId = id,
+                            productName = entity.name,
+                            description = "Opening stock received",
+                            quantityDelta = quantity,
+                            createdAtEpochMs = now,
+                            sortOrder = database.productDao().maxMovementSortOrder() + 1L
+                        )
                     )
-                )
+                }
             }
         }
         hydrateFromDatabase(applyStartupLock = false)
@@ -1161,7 +1182,8 @@ class RoomRetailStore(
         image: String,
         sku: String,
         mrpPaise: Long?,
-        variant: String
+        variant: String,
+        category: String?
     ): DemoProduct? {
         val resolvedUnit = unit.ifBlank { "pc" }
         val cleanBarcode = barcode.trim()
@@ -1204,7 +1226,7 @@ class RoomRetailStore(
                     stock = stock,
                     lowStockAt = lowStockAt,
                     image = image.ifBlank { "📦" },
-                    category = previous?.category?.takeIf { it.isNotBlank() } ?: "General",
+                    category = category?.takeIf { it.isNotBlank() } ?: previous?.category?.takeIf { it.isNotBlank() } ?: "General",
                     sku = sku.trim(),
                     mrpPaise = mrpPaise,
                     archived = previous?.archived ?: false,

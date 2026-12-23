@@ -293,4 +293,17 @@ class DomainPoliciesTest {
         assertFalse(expired.canExportCsv)
         assertTrue(expired.canUseOfflineBilling)
     }
+
+    @Test
+    fun quantityFromAmountPaiseComputesPreciseLooseQuantity() {
+        // ₹50 (5000 paise) at ₹98/kg (9800 paise) = 0.510204... -> 0.510 kg
+        assertEquals(0.51, RetailMoney.quantityFromAmountPaise(5000L, 9800L)!!, 0.00001)
+        // ₹100 at ₹40/L = 2.5 L
+        assertEquals(2.5, RetailMoney.quantityFromAmountPaise(10000L, 4000L)!!, 0.00001)
+        // Minimum clamp to 0.001
+        assertEquals(0.001, RetailMoney.quantityFromAmountPaise(1L, 50000L)!!, 0.00001)
+        // Invalid inputs return null
+        assertEquals(null, RetailMoney.quantityFromAmountPaise(0L, 9800L))
+        assertEquals(null, RetailMoney.quantityFromAmountPaise(5000L, 0L))
+    }
 }

@@ -408,4 +408,26 @@ class RoomDataAndAccountingTest {
         assertTrue(db.outboxMap.containsKey("sb_${bill.id}"))
         assertTrue(db.outboxMap.containsKey("sbl_${bill.id}_0"))
     }
+
+    @Test
+    fun completeSaleIdempotentlyAllowsZeroStockLooseItemAndBlocksOverstockPackagedItem() {
+        val db = InMemoryRetailDb()
+        val store = RoomRetailStore(db, nowProvider = { 10_000L })
+
+        val loose = store.addLooseProduct("Sona Masoori Rice", "kg", 0.0, 0L, 6500L)!!
+        assertEquals(0.0, loose.stock, 0.0001)
+        assertTrue(loose.isLoose)
+        assertTrue(store.setCartQuantity(loose.id, 1.5))
+        val looseBill = store.completeDemoSale("Cash", null)
+        assertTrue("Loose item with 0 stock must still checkout", looseBill != null)
+        assertEquals(-1.5, store.product(loose.id)!!.stock, 0.0001)
+
+        val packaged = store.saveProduct(null, "Biscuit", "Parle", "", "pc", 1000L, 800L, 1.0, 1.0, "")!!
+        assertTrue(store.setCartQuantity(packaged.id, 1.0))
+        // Simulate stock dropping below cart quantity before checkout completes.
+        val prodEntity = db.productDao().getById(packaged.id)!!
+        db.productDao().upsertProduct(prodEntity.copy(stock = 0.0))
+        val blockedBill = store.completeDemoSale("Cash", null)
+        assertEquals("Packaged item exceeding stock must abort checkout", null, blockedBill)
+    }
 }

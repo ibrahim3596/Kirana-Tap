@@ -64,6 +64,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -195,15 +196,15 @@ fun MyShopTab(
     val localPrefs = remember(context) { context.getSharedPreferences("retailpos_local_prefs", Context.MODE_PRIVATE) }
     var segment by remember { mutableStateOf(ShopSegment.Items) }
     var filter by remember { mutableStateOf(ShopFilter.All) }
-    var showAddMenu by remember { mutableStateOf(false) }
+    var shopSearchQuery by rememberSaveable { mutableStateOf("") }
     var showReorderDialog by remember { mutableStateOf(false) }
     var distributorPhone by remember { mutableStateOf(localPrefs.getString("distributor_phone", "").orEmpty()) }
     var reorderNotice by remember { mutableStateOf<String?>(null) }
     var globalMatches by remember { mutableStateOf<List<GlobalCatalogEntry>>(emptyList()) }
     var quickAddEntry by remember { mutableStateOf<GlobalCatalogEntry?>(null) }
 
-    LaunchedEffect(store.searchQuery, segment) {
-        val q = store.searchQuery.trim()
+    LaunchedEffect(shopSearchQuery, segment) {
+        val q = shopSearchQuery.trim()
         globalMatches = if (segment == ShopSegment.Items && q.length >= 2) {
             globalCatalog.search(q, limit = 15)
         } else {
@@ -212,8 +213,9 @@ fun MyShopTab(
     }
 
     val pendingList by remember(store) { derivedStateOf { store.pendingProducts() } }
-    val allItems by remember(store, store.searchQuery) { derivedStateOf { store.filteredProducts() } }
+    val allItems by remember(store, shopSearchQuery) { derivedStateOf { store.filteredProducts(shopSearchQuery) } }
     val lowStock by remember(store) { derivedStateOf { store.lowStockProducts() } }
+    val hasActiveProducts by remember(store) { derivedStateOf { store.products.any { !it.archived } } }
     val filteredGlobalMatches by remember(store, globalMatches) {
         derivedStateOf {
             val activeShopProducts = store.products.filter { !it.archived }
@@ -353,59 +355,57 @@ fun MyShopTab(
                 }
             }
 
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    SearchField(
-                        value = store.searchQuery,
-                        onValueChange = { store.searchQuery = it },
-                        placeholder = "Search items, Hinglish or barcode",
-                        modifier = Modifier.weight(1f)
-                    )
-                    Box {
-                        Button(
-                            onClick = { showAddMenu = true },
-                            shape = RoundedCornerShape(RetailRadii.field),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp)
+            if (hasActiveProducts) {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            onClick = { onReceive(null) },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(RetailRadii.pill),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                         ) {
-                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.size(4.dp))
-                            Text("Add", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "Receive Stock",
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        DropdownMenu(
-                            expanded = showAddMenu,
-                            onDismissRequest = { showAddMenu = false }
+                        Surface(
+                            onClick = { onAdjust(null) },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(RetailRadii.pill),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                         ) {
-                            DropdownMenuItem(
-                                text = { Text("Stock Barcode Items") },
-                                onClick = { showAddMenu = false; onStockBarcode() }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Stock Loose Items") },
-                                onClick = { showAddMenu = false; onStockLoose() }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Intelligent Capture") },
-                                onClick = { showAddMenu = false; onCapture() }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Add Manually") },
-                                onClick = { showAddMenu = false; onNewProduct() }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Receive Stock") },
-                                onClick = { showAddMenu = false; onReceive(null) }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Adjust Stock") },
-                                onClick = { showAddMenu = false; onAdjust(null) }
+                            Text(
+                                "Adjust Stock",
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                 }
+            }
+
+            item {
+                SearchField(
+                    value = shopSearchQuery,
+                    onValueChange = { shopSearchQuery = it },
+                    placeholder = "Search items, Hinglish or barcode",
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
             item {
@@ -462,15 +462,15 @@ fun MyShopTab(
             }
 
             if (filteredItems.isEmpty() && filteredGlobalMatches.isEmpty()) {
-                val hasActiveCatalog = store.products.any { !it.archived }
-                val isEmptyShop = store.searchQuery.isBlank() && !hasActiveCatalog
+                val hasActiveCatalog = hasActiveProducts
+                val isEmptyShop = shopSearchQuery.isBlank() && !hasActiveCatalog
                 item {
                     EmptyPanel(
                         title = if (isEmptyShop) "No items yet" else "No matching items",
                         message = if (isEmptyShop) {
-                            "Tap + Add or scan a barcode to start stocking your shop."
+                            "Tap a quick action above or search the global catalog to start stocking your shop."
                         } else {
-                            "Try a different search or tap + Add to stock new items."
+                            "Try a different search or use a quick action above to stock new items."
                         },
                         action = "Stock Barcode Items",
                         onAction = onStockBarcode
@@ -542,6 +542,8 @@ fun MyShopTab(
                 item { SectionTitle("Global Kirana Catalog", "${filteredGlobalMatches.size} matches · tap to add") }
                 items(filteredGlobalMatches, key = { "gc_${it.id}" }) { entry ->
                     val mrpPaise = entry.mrpPaise?.takeIf { it > 0L }
+                    val sellingPaise = entry.sellingPricePaise?.takeIf { it > 0L }
+                    val displayPrice = mrpPaise ?: sellingPaise
                     SurfaceCard {
                         Row(
                             modifier = Modifier
@@ -579,17 +581,19 @@ fun MyShopTab(
                                 horizontalAlignment = Alignment.End,
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                if (mrpPaise != null) {
+                                if (displayPrice != null) {
                                     Text(
-                                        moneyPaise(mrpPaise),
+                                        moneyPaise(displayPrice),
                                         style = MaterialTheme.typography.bodyLarge,
                                         fontWeight = FontWeight.Bold
                                     )
+                                    StatusTag(
+                                        if (entry.itemType == "LOOSE") "Loose" else "Add",
+                                        if (entry.itemType == "LOOSE") TagTone.Warning else TagTone.Success
+                                    )
+                                } else {
+                                    StatusTag("Set rate", TagTone.Warning)
                                 }
-                                StatusTag(
-                                    if (entry.itemType == "LOOSE") "Loose" else "Add",
-                                    if (entry.itemType == "LOOSE") TagTone.Warning else TagTone.Success
-                                )
                             }
                         }
                     }
@@ -781,7 +785,7 @@ fun MyShopTab(
                             val unitCostPaise = if (totalPaidPaise != null && totalPaidPaise > 0L) {
                                 (totalPaidPaise / stockVal).roundToLong()
                             } else {
-                                0L
+                                activeQuickAdd.estimatedPurchaseCostPaise ?: 0L
                             }
                             val saved = store.saveProduct(
                                 id = null,
@@ -797,6 +801,7 @@ fun MyShopTab(
                                 stock = stockVal,
                                 lowStockAt = if (isLoose) 2.0 else 5.0,
                                 image = "",
+                                category = activeQuickAdd.category.takeIf { it.isNotBlank() },
                             )
                             if (saved != null) {
                                 quickAddEntry = null
@@ -837,10 +842,13 @@ fun MakeBillTab(
     val globalCatalog = remember(context) { GlobalCatalogRepository.getInstance(context) }
 
     var showSearch by remember { mutableStateOf(false) }
+    var billSearchQuery by rememberSaveable { mutableStateOf("") }
     var showLooseSheet by remember { mutableStateOf(false) }
     var showDiscount by remember { mutableStateOf(false) }
     var showUpiSheet by remember { mutableStateOf(false) }
     var showUdhaarSheet by remember { mutableStateOf(false) }
+    var checkoutError by remember { mutableStateOf<String?>(null) }
+    var pendingRateEntry by remember { mutableStateOf<GlobalCatalogEntry?>(null) }
     var discountInput by remember(store.billDiscountPaise) {
         mutableStateOf(if (store.billDiscountPaise > 0L) formatRupeesInput(store.billDiscountPaise) else "")
     }
@@ -849,8 +857,8 @@ fun MakeBillTab(
     var quantityDialogError by remember { mutableStateOf<String?>(null) }
     var globalSearchMatches by remember { mutableStateOf<List<GlobalCatalogEntry>>(emptyList()) }
 
-    LaunchedEffect(store.searchQuery, showSearch) {
-        val q = store.searchQuery.trim()
+    LaunchedEffect(billSearchQuery, showSearch) {
+        val q = billSearchQuery.trim()
         globalSearchMatches = if (showSearch && q.length >= 2) {
             globalCatalog.search(q, limit = 10)
         } else {
@@ -970,8 +978,8 @@ fun MakeBillTab(
 
             if (showSearch) {
                 SearchField(
-                    value = store.searchQuery,
-                    onValueChange = { store.searchQuery = it },
+                    value = billSearchQuery,
+                    onValueChange = { billSearchQuery = it },
                     placeholder = "Search shop items or barcode",
                     modifier = Modifier.padding(bottom = 6.dp)
                 )
@@ -1098,7 +1106,7 @@ fun MakeBillTab(
 
                 // Show quick-add shop catalog items when cart is empty or search is open
                 if (store.cart.isEmpty() || showSearch) {
-                    val catalogItems = store.filteredProducts()
+                    val catalogItems = store.filteredProducts(billSearchQuery)
                     item {
                         SectionTitle(
                             if (showSearch) "Matching shop items" else "Quick add from shop",
@@ -1135,6 +1143,7 @@ fun MakeBillTab(
                         item { SectionTitle("Global Catalog", "${globalSearchMatches.size} matches") }
                         items(globalSearchMatches, key = { "bill_gc_${it.id}" }) { entry ->
                             val pricePaise = entry.sellingPricePaise ?: entry.mrpPaise ?: 0L
+                            val entryUnit = entry.billingUnit.ifBlank { if (entry.itemType == "LOOSE") "kg" else "pc" }
                             SurfaceCard {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -1144,30 +1153,39 @@ fun MakeBillTab(
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(entry.productName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Text(
-                                            "${entry.brand.ifBlank { entry.category }} · ${entry.packSize}",
+                                            listOf(
+                                                entry.brand.ifBlank { entry.category },
+                                                entry.packSize,
+                                                if (pricePaise > 0L) moneyPaise(pricePaise) else "Set rate",
+                                            ).filter { it.isNotBlank() }.joinToString(" · "),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                     OutlinedButton(onClick = {
-                                        val saved = store.saveProduct(
-                                            id = null,
-                                            name = entry.productName,
-                                            brand = entry.brand,
-                                            variant = entry.packSize,
-                                            barcode = entry.barcode,
-                                            sku = "",
-                                            mrpPaise = entry.mrpPaise,
-                                            unit = entry.billingUnit,
-                                            sellingPricePaise = pricePaise.coerceAtLeast(100L),
-                                            unitCostPaise = entry.estimatedPurchaseCostPaise ?: (pricePaise * 85L / 100L),
-                                            stock = 0.0,
-                                            lowStockAt = 5.0,
-                                            image = ""
-                                        )
-                                        saved?.let { store.addToCart(it.id) }
+                                        if (pricePaise <= 0L) {
+                                            pendingRateEntry = entry
+                                        } else {
+                                            val saved = store.saveProduct(
+                                                id = null,
+                                                name = entry.productName,
+                                                brand = entry.brand,
+                                                variant = entry.packSize,
+                                                barcode = entry.barcode,
+                                                sku = "",
+                                                mrpPaise = entry.mrpPaise,
+                                                unit = entryUnit,
+                                                sellingPricePaise = pricePaise,
+                                                unitCostPaise = entry.estimatedPurchaseCostPaise ?: (pricePaise * 85L / 100L),
+                                                stock = 0.0,
+                                                lowStockAt = 5.0,
+                                                image = "",
+                                                category = entry.category.takeIf { it.isNotBlank() },
+                                            )
+                                            saved?.let { store.addToCart(it.id) }
+                                        }
                                     }) {
-                                        Text("Add")
+                                        Text(if (pricePaise <= 0L) "Set rate" else "Add")
                                     }
                                 }
                             }
@@ -1214,6 +1232,13 @@ fun MakeBillTab(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
+                    if (checkoutError != null) {
+                        Text(
+                            checkoutError.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1221,7 +1246,12 @@ fun MakeBillTab(
                         Button(
                             onClick = {
                                 val sale = store.completeDemoSale("Cash", null)
-                                if (sale != null) onReceipt(sale.id)
+                                if (sale != null) {
+                                    checkoutError = null
+                                    onReceipt(sale.id)
+                                } else {
+                                    checkoutError = "Could not complete sale. Check stock for packaged items and try again."
+                                }
                             },
                             enabled = total > 0L,
                             modifier = Modifier.weight(1f).heightIn(min = RetailSpacing.fieldHeight),
@@ -1329,15 +1359,92 @@ fun MakeBillTab(
         )
     }
 
-    // Loose Items Picker Modal
+    // Quick-Rate Dialog for unpriced / loose Global Catalog items in Make Bill
+    val rateEntry = pendingRateEntry
+    if (rateEntry != null) {
+        val entryUnit = rateEntry.billingUnit.ifBlank { if (rateEntry.itemType == "LOOSE") "kg" else "pc" }
+        var rateInput by remember(rateEntry.id) { mutableStateOf("") }
+        var rateError by remember(rateEntry.id) { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { pendingRateEntry = null },
+            title = { Text("Set selling rate") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "${rateEntry.productName} (${entryUnit})",
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    OutlinedTextField(
+                        value = rateInput,
+                        onValueChange = { rateInput = it; rateError = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Selling rate (₹ / $entryUnit)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    )
+                    if (rateError != null) {
+                        Text(
+                            rateError.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val paise = RetailMoney.parseRupeesToPaise(rateInput)
+                    if (paise == null || paise <= 0L) {
+                        rateError = "Enter a valid rate greater than ₹0."
+                    } else {
+                        val saved = store.saveProduct(
+                            id = null,
+                            name = rateEntry.productName,
+                            brand = rateEntry.brand,
+                            variant = rateEntry.packSize,
+                            barcode = rateEntry.barcode,
+                            sku = "",
+                            mrpPaise = rateEntry.mrpPaise,
+                            unit = entryUnit,
+                            sellingPricePaise = paise,
+                            unitCostPaise = rateEntry.estimatedPurchaseCostPaise ?: 0L,
+                            stock = 0.0,
+                            lowStockAt = if (entryUnit in listOf("kg", "g", "L", "ml")) 2.0 else 5.0,
+                            image = "",
+                            category = rateEntry.category.takeIf { it.isNotBlank() },
+                        )
+                        if (saved != null) {
+                            store.addToCart(saved.id)
+                            pendingRateEntry = null
+                        } else {
+                            rateError = "Could not add this item."
+                        }
+                    }
+                }) { Text("Save & Add") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRateEntry = null }) { Text("Cancel") }
+            },
+        )
+    }
+
+    // Loose Items Picker Modal (2-Mode: Weight/Volume & By Amount ₹)
     if (showLooseSheet) {
+        var selectedLooseProduct by remember { mutableStateOf<DemoProduct?>(null) }
+        var looseMode by remember { mutableStateOf(0) } // 0 = Weight/Volume, 1 = Amount (₹)
+        var customQtyInput by remember(selectedLooseProduct?.id) { mutableStateOf("") }
+        var customAmountInput by remember(selectedLooseProduct?.id) { mutableStateOf("") }
+        var loosePickerError by remember(selectedLooseProduct?.id, looseMode) { mutableStateOf<String?>(null) }
+
         ModalBottomSheet(onDismissRequest = { showLooseSheet = false }) {
-            val looseItems = store.products.filter { !it.archived && it.unit in listOf("kg", "g", "L", "ml") }
+            val looseItems = store.products.filter { !it.archived && (it.isLoose || it.unit in listOf("kg", "g", "L", "ml")) }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = RetailSpacing.screenHorizontal)
-                    .padding(bottom = 24.dp),
+                    .padding(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
@@ -1345,13 +1452,131 @@ fun MakeBillTab(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Add Loose Item", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    TextButton(onClick = { showLooseSheet = false; onStockLoose() }) {
-                        Text("+ New Loose Item")
+                    Text(
+                        selectedLooseProduct?.name ?: "Add Loose Item",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (selectedLooseProduct != null) {
+                        TextButton(onClick = { selectedLooseProduct = null }) {
+                            Text("All items")
+                        }
+                    } else {
+                        TextButton(onClick = { showLooseSheet = false; onStockLoose() }) {
+                            Text("+ New Loose Item")
+                        }
                     }
                 }
-                if (looseItems.isEmpty()) {
-                    EmptyPanel("No loose items yet", "Add loose rice, atta, oil, or sugar to bill by weight.", "Stock Loose Items") {
+                val activeLoose = selectedLooseProduct
+                if (activeLoose != null) {
+                    Text(
+                        "${moneyPaise(activeLoose.sellingPricePaise)} / ${activeLoose.unit}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    SegmentedPillBar(
+                        labels = listOf("By Weight", "By Amount (₹)"),
+                        selectedIndex = looseMode,
+                        onSelect = { looseMode = it },
+                    )
+                    if (looseMode == 0) {
+                        val presets = when (activeLoose.unit) {
+                            "kg" -> listOf("100g" to 0.1, "250g" to 0.25, "500g" to 0.5, "1kg" to 1.0, "2kg" to 2.0)
+                            "L" -> listOf("250ml" to 0.25, "500ml" to 0.5, "1L" to 1.0, "2L" to 2.0)
+                            else -> listOf("100${activeLoose.unit}" to 100.0, "250${activeLoose.unit}" to 250.0, "500${activeLoose.unit}" to 500.0)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            presets.forEach { (label, qty) ->
+                                OutlinedButton(
+                                    onClick = {
+                                        store.setCartQuantity(activeLoose.id, qty)
+                                        showLooseSheet = false
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                ) {
+                                    Text(label, maxLines = 1, softWrap = false)
+                                }
+                            }
+                        }
+                        OutlinedTextField(
+                            value = customQtyInput,
+                            onValueChange = { customQtyInput = it; loosePickerError = null },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            label = { Text("Custom quantity (${activeLoose.unit})") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        )
+                        if (loosePickerError != null) {
+                            Text(loosePickerError.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        }
+                        PrimaryAction("Add to bill", Modifier.fillMaxWidth()) {
+                            val parsed = customQtyInput.toDoubleOrNull()
+                            if (parsed == null || !parsed.isFinite() || parsed <= 0.0) {
+                                loosePickerError = "Enter a valid quantity greater than 0."
+                            } else {
+                                store.setCartQuantity(activeLoose.id, parsed)
+                                showLooseSheet = false
+                            }
+                        }
+                    } else {
+                        val amountChips = listOf(10L, 20L, 50L, 100L)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            amountChips.forEach { rupees ->
+                                OutlinedButton(
+                                    onClick = {
+                                        customAmountInput = rupees.toString()
+                                        loosePickerError = null
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                ) {
+                                    Text("₹$rupees", maxLines = 1, softWrap = false)
+                                }
+                            }
+                        }
+                        OutlinedTextField(
+                            value = customAmountInput,
+                            onValueChange = { customAmountInput = it; loosePickerError = null },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            label = { Text("Amount (₹)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        )
+                        val previewPaise = RetailMoney.parseRupeesToPaise(customAmountInput)
+                        val previewQty = if (previewPaise != null && previewPaise > 0L) {
+                            RetailMoney.quantityFromAmountPaise(previewPaise, activeLoose.sellingPricePaise)
+                        } else null
+                        if (previewQty != null && previewPaise != null) {
+                            InfoBanner("${moneyPaise(previewPaise)} → ${quantityLabel(previewQty)} ${activeLoose.unit}")
+                        }
+                        if (loosePickerError != null) {
+                            Text(loosePickerError.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        }
+                        PrimaryAction("Add to bill", Modifier.fillMaxWidth()) {
+                            val paise = RetailMoney.parseRupeesToPaise(customAmountInput)
+                            val qty = paise?.let { RetailMoney.quantityFromAmountPaise(it, activeLoose.sellingPricePaise) }
+                            if (qty == null) {
+                                loosePickerError = "Enter a valid amount greater than ₹0."
+                            } else {
+                                store.setCartQuantity(activeLoose.id, qty)
+                                showLooseSheet = false
+                            }
+                        }
+                    }
+                } else if (looseItems.isEmpty()) {
+                    EmptyPanel("No loose items yet", "Add loose rice, atta, oil, or sugar to bill by weight or ₹ amount.", "Stock Loose Items") {
                         showLooseSheet = false
                         onStockLoose()
                     }
@@ -1359,13 +1584,22 @@ fun MakeBillTab(
                     looseItems.forEach { product ->
                         SurfaceCard {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        selectedLooseProduct = product
+                                        looseMode = 0
+                                    },
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(product.name, fontWeight = FontWeight.SemiBold)
-                                    Text("${moneyPaise(product.sellingPricePaise)} / ${product.unit}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        "${moneyPaise(product.sellingPricePaise)} / ${product.unit}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     listOf("0.25", "0.5", "1").forEach { w ->
@@ -1512,6 +1746,7 @@ fun MySalesTab(
     var reportRange by remember { mutableStateOf("Today") }
     var showBills by remember { mutableStateOf(true) }
     var udhaarFilter by remember { mutableStateOf("All") }
+    var customerSearchQuery by rememberSaveable { mutableStateOf("") }
     var reminderCustomer by remember { mutableStateOf<DemoCustomer?>(null) }
     var pendingCsv by remember { mutableStateOf<String?>(null) }
     var exportNotice by remember { mutableStateOf<String?>(null) }
@@ -1848,8 +2083,8 @@ fun MySalesTab(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         SearchField(
-                            value = store.searchQuery,
-                            onValueChange = { store.searchQuery = it },
+                            value = customerSearchQuery,
+                            onValueChange = { customerSearchQuery = it },
                             placeholder = "Search by name or phone",
                             modifier = Modifier.weight(1f)
                         )
@@ -1891,7 +2126,7 @@ fun MySalesTab(
                 }
                 val matchingCustomers = store.customers
                     .filter {
-                        val q = store.searchQuery.trim()
+                        val q = customerSearchQuery.trim()
                         val matchesQuery = q.isBlank() || it.name.contains(q, true) || it.phone.contains(q)
                         val aging = customerAgings[it.id]
                         val matchesFilter = when (udhaarFilter) {

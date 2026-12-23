@@ -78,4 +78,19 @@ class GlobalCatalogRepositoryTest {
         assertEquals("""a\_b""", GlobalCatalogRepository.escapeLike("a_b"))
         assertEquals("""x\\y\%z\_w""", GlobalCatalogRepository.escapeLike("""x\y%z_w"""))
     }
+
+    @Test
+    fun searchSqlFiltersToKiranaCoreTierOnlyWhenPresentAndNormalizesPrices() {
+        val tier1Sql = GlobalCatalogRepository.buildSearchSql(itemType = null, hasKiranaCoreTier = true)
+        assertTrue(tier1Sql.contains("source IN ('KIRANA_CORE_PACKED', 'KIRANA_CORE_LOOSE')"))
+
+        val fallbackSql = GlobalCatalogRepository.buildSearchSql(itemType = "LOOSE", hasKiranaCoreTier = false)
+        assertFalse(fallbackSql.contains("source IN ('KIRANA_CORE_PACKED', 'KIRANA_CORE_LOOSE')"))
+        assertTrue(fallbackSql.contains("AND item_type = ?"))
+
+        assertEquals(null, GlobalCatalogRepository.positivePriceOrNull(null))
+        assertEquals(null, GlobalCatalogRepository.positivePriceOrNull(0L))
+        assertEquals(null, GlobalCatalogRepository.positivePriceOrNull(-50L))
+        assertEquals(2500L, GlobalCatalogRepository.positivePriceOrNull(2500L))
+    }
 }

@@ -51,6 +51,8 @@ class GlobalCatalogRepository(
     private val initMutex = Mutex()
     @Volatile
     private var db: SQLiteDatabase? = null
+    @Volatile
+    private var hasKiranaCoreTier: Boolean = false
 
     private suspend fun ensureOpen(): SQLiteDatabase? = withContext(Dispatchers.IO) {
         check(Looper.myLooper() != Looper.getMainLooper()) {
@@ -127,10 +129,16 @@ class GlobalCatalogRepository(
                 SQLiteDatabase.OPEN_READONLY,
             ).also { opened ->
                 db = opened
+                hasKiranaCoreTier = runCatching {
+                    opened.rawQuery(
+                        "SELECT 1 FROM global_catalog WHERE source IN ('KIRANA_CORE_PACKED', 'KIRANA_CORE_LOOSE') LIMIT 1",
+                        null,
+                    ).use { c -> c.moveToFirst() }
+                }.getOrDefault(false)
                 runCatching {
                     opened.rawQuery("SELECT COUNT(*) FROM global_catalog", null).use { c ->
                         if (c.moveToFirst()) {
-                            Log.d(TAG, "Opened global_catalog (${c.getLong(0)} SKUs)")
+                            Log.d(TAG, "Opened global_catalog (${c.getLong(0)} SKUs, hasKiranaCoreTier=$hasKiranaCoreTier)")
                         }
                     }
                 }
@@ -262,38 +270,7 @@ class GlobalCatalogRepository(
         val escapedQ = escapeLike(q)
         val like = "%$escapedQ%"
         val prefix = "$escapedQ%"
-        val sql = buildString {
-            append(
-                """
-                SELECT id, barcode, barcode_verified, product_name, brand, category, sub_category,
-                       item_type, pack_size, billing_unit, quick_qty_presets,
-                       mrp_paise, selling_price_paise, estimated_purchase_cost_paise,
-                       is_cost_estimated, gst_slab_pct, hsn_code, search_aliases_en_hi, source
-                FROM global_catalog
-                WHERE (product_name LIKE ? ESCAPE '\' OR brand LIKE ? ESCAPE '\' OR search_aliases_en_hi LIKE ? ESCAPE '\')
-                """.trimIndent()
-            )
-            if (itemType != null) {
-                append(" AND item_type = ?")
-            }
-            append(
-                """
-                ORDER BY
-                    CASE WHEN LOWER(product_name) = LOWER(?) THEN 0
-                         WHEN source = 'KIRANA_LOOSE_STAPLE' THEN 1
-                         WHEN LOWER(product_name) LIKE LOWER(?) ESCAPE '\' THEN 2
-                         WHEN LOWER(search_aliases_en_hi) = LOWER(?) OR LOWER(search_aliases_en_hi) LIKE LOWER(?) ESCAPE '\' THEN 2
-                         WHEN LOWER(search_aliases_en_hi) LIKE LOWER(?) ESCAPE '\' THEN 3
-                         ELSE 4 END,
-                    CASE WHEN mrp_paise > 0 THEN 0 ELSE 1 END,
-                    CASE WHEN COALESCE(pack_size, '') != '' AND COALESCE(brand, '') != '' THEN 0
-                         WHEN COALESCE(pack_size, '') != '' OR COALESCE(brand, '') != '' THEN 1
-                         ELSE 2 END,
-                    product_name COLLATE NOCASE ASC
-                LIMIT ?
-                """.trimIndent()
-            )
-        }
+        val sql = buildSearchSql(itemType = itemType, hasKiranaCoreTier = hasKiranaCoreTier)
         val queryLimit = (limit * 2).coerceAtLeast(limit)
         val args = buildList {
             add(like)
@@ -333,6 +310,11 @@ class GlobalCatalogRepository(
 
     suspend fun getLooseStaples(): List<GlobalCatalogEntry> = withContext(Dispatchers.IO) {
         val database = ensureOpen() ?: return@withContext emptyList()
+        val whereClause = if (hasKiranaCoreTier) {
+            "WHERE source = 'KIRANA_CORE_LOOSE'"
+        } else {
+            "WHERE source IN ('KIRANA_CORE_LOOSE', 'KIRANA_LOOSE_STAPLE')"
+        }
         database.rawQuery(
             """
             SELECT id, barcode, barcode_verified, product_name, brand, category, sub_category,
@@ -340,7 +322,7 @@ class GlobalCatalogRepository(
                    mrp_paise, selling_price_paise, estimated_purchase_cost_paise,
                    is_cost_estimated, gst_slab_pct, hsn_code, search_aliases_en_hi, source
             FROM global_catalog
-            WHERE source = 'KIRANA_LOOSE_STAPLE'
+            $whereClause
             ORDER BY id ASC
             """.trimIndent(),
             null,
@@ -419,9 +401,9 @@ class GlobalCatalogRepository(
             packSize = getString(8).orEmpty(),
             billingUnit = getString(9).orEmpty(),
             quickQtyPresets = presetsRaw.split(",").map { it.trim() }.filter { it.isNotEmpty() },
-            mrpPaise = if (isNull(11)) null else getLong(11),
-            sellingPricePaise = if (isNull(12)) null else getLong(12),
-            estimatedPurchaseCostPaise = if (isNull(13)) null else getLong(13),
+            mrpPaise = if (isNull(11)) null else positivePriceOrNull(getLong(11)),
+            sellingPricePaise = if (isNull(12)) null else positivePriceOrNull(getLong(12)),
+            estimatedPurchaseCostPaise = if (isNull(13)) null else positivePriceOrNull(getLong(13)),
             isCostEstimated = getInt(14) == 1,
             gstSlabPct = getInt(15),
             hsnCode = getString(16).orEmpty(),
@@ -479,6 +461,45 @@ class GlobalCatalogRepository(
 
         internal fun escapeLike(raw: String): String =
             raw.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+        internal fun positivePriceOrNull(raw: Long?): Long? =
+            raw?.takeIf { it > 0L }
+
+        internal fun buildSearchSql(itemType: String?, hasKiranaCoreTier: Boolean): String = buildString {
+            append(
+                """
+                SELECT id, barcode, barcode_verified, product_name, brand, category, sub_category,
+                       item_type, pack_size, billing_unit, quick_qty_presets,
+                       mrp_paise, selling_price_paise, estimated_purchase_cost_paise,
+                       is_cost_estimated, gst_slab_pct, hsn_code, search_aliases_en_hi, source
+                FROM global_catalog
+                WHERE (product_name LIKE ? ESCAPE '\' OR brand LIKE ? ESCAPE '\' OR search_aliases_en_hi LIKE ? ESCAPE '\')
+                """.trimIndent()
+            )
+            if (hasKiranaCoreTier) {
+                append(" AND source IN ('KIRANA_CORE_PACKED', 'KIRANA_CORE_LOOSE')")
+            }
+            if (itemType != null) {
+                append(" AND item_type = ?")
+            }
+            append(
+                """
+                ORDER BY
+                    CASE WHEN LOWER(product_name) = LOWER(?) THEN 0
+                         WHEN source IN ('KIRANA_CORE_LOOSE', 'KIRANA_LOOSE_STAPLE') THEN 1
+                         WHEN LOWER(product_name) LIKE LOWER(?) ESCAPE '\' THEN 2
+                         WHEN LOWER(search_aliases_en_hi) = LOWER(?) OR LOWER(search_aliases_en_hi) LIKE LOWER(?) ESCAPE '\' THEN 2
+                         WHEN LOWER(search_aliases_en_hi) LIKE LOWER(?) ESCAPE '\' THEN 3
+                         ELSE 4 END,
+                    CASE WHEN mrp_paise > 0 THEN 0 ELSE 1 END,
+                    CASE WHEN COALESCE(pack_size, '') != '' AND COALESCE(brand, '') != '' THEN 0
+                         WHEN COALESCE(pack_size, '') != '' OR COALESCE(brand, '') != '' THEN 1
+                         ELSE 2 END,
+                    product_name COLLATE NOCASE ASC
+                LIMIT ?
+                """.trimIndent()
+            )
+        }
 
         @Volatile
         private var instance: GlobalCatalogRepository? = null

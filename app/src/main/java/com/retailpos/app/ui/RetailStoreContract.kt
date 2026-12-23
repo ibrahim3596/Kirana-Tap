@@ -87,7 +87,8 @@ interface RetailStoreContract {
         image: String,
         sku: String = "",
         mrpPaise: Long? = null,
-        variant: String = ""
+        variant: String = "",
+        category: String? = null
     ): DemoProduct?
     fun receiveStock(productId: String, quantity: Double, unitCostPaise: Long): Boolean
     fun adjustStock(productId: String, quantityDelta: Double, reason: String): Boolean

@@ -503,7 +503,8 @@ class RetailMockStore : RetailStoreContract {
         image: String,
         sku: String,
         mrpPaise: Long?,
-        variant: String
+        variant: String,
+        category: String?
     ): DemoProduct? {
         val resolvedUnit = unit.ifBlank { "pc" }
         if (
@@ -527,7 +528,7 @@ class RetailMockStore : RetailStoreContract {
             stock = stock,
             lowStockAt = lowStockAt,
             image = image.ifBlank { "📦" },
-            category = if (resolvedUnit == "pc") "Packaged" else "Loose",
+            category = category?.takeIf { it.isNotBlank() } ?: previous?.category?.takeIf { it.isNotBlank() } ?: "General",
             sku = sku.trim(),
             mrpPaise = mrpPaise,
             isLoose = resolvedUnit != "pc",

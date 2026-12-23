@@ -83,6 +83,8 @@ import com.retailpos.app.camera.ProductOcrParser
 import com.retailpos.app.data.CollectiveCatalogRepository
 import com.retailpos.app.cloud.CloudAccountSyncCard
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -2368,14 +2370,34 @@ fun LooseStockEntryPage(store: RetailStoreContract, onBack: () -> Unit, onSaved:
     val context = LocalContext.current
     val globalCatalog = remember(context) { com.retailpos.app.data.GlobalCatalogRepository.getInstance(context) }
     val scope = rememberCoroutineScope()
+    val sellingPriceFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     var name by remember { mutableStateOf("") }
     var unit by remember { mutableStateOf("kg") }
     var totalCost by remember { mutableStateOf("") }
     var quantity by remember { mutableStateOf("") }
     var sellingPrice by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    var staplesNotice by remember { mutableStateOf<String?>(null) }
     var suggestions by remember { mutableStateOf<List<com.retailpos.app.data.GlobalCatalogEntry>>(emptyList()) }
+    var starterStaples by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        val loaded = globalCatalog.getLooseStaples()
+            .take(10)
+            .map { it.productName to it.billingUnit.ifBlank { "kg" } }
+        starterStaples = if (loaded.isNotEmpty()) {
+            loaded
+        } else {
+            listOf(
+                "Sona Masoori Rice" to "kg",
+                "Toor Dal" to "kg",
+                "Chana Dal" to "kg",
+                "Wheat Atta" to "kg",
+                "Sugar" to "kg",
+                "Loose Sunflower Oil" to "L",
+                "Besan" to "kg",
+                "Poha" to "kg",
+            )
+        }
+    }
     LaunchedEffect(name) {
         suggestions = if (name.trim().length >= 2) {
             globalCatalog.search(name, itemType = "LOOSE", limit = 6)
@@ -2386,25 +2408,27 @@ fun LooseStockEntryPage(store: RetailStoreContract, onBack: () -> Unit, onSaved:
     val existingLoose = store.findLooseProduct(name, unit)
     OverlayFrame("Stock Loose Items", "Add goods sold by weight or volume", onBack) {
         SurfaceCard {
-            SecondaryAction("Add Common Loose Staples", Modifier.fillMaxWidth()) {
-                scope.launch {
-                    val staples = globalCatalog.getLooseStaples()
-                    var added = 0
-                    staples.forEach { s ->
-                        if (store.findLooseProduct(s.productName, s.billingUnit) == null) {
-                            val sell = s.sellingPricePaise ?: s.mrpPaise ?: 0L
-                            val cost = s.estimatedPurchaseCostPaise ?: (sell * 85L / 100L)
-                            if (sell > 0L) {
-                                store.addLooseProduct(s.productName, s.billingUnit, 0.0, cost, sell)
-                                added += 1
-                            }
-                        }
+            Text("Quick starter staples", style = MaterialTheme.typography.labelLarge)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap),
+            ) {
+                starterStaples.forEach { (stapleName, stapleUnit) ->
+                    OutlinedButton(
+                        onClick = {
+                            name = stapleName
+                            unit = if (stapleUnit in listOf("kg", "g", "L", "ml")) stapleUnit else "kg"
+                            suggestions = emptyList()
+                            error = null
+                            runCatching { sellingPriceFocus.requestFocus() }
+                        },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Text("$stapleName ($stapleUnit)", maxLines = 1, softWrap = false)
                     }
-                    staplesNotice = if (added > 0) "Added $added common loose staples to your shop." else "All common loose staples are already in your shop."
                 }
-            }
-            if (staplesNotice != null) {
-                Text(staplesNotice.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
             FormField("Item name", name, { name = it }, "e.g. Sugar, Toor Dal, Rice, Chawal")
             if (suggestions.isNotEmpty() && existingLoose == null) {
@@ -2413,10 +2437,11 @@ fun LooseStockEntryPage(store: RetailStoreContract, onBack: () -> Unit, onSaved:
                         OutlinedButton(
                             onClick = {
                                 name = s.productName
-                                unit = s.billingUnit
+                                unit = if (s.billingUnit in listOf("kg", "g", "L", "ml")) s.billingUnit else "kg"
                                 val p = s.sellingPricePaise ?: s.mrpPaise
                                 if (p != null && p > 0L) sellingPrice = formatRupeesInput(p)
                                 suggestions = emptyList()
+                                runCatching { sellingPriceFocus.requestFocus() }
                             },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -2435,24 +2460,38 @@ fun LooseStockEntryPage(store: RetailStoreContract, onBack: () -> Unit, onSaved:
             if (existingLoose != null) StatusTag("Existing loose item · stock will be added", TagTone.Success)
         }
         SurfaceCard {
-            Text("Purchase details", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            FormField("Total amount paid to distributor (₹)", totalCost, { totalCost = it }, "For this entire purchase", numeric = true)
-            FormField("Quantity purchased (${unit})", quantity, { quantity = it }, "e.g. 25", numeric = true)
-            FormField("Selling price per ${unit} (₹)", sellingPrice, { sellingPrice = it }, numeric = true)
+            Text("Rate & stock details", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            OutlinedTextField(
+                value = sellingPrice,
+                onValueChange = { sellingPrice = it; error = null },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(sellingPriceFocus),
+                singleLine = true,
+                label = { Text("Selling rate per $unit (₹)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            )
+            FormField("Total paid to distributor (₹, optional)", totalCost, { totalCost = it }, "Leave blank if unknown", numeric = true)
+            FormField("Opening stock ($unit, optional)", quantity, { quantity = it }, "e.g. 25 (blank = 0)", numeric = true)
             if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
             PrimaryAction("Add loose item to stock", Modifier.fillMaxWidth()) {
-                val qty = quantity.toDoubleOrNull()
-                val cost = rupeesToPaise(totalCost)
                 val price = rupeesToPaise(sellingPrice)
-                if (name.isBlank() || qty == null || !qty.isFinite() || qty <= 0 || cost == null || price == null || price <= 0L) {
-                    error = "Enter a name, quantity, total purchase cost and selling price."
-                } else {
-                    val saved = store.addLooseProduct(name, unit, qty, cost, price)
-                    if (saved == null) error = "Loose item could not be saved." else onSaved()
+                val qty = if (quantity.isBlank()) 0.0 else quantity.toDoubleOrNull()
+                val cost = if (totalCost.isBlank()) 0L else rupeesToPaise(totalCost)
+                when {
+                    name.isBlank() -> error = "Enter an item name."
+                    unit !in listOf("kg", "g", "L", "ml") -> error = "Choose a valid unit (kg, g, L, or ml)."
+                    price == null || price <= 0L -> error = "Enter a valid selling rate greater than ₹0."
+                    qty == null || !qty.isFinite() || qty < 0.0 -> error = "Enter a valid opening stock or leave blank."
+                    cost == null || cost < 0L -> error = "Enter a valid purchase cost or leave blank."
+                    else -> {
+                        val saved = store.addLooseProduct(name, unit, qty, cost, price)
+                        if (saved == null) error = "Loose item could not be saved." else onSaved()
+                    }
                 }
             }
         }
-        InfoBanner("Loose-item cost per ${unit} is calculated from the total amount paid ÷ quantity purchased. Change the selling price later from the item details.")
+        InfoBanner("Only name, unit, and selling rate are required. Opening stock and purchase cost are optional—loose items can always be billed immediately by weight or ₹ amount.")
     }
 }
 

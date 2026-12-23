@@ -66,6 +66,15 @@ object RetailMoney {
     /** Formats paise for editable numeric input fields without thousands separators. */
     fun formatRupeesInput(paise: Long): String =
         BigDecimal.valueOf(paise, 2).toPlainString()
+
+    /** Computes `amountPaise / sellingPricePaise` rounded HALF_UP to 3 decimal places (min 0.001). */
+    fun quantityFromAmountPaise(amountPaise: Long, sellingPricePaise: Long): Double? {
+        if (amountPaise <= 0L || sellingPricePaise <= 0L) return null
+        val qty = BigDecimal.valueOf(amountPaise)
+            .divide(BigDecimal.valueOf(sellingPricePaise), 3, RoundingMode.HALF_UP)
+        val minQty = BigDecimal("0.001")
+        return if (qty < minQty) 0.001 else qty.toDouble()
+    }
 }
 
 object RetailUnits {
