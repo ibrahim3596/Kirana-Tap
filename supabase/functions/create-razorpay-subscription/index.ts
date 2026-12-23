@@ -112,25 +112,24 @@ Deno.serve(async (req: Request) => {
       return json({ error: "Razorpay subscription creation failed" }, 502);
     }
 
-    const preservedStatus =
-      existingSub?.status === "active" || existingSub?.status === "trial"
-        ? existingSub.status
-        : "created";
+    if (existingSub?.status !== "active") {
+      const preservedStatus = existingSub?.status === "trial" ? "trial" : "created";
 
-    const { error: upsertErr } = await admin.from("shop_subscriptions").upsert(
-      {
-        shop_id: shopId,
-        plan_code: planCode,
-        status: preservedStatus,
-        razorpay_subscription_id: sub.id,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "shop_id" },
-    );
+      const { error: upsertErr } = await admin.from("shop_subscriptions").upsert(
+        {
+          shop_id: shopId,
+          plan_code: planCode,
+          status: preservedStatus,
+          razorpay_subscription_id: sub.id,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "shop_id" },
+      );
 
-    if (upsertErr) {
-      console.error("Failed to persist subscription row", upsertErr);
-      return json({ error: "Failed to save subscription state" }, 500);
+      if (upsertErr) {
+        console.error("Failed to persist subscription row", upsertErr);
+        return json({ error: "Failed to save subscription state" }, 500);
+      }
     }
 
     return json({

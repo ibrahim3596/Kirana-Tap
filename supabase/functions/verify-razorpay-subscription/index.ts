@@ -101,7 +101,7 @@ Deno.serve(async (req: Request) => {
     }
 
     const rzpNoteShopId = String(rzpSub?.notes?.shop_id ?? "").trim();
-    if (rzpNoteShopId && rzpNoteShopId !== shopId) {
+    if (!rzpNoteShopId || rzpNoteShopId !== shopId) {
       return json({ error: "Subscription does not belong to this shop" }, 403);
     }
 

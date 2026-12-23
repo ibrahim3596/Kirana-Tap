@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const GRACE_MS = 7 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 Deno.serve(async (req: Request) => {
@@ -43,7 +44,7 @@ Deno.serve(async (req: Request) => {
   const admin = createClient(supabaseUrl, serviceRoleKey);
   const { data: bySubId, error: lookupErr } = await admin
     .from("shop_subscriptions")
-    .select("shop_id, current_period_end, razorpay_subscription_id, last_webhook_event_id, last_webhook_created_at")
+    .select("shop_id, plan_code, current_period_end, razorpay_subscription_id, last_webhook_event_id, last_webhook_created_at")
     .eq("razorpay_subscription_id", subId)
     .maybeSingle();
 
@@ -63,7 +64,7 @@ Deno.serve(async (req: Request) => {
     }
     const { data: byShopId, error: shopLookupErr } = await admin
       .from("shop_subscriptions")
-      .select("shop_id, current_period_end, razorpay_subscription_id, last_webhook_event_id, last_webhook_created_at")
+      .select("shop_id, plan_code, current_period_end, razorpay_subscription_id, last_webhook_event_id, last_webhook_created_at")
       .eq("shop_id", noteShopId)
       .maybeSingle();
 
@@ -100,18 +101,17 @@ Deno.serve(async (req: Request) => {
   }
 
   if (eventId) {
-    const { error: eventErr } = await admin.from("razorpay_webhook_events").insert({
-      event_id: eventId,
-      shop_id: shopId,
-      event_type: eventType,
-      event_created_at: eventCreatedAtIso,
-    });
-    if (eventErr) {
-      if (eventErr.code === "23505") {
-        return json({ ok: true, duplicate: true });
-      }
-      console.error("Failed to record webhook event", eventErr);
-      return json({ error: "Webhook event recording failed" }, 500);
+    const { data: seenEvent, error: seenErr } = await admin
+      .from("razorpay_webhook_events")
+      .select("event_id")
+      .eq("event_id", eventId)
+      .maybeSingle();
+    if (seenErr) {
+      console.error("Failed to check webhook event idempotency", seenErr);
+      return json({ error: "Webhook event check failed" }, 500);
+    }
+    if (seenEvent) {
+      return json({ ok: true, duplicate: true });
     }
   }
 
@@ -123,7 +123,21 @@ Deno.serve(async (req: Request) => {
     return json({ ok: true, stale: true });
   }
 
-  const periodEndIso = toIsoOrNull(entity?.current_end) ?? existing?.current_period_end ?? null;
+  const notes = entity?.notes as Record<string, unknown> | undefined;
+  const notePlan = notes?.plan_code;
+  const hasValidNotePlan = notePlan === "monthly_199" || notePlan === "annual_1999";
+  const resolvedPlan = hasValidNotePlan ? notePlan : (existing?.plan_code ?? "monthly_199");
+  const fallbackDays = resolvedPlan === "annual_1999" ? 365 : 30;
+  const isActiveEvent =
+    eventType === "subscription.authenticated" ||
+    eventType === "subscription.activated" ||
+    eventType === "subscription.charged";
+
+  const periodEndIso =
+    toIsoOrNull(entity?.current_end) ??
+    toIsoOrNull(entity?.charge_at) ??
+    existing?.current_period_end ??
+    (isActiveEvent ? new Date(Date.now() + fallbackDays * DAY_MS).toISOString() : null);
   const periodEndMs = periodEndIso ? Date.parse(periodEndIso) : Date.now();
   const graceIso = new Date(periodEndMs + GRACE_MS).toISOString();
 
@@ -135,9 +149,7 @@ Deno.serve(async (req: Request) => {
     updated_at: new Date().toISOString(),
   };
 
-  const notes = entity?.notes as Record<string, unknown> | undefined;
-  const notePlan = notes?.plan_code;
-  if (notePlan === "monthly_199" || notePlan === "annual_1999") {
+  if (hasValidNotePlan) {
     patch.plan_code = notePlan;
   }
 
@@ -176,6 +188,18 @@ Deno.serve(async (req: Request) => {
   if (error) {
     console.error("Failed to update subscription from webhook", error);
     return json({ error: "Failed to update subscription" }, 500);
+  }
+
+  if (eventId) {
+    const { error: eventErr } = await admin.from("razorpay_webhook_events").insert({
+      event_id: eventId,
+      shop_id: shopId,
+      event_type: eventType,
+      event_created_at: eventCreatedAtIso,
+    });
+    if (eventErr && eventErr.code !== "23505") {
+      console.error("Failed to record webhook event", eventErr);
+    }
   }
 
   return json({ ok: true });
