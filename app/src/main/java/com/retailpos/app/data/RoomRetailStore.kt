@@ -1722,7 +1722,11 @@ class RoomRetailStore(
         bestSellerDetails().map { it.product to it.quantity }
 
     override fun configureOwnerPin(phone: String, pin: String): Boolean {
-        val cleanPhone = RetailUnits.normalizePhone10Digits(phone) ?: return false
+        val cleanPhone = if (phone.isBlank()) {
+            _ownerPhone.ifBlank { _shopPhone }
+        } else {
+            RetailUnits.normalizePhone10Digits(phone) ?: return false
+        }
         if (!PinHasher.isValidFourDigitPin(pin)) return false
         val hashed = PinHasher.hashPin(pin)
         persistProfile {

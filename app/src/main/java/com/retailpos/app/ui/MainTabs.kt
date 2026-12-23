@@ -43,11 +43,13 @@ import androidx.compose.material.icons.rounded.Scale
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -1636,15 +1638,13 @@ fun MakeBillTab(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             presets.forEach { (label, qty) ->
-                                OutlinedButton(
+                                AssistChip(
                                     onClick = {
                                         store.setCartQuantity(activeLoose.id, qty)
                                         showLooseSheet = false
                                     },
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                ) {
-                                    Text(label, maxLines = 1, softWrap = false)
-                                }
+                                    label = { Text(label, maxLines = 1, softWrap = false) }
+                                )
                             }
                         }
                         OutlinedTextField(
@@ -1676,15 +1676,14 @@ fun MakeBillTab(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             amountChips.forEach { rupees ->
-                                OutlinedButton(
+                                FilterChip(
+                                    selected = customAmountInput == rupees.toString(),
                                     onClick = {
                                         customAmountInput = rupees.toString()
                                         loosePickerError = null
                                     },
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                                ) {
-                                    Text("₹$rupees", maxLines = 1, softWrap = false)
-                                }
+                                    label = { Text("₹$rupees", maxLines = 1, softWrap = false) }
+                                )
                             }
                         }
                         OutlinedTextField(
@@ -1742,17 +1741,24 @@ fun MakeBillTab(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    listOf("0.25", "0.5", "1").forEach { w ->
-                                        OutlinedButton(
+                                val quickPresets = when (product.unit) {
+                                    "kg" -> listOf("250g" to 0.25, "500g" to 0.5, "1kg" to 1.0)
+                                    "L" -> listOf("250ml" to 0.25, "500ml" to 0.5, "1L" to 1.0)
+                                    else -> listOf(
+                                        "100${product.unit}" to 100.0,
+                                        "250${product.unit}" to 250.0,
+                                        "500${product.unit}" to 500.0
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    quickPresets.forEach { (label, qty) ->
+                                        AssistChip(
                                             onClick = {
-                                                store.setCartQuantity(product.id, w.toDouble())
+                                                store.setCartQuantity(product.id, qty)
                                                 showLooseSheet = false
                                             },
-                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                                        ) {
-                                            Text("$w${product.unit}")
-                                        }
+                                            label = { Text(label, maxLines = 1, softWrap = false) }
+                                        )
                                     }
                                 }
                             }

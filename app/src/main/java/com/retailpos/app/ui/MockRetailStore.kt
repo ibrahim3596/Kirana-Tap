@@ -866,8 +866,12 @@ class RetailMockStore : RetailStoreContract {
         bestSellerDetails().map { it.product to it.quantity }
 
     override fun configureOwnerPin(phone: String, pin: String): Boolean {
-        val cleanPhone = phone.filter(Char::isDigit).takeLast(10)
-        if (cleanPhone.length != 10 || pin.length != 4) return false
+        val cleanPhone = if (phone.isBlank()) {
+            ownerPhone.ifBlank { shopPhone }
+        } else {
+            com.retailpos.app.domain.RetailUnits.normalizePhone10Digits(phone) ?: return false
+        }
+        if (pin.length != 4) return false
         ownerPhone = cleanPhone
         pinConfigured = true
         return true

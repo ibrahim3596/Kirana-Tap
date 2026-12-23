@@ -430,4 +430,20 @@ class RoomDataAndAccountingTest {
         val blockedBill = store.completeDemoSale("Cash", null)
         assertEquals("Packaged item exceeding stock must abort checkout", null, blockedBill)
     }
+
+    @Test
+    fun configureOwnerPinAllowsBlankPhoneAndRejectsMalformedPhone() {
+        val db = InMemoryRetailDb()
+        val store = RoomRetailStore(db, nowProvider = { 10_000L })
+
+        // Malformed non-blank phone must still fail
+        assertTrue(!store.configureOwnerPin("123", "1234"))
+        assertTrue(!store.pinConfigured)
+
+        // Blank phone (e.g. Google Sign-In user without phone) must succeed
+        assertTrue(store.configureOwnerPin("", "1234"))
+        assertTrue(store.pinConfigured)
+        assertTrue(store.setAppLockEnabled(true, "1234"))
+        assertTrue(store.appLockEnabled)
+    }
 }
