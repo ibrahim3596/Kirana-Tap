@@ -2974,7 +2974,9 @@ fun CaptureReviewPage(
                             }
                             if (verifiedCatalogHit) {
                                 if (name.isBlank()) {
-                                    name = catalogHit?.name?.takeIf { it.isNotBlank() } ?: merged.name
+                                    val candidateName = catalogHit?.name?.takeIf { it.isNotBlank() }
+                                        ?: merged.name.takeIf { it != "Possible product name" }
+                                    if (!candidateName.isNullOrBlank()) name = candidateName
                                 }
                                 if (brand.isBlank()) {
                                     if (catalogHit?.brand?.isNotBlank() == true) brand = catalogHit.brand
@@ -2994,7 +2996,9 @@ fun CaptureReviewPage(
                                     selling = formatRupeesInput(resolvedMrp)
                                 }
                             } else {
-                                name = catalogHit?.name?.takeIf { it.isNotBlank() } ?: merged.name
+                                val candidateName = catalogHit?.name?.takeIf { it.isNotBlank() }
+                                    ?: merged.name.takeIf { it != "Possible product name" }
+                                if (!candidateName.isNullOrBlank()) name = candidateName
                                 if (catalogHit?.brand?.isNotBlank() == true) brand = catalogHit.brand
                                 else if (merged.brand.isNotBlank()) brand = merged.brand
                                 if (catalogHit?.packVariant?.isNotBlank() == true) pack = catalogHit.packVariant
@@ -3026,44 +3030,76 @@ fun CaptureReviewPage(
                     notice = "Camera unavailable — enter barcode or details below"
                 }
             )
-            PrimaryAction("Capture & recognize pack", Modifier.fillMaxWidth(), enabled = !recognitionRunning) {
-                recognitionReady = false
-                recognitionRunning = true
-                captureTriggerSeq += 1
-            }
-            if (capturedIconPath != null) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Button(
+                    onClick = {
+                        recognitionReady = false
+                        recognitionRunning = true
+                        captureTriggerSeq += 1
+                    },
+                    enabled = !recognitionRunning,
+                    modifier = Modifier.weight(1f).heightIn(min = RetailSpacing.actionHeight),
+                    shape = RoundedCornerShape(RetailRadii.field),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.CheckCircle,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = "Product image captured",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+                    if (recognitionRunning) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Reading pack…", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                    } else {
+                        Text(
+                            if (mergedSuggestion == null) "Capture & recognize pack" else "Scan other side (MRP / barcode)",
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (mergedSuggestion != null || capturedIconPath != null) {
+                    TextButton(
+                        onClick = {
+                            com.retailpos.app.camera.ProductThumbnailHelper.deleteIfProductIcon(capturedIconPath)
+                            mergedSuggestion = null
+                            verifiedCatalogHit = false
+                            capturedIconPath = null
+                            capturedMrpPaise = null
+                            capturedCategory = ""
+                            name = ""
+                            brand = ""
+                            pack = ""
+                            barcode = ""
+                            selling = ""
+                            cost = ""
+                            openingStock = "0"
+                            confidence = "Point camera at barcode or product pack"
+                            recognitionReady = false
+                            recognitionRunning = false
+                            notice = null
+                        },
+                        enabled = !recognitionRunning
+                    ) {
+                        Text("Reset")
+                    }
                 }
             }
             if (store.isPrototypePreview) {
                 Text("Try a sample result", style = MaterialTheme.typography.labelLarge)
-                Column(verticalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
-                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(RetailSpacing.chipGap)) {
-                        listOf("Known", "Unknown barcode").forEach { item ->
-                            if (scenario == item) Button(onClick = { scenario = item; recognitionReady = false }) { Text(item) }
-                            else OutlinedButton(onClick = { scenario = item; recognitionReady = false }) { Text(item) }
-                        }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Known", "Unknown barcode", "Low confidence").forEach { item ->
+                        FilterChip(
+                            selected = scenario == item,
+                            onClick = { scenario = item; recognitionReady = false },
+                            label = { Text(item) }
+                        )
                     }
-                Row {
-                    val item = "Low confidence"
-                    if (scenario == item) Button(onClick = { scenario = item; recognitionReady = false }) { Text(item) }
-                    else OutlinedButton(onClick = { scenario = item; recognitionReady = false }) { Text(item) }
                 }
-            }
                 PrimaryAction("Run sample recognition", Modifier.fillMaxWidth(), enabled = !recognitionRunning) {
                     recognitionReady = false
                     recognitionRunning = true
@@ -3084,20 +3120,20 @@ fun CaptureReviewPage(
             }
             if (recognitionRunning) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                Text("Reading barcode and package details…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else if (recognitionReady) {
-                InfoBanner(
-                    if (store.isPrototypePreview) {
-                        "Sample recognition complete. Review and correct every suggested field before saving."
-                    } else {
-                        "Recognition complete. Review and confirm every field before saving."
-                    }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                capturedIconPath?.let { path ->
+                    ProductAvatar(emoji = path, size = 40, name = name)
+                }
+                StatusTag(
+                    confidence,
+                    if (verifiedCatalogHit || (store.isPrototypePreview && scenario == "Known")) TagTone.Success else TagTone.Warning
                 )
             }
-            StatusTag(
-                confidence,
-                if (verifiedCatalogHit || (store.isPrototypePreview && scenario == "Known")) TagTone.Success else TagTone.Warning
-            )
         }
         SurfaceCard {
             Text("Review suggested details", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)

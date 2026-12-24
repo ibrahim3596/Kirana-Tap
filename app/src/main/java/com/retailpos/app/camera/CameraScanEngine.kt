@@ -6,17 +6,20 @@ import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.ViewGroup
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.core.UseCase
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -24,14 +27,17 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.FlashlightOff
 import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.PhotoCamera
@@ -58,11 +64,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.retailpos.app.ui.theme.LocalRetailSemanticColors
+import kotlinx.coroutines.delay
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -324,6 +335,8 @@ fun LiveProductCaptureCard(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val haptics = LocalHapticFeedback.current
+    val semantic = LocalRetailSemanticColors.current
     val latestOnResult by rememberUpdatedState(onResult)
     val latestOnUnavailable by rememberUpdatedState(onCaptureUnavailable)
     val latestOnThumbnail by rememberUpdatedState(onThumbnailCaptured)
@@ -338,6 +351,9 @@ fun LiveProductCaptureCard(
         hasCameraPermission = granted
     }
     var cameraUnavailable by remember { mutableStateOf(false) }
+    var torchEnabled by remember { mutableStateOf(false) }
+    var boundCamera by remember { mutableStateOf<Camera?>(null) }
+    var flashPulse by remember { mutableStateOf(false) }
     val pendingCapture = remember { AtomicBoolean(false) }
     var lastHandledSeq by remember { mutableStateOf(captureTriggerSeq) }
 
@@ -347,8 +363,17 @@ fun LiveProductCaptureCard(
             if (!hasCameraPermission || cameraUnavailable) {
                 latestOnUnavailable()
             } else {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                flashPulse = true
                 pendingCapture.set(true)
             }
+        }
+    }
+
+    LaunchedEffect(flashPulse) {
+        if (flashPulse) {
+            delay(120L)
+            flashPulse = false
         }
     }
 
@@ -394,6 +419,7 @@ fun LiveProductCaptureCard(
         isDisposed.set(false)
         onDispose {
             isDisposed.set(true)
+            runCatching { boundCamera?.cameraControl?.enableTorch(false) }
             cameraHandle.unbind()
             runCatching { barcodeClient.close() }
             runCatching { textClient.close() }
@@ -412,7 +438,7 @@ fun LiveProductCaptureCard(
             executor = executor,
             handle = cameraHandle,
             isDisposed = isDisposed,
-            onCameraBound = {},
+            onCameraBound = { camera -> boundCamera = camera },
             onCameraFailed = { cameraUnavailable = true }
         ) { imageProxy ->
             if (!pendingCapture.compareAndSet(true, false)) {
@@ -435,7 +461,7 @@ fun LiveProductCaptureCard(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(180.dp)
+            .height(190.dp)
             .clip(RoundedCornerShape(RetailRadii.card))
     ) {
         AndroidView(
@@ -447,18 +473,75 @@ fun LiveProductCaptureCard(
                         ViewGroup.LayoutParams.MATCH_PARENT
                     )
                     scaleType = PreviewView.ScaleType.FILL_CENTER
+                    setOnTouchListener { view, event ->
+                        if (event.action == MotionEvent.ACTION_UP) {
+                            val camera = boundCamera
+                            if (camera != null) {
+                                val point = meteringPointFactory.createPoint(event.x, event.y)
+                                val action = FocusMeteringAction.Builder(point).build()
+                                runCatching { camera.cameraControl.startFocusAndMetering(action) }
+                            }
+                            view.performClick()
+                        }
+                        true
+                    }
                 }.also { previewView = it }
             }
         )
+        // Subtle corner-bracket viewfinder overlay
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val inset = 22.dp.toPx()
+            val len = 24.dp.toPx()
+            val stroke = 2.dp.toPx()
+            val bracketColor = Color.White.copy(alpha = 0.75f)
+            // Top-left
+            drawLine(bracketColor, Offset(inset, inset), Offset(inset + len, inset), stroke, StrokeCap.Round)
+            drawLine(bracketColor, Offset(inset, inset), Offset(inset, inset + len), stroke, StrokeCap.Round)
+            // Top-right
+            drawLine(bracketColor, Offset(size.width - inset - len, inset), Offset(size.width - inset, inset), stroke, StrokeCap.Round)
+            drawLine(bracketColor, Offset(size.width - inset, inset), Offset(size.width - inset, inset + len), stroke, StrokeCap.Round)
+            // Bottom-left
+            drawLine(bracketColor, Offset(inset, size.height - inset), Offset(inset + len, size.height - inset), stroke, StrokeCap.Round)
+            drawLine(bracketColor, Offset(inset, size.height - inset - len), Offset(inset, size.height - inset), stroke, StrokeCap.Round)
+            // Bottom-right
+            drawLine(bracketColor, Offset(size.width - inset - len, size.height - inset), Offset(size.width - inset, size.height - inset), stroke, StrokeCap.Round)
+            drawLine(bracketColor, Offset(size.width - inset, size.height - inset - len), Offset(size.width - inset, size.height - inset), stroke, StrokeCap.Round)
+        }
+        // Shutter flash pulse
+        if (flashPulse) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.White.copy(alpha = 0.55f))
+            )
+        }
+        // Torch / Flash toggle
+        IconButton(
+            onClick = {
+                val next = !torchEnabled
+                torchEnabled = next
+                runCatching { boundCamera?.cameraControl?.enableTorch(next) }
+            },
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(8.dp),
+            colors = IconButtonDefaults.iconButtonColors(
+                containerColor = Color.Black.copy(alpha = 0.45f),
+                contentColor = Color.White
+            )
+        ) {
+            Icon(
+                imageVector = if (torchEnabled) Icons.Rounded.FlashlightOn else Icons.Rounded.FlashlightOff,
+                contentDescription = if (torchEnabled) "Turn off flash" else "Turn on flash"
+            )
+        }
         if (accumulatedSuggestion != null) {
             val chips = listOf(
                 "Name" to (accumulatedSuggestion.fieldConfidence["name"] ?: 0f),
                 "Brand" to (accumulatedSuggestion.fieldConfidence["brand"] ?: 0f),
-                "MRP" to (accumulatedSuggestion.fieldConfidence["mrp"] ?: 0f),
                 "Pack" to (accumulatedSuggestion.fieldConfidence["packVariant"] ?: 0f),
+                "MRP" to (accumulatedSuggestion.fieldConfidence["mrp"] ?: 0f),
                 "Barcode" to (accumulatedSuggestion.fieldConfidence["barcode"] ?: 0f),
-                "Category" to (accumulatedSuggestion.fieldConfidence["category"] ?: 0f),
-                "Expiry" to (accumulatedSuggestion.fieldConfidence["expiryDate"] ?: 0f),
             ).filter { it.second > 0f }
             if (chips.isNotEmpty()) {
                 Row(
@@ -473,15 +556,29 @@ fun LiveProductCaptureCard(
                     chips.forEach { (label, score) ->
                         val isHigh = score >= 0.8f
                         Surface(
-                            color = if (isHigh) Color(0xFF1B5E20) else Color(0xFFE65100),
+                            color = if (isHigh) semantic.success else semantic.marigold,
                             shape = RoundedCornerShape(8.dp),
                         ) {
-                            Text(
-                                text = if (isHigh) "✓ $label" else "~ $label",
-                                color = Color.White,
-                                style = MaterialTheme.typography.labelSmall,
+                            Row(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            )
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (isHigh) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                }
+                                Text(
+                                    text = label,
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
                         }
                     }
                 }
