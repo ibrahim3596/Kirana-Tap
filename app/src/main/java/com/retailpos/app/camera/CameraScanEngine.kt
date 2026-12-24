@@ -174,11 +174,17 @@ private fun pickPriorityBarcode(barcodes: List<Barcode>): String? {
 private class BoundCameraHandle {
     @Volatile var provider: ProcessCameraProvider? = null
     @Volatile var useCases: List<UseCase> = emptyList()
+    @Volatile var camera: Camera? = null
+
+    fun disableTorch() {
+        runCatching { camera?.cameraControl?.enableTorch(false) }
+    }
 
     fun unbind() {
         val currentProvider = provider
         val bound = useCases
         useCases = emptyList()
+        camera = null
         if (currentProvider != null && bound.isNotEmpty()) {
             runCatching { currentProvider.unbind(*bound.toTypedArray()) }
         }
@@ -533,6 +539,7 @@ fun LiveProductCaptureCard(
 
     val executor = remember { Executors.newSingleThreadExecutor() }
     val isDisposed = remember { AtomicBoolean(false) }
+    val activeTasks = remember { java.util.concurrent.atomic.AtomicInteger(0) }
     val cameraHandle = remember { BoundCameraHandle() }
     val barcodeClient = remember {
         val options = BarcodeScannerOptions.Builder()
@@ -547,16 +554,23 @@ fun LiveProductCaptureCard(
         BarcodeScanning.getClient(options)
     }
     val textClient = remember { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
+    val cleanupIfIdle = remember(executor, barcodeClient, textClient) {
+        {
+            if (isDisposed.get() && activeTasks.get() <= 0) {
+                runCatching { barcodeClient.close() }
+                runCatching { textClient.close() }
+                runCatching { executor.shutdown() }
+            }
+        }
+    }
 
     DisposableEffect(Unit) {
         isDisposed.set(false)
         onDispose {
             isDisposed.set(true)
-            runCatching { boundCamera?.cameraControl?.enableTorch(false) }
+            cameraHandle.disableTorch()
             cameraHandle.unbind()
-            runCatching { barcodeClient.close() }
-            runCatching { textClient.close() }
-            executor.shutdown()
+            cleanupIfIdle()
         }
     }
 
@@ -571,7 +585,10 @@ fun LiveProductCaptureCard(
             executor = executor,
             handle = cameraHandle,
             isDisposed = isDisposed,
-            onCameraBound = { camera -> boundCamera = camera },
+            onCameraBound = { camera ->
+                cameraHandle.camera = camera
+                boundCamera = camera
+            },
             onCameraFailed = { cameraUnavailable = true }
         ) { imageProxy ->
             val manualForce = pendingManualCapture.compareAndSet(true, false)
@@ -1041,19 +1058,19 @@ private fun analyzeProductPackFrame(
         .toFloat()
     try {
         val inputImage = InputImage.fromMediaImage(mediaImage, rotation)
-        var detectedBarcode: String? = null
+        val detectedBarcode = java.util.concurrent.atomic.AtomicReference<String?>(null)
         barcodeClient.process(inputImage)
-            .addOnSuccessListener { barcodes ->
-                detectedBarcode = pickPriorityBarcode(barcodes)
+            .addOnSuccessListener(executor) { barcodes ->
+                detectedBarcode.set(pickPriorityBarcode(barcodes))
             }
-            .addOnCompleteListener(executor) {
+            .addOnCompleteListener(mainExecutor) {
                 if (isDisposed.get()) {
                     imageProxy.close()
                     return@addOnCompleteListener
                 }
-                val barcodeFound = detectedBarcode
+                val barcodeFound = detectedBarcode.get()
                 if (barcodeFound != null) {
-                    mainExecutor.execute { onBarcodeHit(barcodeFound) }
+                    onBarcodeHit(barcodeFound)
                 }
                 if (shouldCaptureThumbnail || barcodeFound != null) {
                     val savedThumb = runCatching {
@@ -1061,14 +1078,14 @@ private fun analyzeProductPackFrame(
                     }.getOrNull()
                     if (savedThumb != null && !isDisposed.get()) {
                         onThumbnailGatePassed()
-                        mainExecutor.execute { onThumbnailCaptured(savedThumb) }
+                        onThumbnailCaptured(savedThumb)
                     }
                 }
                 if (!runOcr || barcodeFound != null) {
                     imageProxy.close()
                     if (barcodeFound != null && !isDisposed.get()) {
                         val parsed = ProductOcrParser.parseBoxes(emptyList(), barcodeFound)
-                        mainExecutor.execute { onResult(parsed) }
+                        onResult(parsed)
                     }
                     return@addOnCompleteListener
                 }
@@ -1090,12 +1107,12 @@ private fun analyzeProductPackFrame(
                                     )
                                 }
                             }
-                            val parsed = ProductOcrParser.parseBoxes(boxes, detectedBarcode)
+                            val parsed = ProductOcrParser.parseBoxes(boxes, detectedBarcode.get())
                             mainExecutor.execute { onResult(parsed) }
                         }
                         .addOnFailureListener {
                             if (isDisposed.get()) return@addOnFailureListener
-                            val fallback = ProductOcrParser.parseBoxes(emptyList(), detectedBarcode)
+                            val fallback = ProductOcrParser.parseBoxes(emptyList(), detectedBarcode.get())
                             mainExecutor.execute { onResult(fallback) }
                         }
                         .addOnCompleteListener {
@@ -1104,7 +1121,7 @@ private fun analyzeProductPackFrame(
                 } catch (_: Throwable) {
                     imageProxy.close()
                     if (!isDisposed.get()) {
-                        val fallback = ProductOcrParser.parseBoxes(emptyList(), detectedBarcode)
+                        val fallback = ProductOcrParser.parseBoxes(emptyList(), detectedBarcode.get())
                         mainExecutor.execute { onResult(fallback) }
                     }
                 }

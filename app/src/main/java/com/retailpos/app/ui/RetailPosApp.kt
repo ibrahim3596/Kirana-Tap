@@ -394,6 +394,7 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
                                         tab.label,
                                         maxLines = 1,
                                         softWrap = false,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                         color = tint

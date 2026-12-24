@@ -196,8 +196,9 @@ class SupabaseClientTest {
     }
 
     @Test
-    fun googleOAuthCallbackWithoutStateExchangesPkceAndReturnsSession() = runBlocking {
+    fun googleOAuthCallbackWithMatchingStateExchangesPkceAndRejectsMissingOrMismatchedState() = runBlocking {
         var persistedVerifier: String? = null
+        var persistedState: String? = null
         val transport = FakeSupabaseTransport { _, url, _, _ ->
             if (url.contains("/auth/v1/token?grant_type=pkce")) {
                 HttpResponse(
@@ -218,15 +219,23 @@ class SupabaseClientTest {
                 persistedVerifier = null
                 v
             },
+            savePendingOAuthState = { persistedState = it },
+            consumePendingOAuthState = {
+                val s = persistedState
+                persistedState = null
+                s
+            },
         )
         val oauthUrl = startClient.buildGoogleOAuthUrl()
         assertNotNull(oauthUrl)
         assertTrue(oauthUrl!!.contains("code_challenge="))
         assertTrue(oauthUrl.contains("code_challenge_method=s256"))
-        assertFalse(oauthUrl.contains("&state="))
+        assertTrue(oauthUrl.contains("&state="))
         assertNotNull(persistedVerifier)
+        assertNotNull(persistedState)
+        val generatedState = persistedState!!
 
-        // Simulate Android process death: a brand-new client instance consumes persisted verifier.
+        // Missing or mismatched state must be rejected.
         val callbackClient = SupabaseClient(
             config = configured,
             transport = transport,
@@ -236,18 +245,28 @@ class SupabaseClientTest {
                 persistedVerifier = null
                 v
             },
+            savePendingOAuthState = { persistedState = it },
+            consumePendingOAuthState = {
+                val s = persistedState
+                persistedState = null
+                s
+            },
         )
-        val res = callbackClient.handleOAuthCallbackUrl("retailpos://auth/callback?code=auth-123")
-        assertTrue(res is CloudResult.Success)
-        val session = (res as CloudResult.Success).value
+        val missingStateRes = callbackClient.handleOAuthCallbackUrl("retailpos://auth/callback?code=auth-123")
+        assertTrue(missingStateRes is CloudResult.Error)
+
+        // Re-arm and test matching state succeeds.
+        startClient.buildGoogleOAuthUrl()
+        val okRes = callbackClient.handleOAuthCallbackUrl("retailpos://auth/callback?code=auth-123&state=${persistedState}")
+        assertTrue(okRes is CloudResult.Success)
+        val session = (okRes as CloudResult.Success).value
         assertEquals("g-jwt", session.accessToken)
         assertEquals("g-ref", session.refreshToken)
         assertEquals("u-g1", session.userId)
         assertEquals("owner@example.com", session.email)
-        assertTrue(transport.lastUrl.endsWith("/auth/v1/token?grant_type=pkce"))
-        assertTrue(transport.lastBody.orEmpty().contains("\"auth_code\":\"auth-123\""))
-        assertTrue(transport.lastBody.orEmpty().contains("\"code_verifier\":\""))
+        assertTrue(generatedState.isNotBlank())
         assertEquals(null, persistedVerifier)
+        assertEquals(null, persistedState)
     }
 
     @Test
@@ -435,7 +454,9 @@ class SupabaseClientTest {
 
         assertEquals(2, seenUrls.size)
         assertTrue(seenUrls[0].contains("/rest/v1/shops?id=eq.shop-123&updated_at_ms=gte.0"))
+        assertTrue(seenUrls[0].contains("order=updated_at_ms.asc,id.asc"))
         assertTrue(seenUrls[1].contains("/rest/v1/products?shop_id=eq.shop-123&updated_at_ms=gte.0"))
+        assertTrue(seenUrls[1].contains("order=updated_at_ms.asc,id.asc"))
     }
 
     @Test

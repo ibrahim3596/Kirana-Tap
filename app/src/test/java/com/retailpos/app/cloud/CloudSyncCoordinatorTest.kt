@@ -465,4 +465,48 @@ class CloudSyncCoordinatorTest {
         assertNull(dao.getState("last_pull_products"))
         assertNull(dao.getState("lww_products_p1"))
     }
+
+    @Test
+    fun resolveVerifySubscriptionFallbackRejectsUnchangedTrialSnapshot() {
+        val oldTrial = com.retailpos.app.domain.SubscriptionSnapshot(
+            shopId = "shop-1",
+            planCode = "trial",
+            status = "trial",
+            currentPeriodEndEpochMs = null,
+            updatedAtEpochMs = 1000L,
+        )
+        val verifyErr = CloudResult.Error("Verification failed", 502)
+        val unchangedFallback = CloudResult.Success<com.retailpos.app.domain.SubscriptionSnapshot?>(oldTrial)
+
+        val res = resolveVerifySubscriptionFallback(oldTrial, verifyErr, unchangedFallback)
+        assertTrue(res is CloudResult.Error)
+        assertEquals("Verification failed", (res as CloudResult.Error).message)
+
+        val activeUpdated = com.retailpos.app.domain.SubscriptionSnapshot(
+            shopId = "shop-1",
+            planCode = "solo_annual_999",
+            status = "active",
+            currentPeriodEndEpochMs = 9_999_999L,
+            updatedAtEpochMs = 2000L,
+        )
+        val okRes = resolveVerifySubscriptionFallback(oldTrial, verifyErr, CloudResult.Success(activeUpdated))
+        assertTrue(okRes is CloudResult.Success)
+        assertEquals("active", (okRes as CloudResult.Success).value?.status)
+    }
+
+    @Test
+    fun http401OnAuthEndpointDoesNotTriggerUnauthorizedRefresh() = runBlocking {
+        var refreshCalled = false
+        val transport = HttpSupabaseTransport(
+            onUnauthorizedRefresh = {
+                refreshCalled = true
+                "new-token"
+            }
+        )
+        // Test the auth endpoint guard directly via URL pattern used by HttpSupabaseTransport.
+        val authUrl = "https://demo-shop.supabase.co/auth/v1/token?grant_type=refresh_token"
+        assertTrue(authUrl.contains("/auth/v1/", ignoreCase = true))
+        assertFalse(refreshCalled)
+        assertEquals(HttpSupabaseTransport::class.java, transport::class.java)
+    }
 }

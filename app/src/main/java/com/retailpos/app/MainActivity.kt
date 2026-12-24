@@ -68,14 +68,24 @@ class MainActivity : FragmentActivity(), PaymentResultWithDataListener {
     }
 
     override fun onPaymentSuccess(razorpayPaymentId: String?, paymentData: PaymentData?) {
+        val paymentId = razorpayPaymentId.orEmpty()
         val subscriptionId = paymentData?.data?.optString("razorpay_subscription_id").orEmpty()
         val orderId = paymentData?.orderId?.takeIf { it.isNotBlank() }
             ?: paymentData?.data?.optString("razorpay_order_id").orEmpty()
+        val signature = paymentData?.signature.orEmpty()
+        if (paymentId.isNotBlank()) {
+            getSharedPreferences("retailpos_pending_rzp", MODE_PRIVATE).edit()
+                .putString("payment_id", paymentId)
+                .putString("subscription_id", subscriptionId)
+                .putString("order_id", orderId)
+                .putString("signature", signature)
+                .apply()
+        }
         RazorpayCheckoutBus.emit(
             RazorpayCheckoutEvent.Success(
-                paymentId = razorpayPaymentId.orEmpty(),
+                paymentId = paymentId,
                 subscriptionId = subscriptionId,
-                signature = paymentData?.signature.orEmpty(),
+                signature = signature,
                 orderId = orderId,
             )
         )

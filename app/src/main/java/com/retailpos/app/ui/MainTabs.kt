@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -141,8 +142,14 @@ internal fun SegmentedPillBar(
                 val selected = idx == selectedIndex
                 val badge = badgeCounts[idx] ?: 0
                 Surface(
-                    onClick = { onSelect(idx) },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .selectable(
+                            selected = selected,
+                            role = androidx.compose.ui.semantics.Role.Tab,
+                            onClick = { onSelect(idx) },
+                        ),
                     shape = RoundedCornerShape(RetailRadii.small),
                     color = if (selected) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant,
                     border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null
@@ -1063,7 +1070,7 @@ fun MakeBillTab(
                     val semantic = LocalRetailSemanticColors.current
                     Surface(
                         onClick = { showLooseSheet = true },
-                        modifier = Modifier.heightIn(min = 36.dp),
+                        modifier = Modifier.heightIn(min = 48.dp),
                         shape = RoundedCornerShape(RetailRadii.pill),
                         color = semantic.marigoldContainer,
                         border = BorderStroke(1.dp, semantic.marigold)
@@ -1076,7 +1083,7 @@ fun MakeBillTab(
                                 "+ Loose",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = semantic.marigold,
+                                color = semantic.onMarigoldContainer,
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -1089,7 +1096,7 @@ fun MakeBillTab(
                         )
                     }
                     IconButton(onClick = onScanBarcode) {
-                        Icon(Icons.Rounded.QrCodeScanner, contentDescription = "Manual barcode")
+                        Icon(Icons.Rounded.QrCodeScanner, contentDescription = "Scan barcode")
                     }
                     if (store.cart.isNotEmpty()) {
                         TextButton(
@@ -1104,6 +1111,7 @@ fun MakeBillTab(
                                     if (savedDiscount > 0L) store.setBillDiscountPaise(savedDiscount)
                                 }
                             },
+                            modifier = Modifier.heightIn(min = 48.dp),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                         ) {
                             Text("Clear", style = MaterialTheme.typography.labelMedium)
@@ -1222,7 +1230,7 @@ fun MakeBillTab(
                                                     label,
                                                     style = MaterialTheme.typography.labelSmall,
                                                     fontWeight = FontWeight.SemiBold,
-                                                    color = semantic.marigold,
+                                                    color = semantic.onMarigoldContainer,
                                                     maxLines = 1,
                                                     softWrap = false,
                                                 )
@@ -1234,7 +1242,9 @@ fun MakeBillTab(
                                             initialLoosePickerProduct = product
                                             showLooseSheet = true
                                         },
-                                        modifier = Modifier.heightIn(min = 34.dp),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .semantics { contentDescription = "Enter custom rupee amount" },
                                         shape = CircleShape,
                                         color = MaterialTheme.colorScheme.surface,
                                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
@@ -1263,6 +1273,7 @@ fun MakeBillTab(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
                                     .clickable { showDiscount = !showDiscount },
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
@@ -1386,7 +1397,7 @@ fun MakeBillTab(
 
             // Elevated Tactile Docked Register Bar
             val semanticDock = LocalRetailSemanticColors.current
-            val stackDockLabels = configuration.fontScale > 1.15f
+            val stackDockLabels = configuration.screenWidthDp < 380 || configuration.fontScale > 1.1f
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2013,6 +2024,7 @@ fun MySalesTab(
     var udhaarFilter by remember { mutableStateOf("All") }
     var customerSearchQuery by rememberSaveable { mutableStateOf("") }
     var reminderCustomer by remember { mutableStateOf<DemoCustomer?>(null) }
+    var confirmMarkPaidBill by remember { mutableStateOf<DemoBill?>(null) }
     var pendingCsv by remember { mutableStateOf<String?>(null) }
     val saveCsvLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/csv")
@@ -2403,7 +2415,7 @@ fun MySalesTab(
                                         Text(moneyPaise(bill.totalPaise), fontWeight = FontWeight.Bold)
                                         if (bill.method == "Udhaar" && bill.id !in store.paidCreditBillIds) {
                                             OutlinedButton(
-                                                onClick = { onPaid(bill.id) },
+                                                onClick = { confirmMarkPaidBill = bill },
                                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                                                 shape = RoundedCornerShape(RetailRadii.pill),
                                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
@@ -2598,6 +2610,29 @@ fun MySalesTab(
         item { Spacer(Modifier.height(14.dp)) }
     }
 
+    confirmMarkPaidBill?.let { billToSettle ->
+        val customerName = billToSettle.customerId?.let { store.customer(it)?.name } ?: "Customer"
+        AlertDialog(
+            onDismissRequest = { confirmMarkPaidBill = null },
+            title = { Text("Mark Udhaar bill as paid?") },
+            text = {
+                Text("Settle ${billToSettle.number} for $customerName (${moneyPaise(billToSettle.totalPaise)}) as paid?")
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmMarkPaidBill = null }) { Text("Cancel") }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmMarkPaidBill = null
+                        onPaid(billToSettle.id)
+                    }
+                ) {
+                    Text("Mark Paid")
+                }
+            },
+        )
+    }
     if (salesUpgradePrompt != null) {
         ProUpgradeDialog(
             prompt = salesUpgradePrompt!!,

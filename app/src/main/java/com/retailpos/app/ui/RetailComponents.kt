@@ -391,7 +391,7 @@ fun StatusTag(text: String, tone: TagTone = TagTone.Neutral) {
     val semantic = LocalRetailSemanticColors.current
     val color = when (tone) {
         TagTone.Success -> semantic.success
-        TagTone.Warning -> semantic.marigold
+        TagTone.Warning -> semantic.onMarigoldContainer
         TagTone.Danger -> semantic.udhaar
         TagTone.Neutral -> MaterialTheme.colorScheme.onSurfaceVariant
     }

@@ -114,12 +114,14 @@ class SupabaseClient(
         val challengeBytes = java.security.MessageDigest.getInstance("SHA-256")
             .digest(verifier.toByteArray(Charsets.US_ASCII))
         val challenge = urlEncoder.encodeToString(challengeBytes)
+        val stateBytes = ByteArray(16).also { rng.nextBytes(it) }
+        val oauthState = stateBytes.joinToString("") { "%02x".format(it) }
         pendingPkceVerifier = verifier
-        pendingOAuthState = null
+        pendingOAuthState = oauthState
         savePendingPkce?.invoke(verifier)
-        savePendingOAuthState?.invoke(pendingOAuthState)
+        savePendingOAuthState?.invoke(oauthState)
         val encodedRedirect = URLEncoder.encode(redirectTo, "UTF-8")
-        return "${config.normalizedUrl}/auth/v1/authorize?provider=google&redirect_to=$encodedRedirect&code_challenge=$challenge&code_challenge_method=s256"
+        return "${config.normalizedUrl}/auth/v1/authorize?provider=google&redirect_to=$encodedRedirect&code_challenge=$challenge&code_challenge_method=s256&state=$oauthState"
     }
 
     suspend fun handleOAuthCallbackUri(uri: Uri): CloudResult<SupabaseSession> =
@@ -143,7 +145,7 @@ class SupabaseClient(
         }
 
         val returnedState = merged["state"].orEmpty()
-        if (returnedState.isNotBlank() && returnedState != expectedState) {
+        if (expectedState.isNullOrBlank() || returnedState != expectedState) {
             return CloudResult.Error("OAuth state validation failed. Please try signing in again.")
         }
 
@@ -475,10 +477,15 @@ class SupabaseClient(
         val safeOffset = offset.coerceAtLeast(0)
         val safePageSize = pageSize.coerceIn(1, 1000)
         val filterColumn = if (table == "shops") "id" else "shop_id"
+        val orderClause = when (table) {
+            "product_barcodes" -> "$timeColumn.asc,barcode.asc"
+            "sale_bill_lines" -> "$timeColumn.asc,bill_id.asc,line_index.asc"
+            else -> "$timeColumn.asc,id.asc"
+        }
         val encodedShopId = URLEncoder.encode(shopId, "UTF-8")
         val res = transport.request(
             method = "GET",
-            url = "${config.normalizedUrl}/rest/v1/$table?$filterColumn=eq.$encodedShopId&$timeColumn=gte.$sinceEpochMs&order=$timeColumn.asc&limit=$safePageSize&offset=$safeOffset",
+            url = "${config.normalizedUrl}/rest/v1/$table?$filterColumn=eq.$encodedShopId&$timeColumn=gte.$sinceEpochMs&order=$orderClause&limit=$safePageSize&offset=$safeOffset",
             headers = baseHeaders(session.accessToken),
         )
         if (!res.isSuccessful) {

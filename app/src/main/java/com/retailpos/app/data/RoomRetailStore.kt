@@ -550,6 +550,9 @@ class RoomRetailStore(
                 val existing = database.productDao().getById(id) ?: return@runInTransaction
                 oldImage = existing.image
                 upsertAndQueueProduct(existing.copy(archived = true))
+                if (existing.barcode.isNotBlank()) {
+                    outboxWriter.enqueueProductBarcodeDelete(existing.barcode, id)
+                }
                 database.productDao().deleteBarcodesForProduct(id)
                 archivedOk = true
             }
@@ -1236,6 +1239,9 @@ class RoomRetailStore(
                     sortOrder = sortOrder
                 )
                 upsertAndQueueProduct(saved)
+                if (previous != null && previous.barcode.isNotBlank() && previous.barcode != cleanBarcode) {
+                    outboxWriter.enqueueProductBarcodeDelete(previous.barcode, targetId)
+                }
                 database.productDao().deleteBarcodesForProduct(targetId)
                 if (cleanBarcode.isNotEmpty() && !saved.archived) {
                     database.productDao().upsertBarcode(ProductBarcodeEntity(cleanBarcode, targetId))

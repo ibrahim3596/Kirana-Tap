@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
@@ -86,11 +87,16 @@ sealed interface RazorpayCheckoutEvent {
 }
 
 object RazorpayCheckoutBus {
-    private val _events = MutableSharedFlow<RazorpayCheckoutEvent>(extraBufferCapacity = 4)
+    private val _events = MutableSharedFlow<RazorpayCheckoutEvent>(replay = 1, extraBufferCapacity = 4)
     val events = _events.asSharedFlow()
 
     fun emit(event: RazorpayCheckoutEvent) {
         _events.tryEmit(event)
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun clearReplay() {
+        _events.resetReplayCache()
     }
 }
 
@@ -113,13 +119,14 @@ fun CloudAccountSyncCard(
     }
     val state by coordinator.state.collectAsState()
 
-    var phone by remember { mutableStateOf("") }
-    var otp by remember { mutableStateOf("") }
-    var otpSent by remember { mutableStateOf(false) }
-    var channel by remember { mutableStateOf(OtpChannel.SMS) }
-    var joinCode by remember { mutableStateOf("") }
-    var memberName by remember { mutableStateOf("") }
-    var showJoinSection by remember { mutableStateOf(false) }
+    var phone by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var otp by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var otpSent by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var channel by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(OtpChannel.SMS) }
+    var joinCode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var memberName by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var showJoinSection by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var showSignOutConfirm by remember { mutableStateOf(false) }
     var localNotice by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(coordinator) {
@@ -169,6 +176,10 @@ fun CloudAccountSyncCard(
                 label = { Text("10-digit mobile number") },
                 placeholder = { Text("9876543210") },
                 singleLine = true,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Phone,
+                    imeAction = androidx.compose.ui.text.input.ImeAction.Send,
+                ),
                 modifier = Modifier.fillMaxWidth(),
             )
             if (otpSent) {
@@ -178,6 +189,10 @@ fun CloudAccountSyncCard(
                     label = { Text("OTP code") },
                     placeholder = { Text("6-digit OTP") },
                     singleLine = true,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword,
+                        imeAction = androidx.compose.ui.text.input.ImeAction.Done,
+                    ),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -424,9 +439,36 @@ fun CloudAccountSyncCard(
                     }
                 }
             }
-            TextButton(onClick = { scope.launch { coordinator.signOut() } }) {
+            TextButton(onClick = { showSignOutConfirm = true }) {
                 Text("Sign out")
             }
+        }
+        if (showSignOutConfirm) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { showSignOutConfirm = false },
+                title = { Text("Sign out of cloud account?") },
+                text = {
+                    val pendingMsg = if (state.pendingOutboxCount > 0) {
+                        "You have ${state.pendingOutboxCount} pending changes not yet synced. Signing out clears the sync queue, though your local offline shop data stays on this phone."
+                    } else {
+                        "Your local offline shop data stays on this phone. You can sign back in anytime."
+                    }
+                    Text(pendingMsg)
+                },
+                dismissButton = {
+                    TextButton(onClick = { showSignOutConfirm = false }) { Text("Cancel") }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showSignOutConfirm = false
+                            scope.launch { coordinator.signOut() }
+                        }
+                    ) {
+                        Text("Sign out", color = MaterialTheme.colorScheme.error)
+                    }
+                },
+            )
         }
 
         val message = localNotice ?: state.statusMessage
@@ -441,7 +483,7 @@ fun CloudAccountSyncCard(
 
     if (embeddedInSheet) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().imePadding(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             containerContent()

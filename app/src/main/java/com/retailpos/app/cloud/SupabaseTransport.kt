@@ -43,7 +43,8 @@ class HttpSupabaseTransport(
         var attempt = 0
         while (true) {
             val response = executeOnce(method, url, currentHeaders, body)
-            if (response.statusCode == 401 && !refreshedOnce && onUnauthorizedRefresh != null) {
+            val isAuthEndpoint = url.contains("/auth/v1/", ignoreCase = true)
+            if (response.statusCode == 401 && !refreshedOnce && !isAuthEndpoint && onUnauthorizedRefresh != null) {
                 refreshedOnce = true
                 val newToken = onUnauthorizedRefresh.invoke()
                 if (!newToken.isNullOrBlank()) {

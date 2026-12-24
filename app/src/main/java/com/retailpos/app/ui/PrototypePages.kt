@@ -1107,6 +1107,7 @@ fun SettingsPage(
         com.retailpos.app.cloud.RazorpayCheckoutBus.events.collect { event ->
             when (event) {
                 is com.retailpos.app.cloud.RazorpayCheckoutEvent.Success -> {
+                    com.retailpos.app.cloud.RazorpayCheckoutBus.clearReplay()
                     val verifyRes = coordinator.verifyAndRefreshSubscription(
                         subscriptionId = event.subscriptionId,
                         paymentId = event.paymentId,
@@ -1123,6 +1124,7 @@ fun SettingsPage(
                     }
                 }
                 is com.retailpos.app.cloud.RazorpayCheckoutEvent.Error -> {
+                    com.retailpos.app.cloud.RazorpayCheckoutBus.clearReplay()
                     if (event.title == "Payment cancelled") {
                         onNotify(event.description)
                     } else {
@@ -1138,7 +1140,14 @@ fun SettingsPage(
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME && coordinator != null && isSignedIn && isLinked) {
                 coroutineScope.launch {
-                    coordinator.refreshSubscription()
+                    val drained = coordinator.drainPendingRazorpayVerification()
+                    if (drained is com.retailpos.app.cloud.CloudResult.Success) {
+                        if (activeSheet == SettingsSheet.Plan) activeSheet = null
+                        noticeTitle = "Pass activated!"
+                        notice = "Your KiranaTap prepaid pass is now active with no auto-debit."
+                    } else {
+                        coordinator.refreshSubscription()
+                    }
                 }
             }
         }

@@ -133,6 +133,31 @@ class SyncOutboxWriter(
         )
     }
 
+    fun enqueueProductBarcodeDelete(
+        barcode: String,
+        productId: String,
+        updatedAtMs: Long = System.currentTimeMillis(),
+    ) {
+        val shopId = linkedShopId() ?: return
+        if (barcode.isBlank()) return
+        val payload = buildJsonObject {
+            put("shop_id", shopId)
+            put("barcode", barcode)
+            put("product_id", "")
+            put("updated_at_ms", updatedAtMs)
+        }.toString()
+        db.syncDao().enqueue(
+            SyncOutboxEntity(
+                id = "pb_del_${barcode}_$productId",
+                entityType = "product_barcodes",
+                entityId = barcode,
+                operation = "DELETE",
+                payloadJson = payload,
+                createdAtEpochMs = updatedAtMs,
+            )
+        )
+    }
+
     fun enqueueCustomer(customer: CustomerEntity, updatedAtMs: Long = System.currentTimeMillis()) {
         val shopId = linkedShopId() ?: return
         val payload = buildJsonObject {
