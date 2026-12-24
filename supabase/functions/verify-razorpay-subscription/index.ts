@@ -9,11 +9,11 @@ const GRACE_MS = 7 * 24 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const PLAN_CATALOG: Record<string, { amountPaise: number; durationDays: number }> = {
-  solo_monthly_99: { amountPaise: 9900, durationDays: 30 },
-  solo_annual_999: { amountPaise: 99900, durationDays: 365 },
-  monthly_199: { amountPaise: 19900, durationDays: 30 },
-  annual_1999: { amountPaise: 199900, durationDays: 365 },
+const PLAN_CATALOG: Record<string, { amountPaise: number; durationDays: number; tier: "solo" | "family" }> = {
+  solo_monthly_99: { amountPaise: 9900, durationDays: 30, tier: "solo" },
+  solo_annual_999: { amountPaise: 99900, durationDays: 365, tier: "solo" },
+  monthly_199: { amountPaise: 19900, durationDays: 30, tier: "family" },
+  annual_1999: { amountPaise: 199900, durationDays: 365, tier: "family" },
 };
 
 Deno.serve(async (req: Request) => {
@@ -90,11 +90,6 @@ Deno.serve(async (req: Request) => {
         return json({ error: "Missing payment_id or signature" }, 400);
       }
 
-      // Idempotency: if this payment was already applied, return existing row without stacking days again.
-      if (existingSub?.last_payment_id && existingSub.last_payment_id === paymentId) {
-        return json({ ok: true, subscription: existingSub });
-      }
-
       const signedPayload = `${orderId}|${paymentId}`;
       const validSig = await verifyHmacSha256(rzpKeySecret, signedPayload, signature);
       if (!validSig) {
@@ -148,19 +143,64 @@ Deno.serve(async (req: Request) => {
         return json({ error: "Payment amount does not match plan price" }, 400);
       }
 
-      // Stack days onto existing active period end when renewing early.
+      // Atomic idempotency claim via primary key on applied_razorpay_payments.
+      // Prevents concurrent webhook + client verify calls from double-stacking days.
+      const { error: claimErr } = await admin
+        .from("applied_razorpay_payments")
+        .insert({
+          payment_id: paymentId,
+          order_id: orderId,
+          shop_id: shopId,
+          plan_code: resolvedPlan,
+          amount_paise: planSpec.amountPaise,
+          source: "verify",
+        });
+
+      if (claimErr) {
+        if (claimErr.code === "23505") {
+          const { data: latestSub } = await admin
+            .from("shop_subscriptions")
+            .select("*")
+            .eq("shop_id", shopId)
+            .maybeSingle();
+          return json({ ok: true, duplicate: true, subscription: latestSub ?? existingSub });
+        }
+        console.error("Failed to claim payment idempotency key", claimErr);
+        return json({ error: "Failed to record payment idempotency" }, 500);
+      }
+
+      // Re-read current subscription right after claiming lock so stacking uses latest period end.
+      const { data: freshSub, error: freshErr } = await admin
+        .from("shop_subscriptions")
+        .select("shop_id, plan_code, status, current_period_end")
+        .eq("shop_id", shopId)
+        .maybeSingle();
+
+      if (freshErr) {
+        console.error("Failed to re-read subscription row after claim", freshErr);
+        await admin.from("applied_razorpay_payments").delete().eq("payment_id", paymentId);
+        return json({ error: "Unable to read subscription state" }, 500);
+      }
+
+      const currentSub = freshSub ?? existingSub;
       const nowMs = Date.now();
-      const existingEndMs = existingSub?.current_period_end ? Date.parse(existingSub.current_period_end) : 0;
-      const baseMs =
-        existingSub?.status === "active" && Number.isFinite(existingEndMs) && existingEndMs > nowMs
-          ? existingEndMs
-          : nowMs;
+      const existingEndMs = currentSub?.current_period_end ? Date.parse(currentSub.current_period_end) : 0;
+      const hasActivePaidPeriod =
+        currentSub?.status === "active" && Number.isFinite(existingEndMs) && existingEndMs > nowMs;
+      const baseMs = hasActivePaidPeriod ? existingEndMs : nowMs;
       const newPeriodEndMs = baseMs + planSpec.durationDays * DAY_MS;
       const graceUntilMs = newPeriodEndMs + GRACE_MS;
 
+      // Never downgrade an active Family Pro shop to Solo Pro if a Solo order was somehow paid.
+      const existingSpec = PLAN_CATALOG[String(currentSub?.plan_code ?? "")];
+      const effectivePlan =
+        hasActivePaidPeriod && existingSpec?.tier === "family" && planSpec.tier === "solo"
+          ? String(currentSub!.plan_code)
+          : resolvedPlan;
+
       const updatedRow = {
         shop_id: shopId,
-        plan_code: resolvedPlan,
+        plan_code: effectivePlan,
         status: "active",
         current_period_end: new Date(newPeriodEndMs).toISOString(),
         grace_until: new Date(graceUntilMs).toISOString(),
@@ -176,6 +216,8 @@ Deno.serve(async (req: Request) => {
 
       if (upsertErr) {
         console.error("Failed to save verified prepaid order", upsertErr);
+        // Roll back claim so a retry or webhook can apply the payment cleanly.
+        await admin.from("applied_razorpay_payments").delete().eq("payment_id", paymentId);
         return json({ error: "Failed to save subscription state" }, 500);
       }
 

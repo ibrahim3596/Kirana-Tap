@@ -7,11 +7,11 @@ const corsHeaders = {
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const PLAN_CATALOG: Record<string, { amountPaise: number; durationDays: number; label: string }> = {
-  solo_monthly_99: { amountPaise: 9900, durationDays: 30, label: "Solo Pro (30 Days)" },
-  solo_annual_999: { amountPaise: 99900, durationDays: 365, label: "Solo Pro (1 Year)" },
-  monthly_199: { amountPaise: 19900, durationDays: 30, label: "Family Pro (30 Days)" },
-  annual_1999: { amountPaise: 199900, durationDays: 365, label: "Family Pro (1 Year)" },
+const PLAN_CATALOG: Record<string, { amountPaise: number; durationDays: number; label: string; tier: "solo" | "family" }> = {
+  solo_monthly_99: { amountPaise: 9900, durationDays: 30, label: "Solo Pro (30 Days)", tier: "solo" },
+  solo_annual_999: { amountPaise: 99900, durationDays: 365, label: "Solo Pro (1 Year)", tier: "solo" },
+  monthly_199: { amountPaise: 19900, durationDays: 30, label: "Family Pro (30 Days)", tier: "family" },
+  annual_1999: { amountPaise: 199900, durationDays: 365, label: "Family Pro (1 Year)", tier: "family" },
 };
 
 Deno.serve(async (req: Request) => {
@@ -63,6 +63,37 @@ Deno.serve(async (req: Request) => {
     });
     if (ownerErr || !isOwner) {
       return json({ error: "Only the shop owner can manage subscriptions" }, 403);
+    }
+
+    // Prevent accidental Solo Pro purchase while an active Family Pro pass still has remaining days.
+    if (plan.tier === "solo") {
+      const { data: existingSub, error: subErr } = await userClient
+        .from("shop_subscriptions")
+        .select("plan_code, status, current_period_end")
+        .eq("shop_id", shopId)
+        .maybeSingle();
+
+      if (subErr) {
+        console.error("Failed to check current subscription tier", subErr);
+        return json({ error: "Unable to verify current subscription tier" }, 500);
+      }
+
+      const existingPlan = PLAN_CATALOG[String(existingSub?.plan_code ?? "")];
+      const periodEndMs = existingSub?.current_period_end ? Date.parse(existingSub.current_period_end) : 0;
+      if (
+        existingSub?.status === "active" &&
+        existingPlan?.tier === "family" &&
+        Number.isFinite(periodEndMs) &&
+        periodEndMs > Date.now()
+      ) {
+        return json(
+          {
+            error:
+              "This shop has an active Family Pro pass. Renew Family Pro now or wait until it expires to switch to Solo Pro.",
+          },
+          409,
+        );
+      }
     }
 
     // Create prepaid one-time Razorpay Order (no AutoPay mandate, no plan_id needed).

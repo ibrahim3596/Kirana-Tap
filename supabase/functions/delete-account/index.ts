@@ -88,25 +88,25 @@ Deno.serve(async (req: Request) => {
       return json({ error: "Failed to update shop invite history" }, 500);
     }
 
-    // 4. For each shop: delete if 0 members remain; otherwise reassign created_by if needed.
+    // 4. For each shop: delete if 0 members remain; otherwise reassign created_by
+    //    AND ensure at least one remaining member has role = 'owner' so is_shop_owner() still works.
     const deletedShopIds: string[] = [];
-    for (const shopId of shopIds) {
+    const transferOrDeleteShop = async (shopId: string): Promise<string | null> => {
       const { data: remainingMembers, error: remErr } = await adminClient
         .from("shop_members")
-        .select("user_id")
-        .eq("shop_id", shopId)
-        .limit(1);
+        .select("user_id, role")
+        .eq("shop_id", shopId);
 
       if (remErr) {
         console.error("Failed to check remaining members for shop", shopId, remErr);
-        return json({ error: "Failed to verify shared shop members" }, 500);
+        return "Failed to verify shared shop members";
       }
 
       if (!remainingMembers || remainingMembers.length === 0) {
         // Delete shop row; child tables cascade via ON DELETE CASCADE:
         // shop_members, shop_invites, products, product_barcodes, stock_movements,
         // customers, customer_ledger_entries, sale_bills, sale_bill_lines, returns,
-        // expenses, shop_subscriptions, razorpay_webhook_events.
+        // expenses, shop_subscriptions, razorpay_webhook_events, applied_razorpay_payments.
         const { error: shopDelErr } = await adminClient
           .from("shops")
           .delete()
@@ -114,23 +114,48 @@ Deno.serve(async (req: Request) => {
 
         if (shopDelErr) {
           console.error("Failed to delete sole-member shop", shopId, shopDelErr);
-          return json({ error: "Failed to delete shop data" }, 500);
+          return "Failed to delete shop data";
         }
-        deletedShopIds.push(shopId);
-      } else {
-        // Preserve shared family shop; transfer created_by if it pointed at the deleted user.
-        const nextOwnerId = String(remainingMembers[0].user_id);
-        const { error: transferErr } = await adminClient
-          .from("shops")
-          .update({ created_by: nextOwnerId })
-          .eq("id", shopId)
-          .eq("created_by", userId);
+        if (!deletedShopIds.includes(shopId)) {
+          deletedShopIds.push(shopId);
+        }
+        return null;
+      }
 
-        if (transferErr) {
-          console.error("Failed to transfer shops.created_by for shared shop", shopId, transferErr);
-          return json({ error: "Failed to transfer shared shop ownership" }, 500);
+      const existingOwner = remainingMembers.find((m) => String(m.role) === "owner");
+      const nextOwnerId = String((existingOwner ?? remainingMembers[0]).user_id);
+
+      // Promote nextOwnerId to 'owner' in shop_members if no owner remains.
+      if (!existingOwner) {
+        const { error: promoteErr } = await adminClient
+          .from("shop_members")
+          .update({ role: "owner" })
+          .eq("shop_id", shopId)
+          .eq("user_id", nextOwnerId);
+
+        if (promoteErr) {
+          console.error("Failed to promote remaining member to owner", shopId, promoteErr);
+          return "Failed to promote shared shop owner";
         }
       }
+
+      const { error: transferErr } = await adminClient
+        .from("shops")
+        .update({ created_by: nextOwnerId })
+        .eq("id", shopId)
+        .eq("created_by", userId);
+
+      if (transferErr) {
+        console.error("Failed to transfer shops.created_by for shared shop", shopId, transferErr);
+        return "Failed to transfer shared shop ownership";
+      }
+
+      return null;
+    };
+
+    for (const shopId of shopIds) {
+      const errMsg = await transferOrDeleteShop(shopId);
+      if (errMsg) return json({ error: errMsg }, 500);
     }
 
     // Also handle any orphaned shop row created_by userId where user was already absent from shop_members.
@@ -146,41 +171,9 @@ Deno.serve(async (req: Request) => {
 
     for (const shop of createdShops ?? []) {
       const shopId = String(shop.id);
-      const { data: remainingMembers, error: remErr } = await adminClient
-        .from("shop_members")
-        .select("user_id")
-        .eq("shop_id", shopId)
-        .limit(1);
-
-      if (remErr) {
-        console.error("Failed to check remaining members for created shop", shopId, remErr);
-        return json({ error: "Failed to verify shared shop members" }, 500);
-      }
-
-      if (!remainingMembers || remainingMembers.length === 0) {
-        const { error: shopDelErr } = await adminClient
-          .from("shops")
-          .delete()
-          .eq("id", shopId);
-        if (shopDelErr) {
-          console.error("Failed to delete orphaned shop", shopId, shopDelErr);
-          return json({ error: "Failed to delete shop data" }, 500);
-        }
-        if (!deletedShopIds.includes(shopId)) {
-          deletedShopIds.push(shopId);
-        }
-      } else {
-        const nextOwnerId = String(remainingMembers[0].user_id);
-        const { error: transferErr } = await adminClient
-          .from("shops")
-          .update({ created_by: nextOwnerId })
-          .eq("id", shopId)
-          .eq("created_by", userId);
-        if (transferErr) {
-          console.error("Failed to transfer orphaned shop ownership", shopId, transferErr);
-          return json({ error: "Failed to transfer shared shop ownership" }, 500);
-        }
-      }
+      if (shopIds.includes(shopId)) continue;
+      const errMsg = await transferOrDeleteShop(shopId);
+      if (errMsg) return json({ error: errMsg }, 500);
     }
 
     // 5. Permanently delete the Supabase Auth user.
