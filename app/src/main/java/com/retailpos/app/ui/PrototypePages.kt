@@ -1,6 +1,8 @@
 package com.retailpos.app.ui
 
 import android.Manifest
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -99,6 +101,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import com.retailpos.app.camera.CaptureAccumulator
 import com.retailpos.app.camera.LiveBarcodeScannerCard
 import com.retailpos.app.camera.LiveProductCaptureCard
 import com.retailpos.app.camera.ParsedProductSuggestion
@@ -108,6 +111,7 @@ import com.retailpos.app.cloud.CloudAccountSyncCard
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -2863,7 +2867,8 @@ fun CaptureReviewPage(
     initialBarcode: String?,
     onBack: () -> Unit,
     onSaved: (String) -> Unit,
-    onAddToBill: (String) -> Unit
+    onAddToBill: (String) -> Unit,
+    onNotify: (String) -> Unit = {}
 ) {
     var scenario by remember(initialBarcode) { mutableStateOf(if (initialBarcode.isNullOrBlank()) "Unknown barcode" else "Scanned barcode") }
     var name by remember { mutableStateOf(if (store.isPrototypePreview) "Chocolate Cream Biscuits" else "") }
@@ -2874,22 +2879,93 @@ fun CaptureReviewPage(
     var openingStock by remember { mutableStateOf("0") }
     var selling by remember { mutableStateOf(if (store.isPrototypePreview) "30" else "") }
     var cost by remember { mutableStateOf(if (store.isPrototypePreview) "22" else "") }
-    var confidence by remember { mutableStateOf(if (store.isPrototypePreview) "Medium confidence · review required" else "Point camera at barcode or product pack") }
+    var confidence by remember { mutableStateOf(if (store.isPrototypePreview) "Medium confidence · review required" else "Point camera at front of pack or barcode") }
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val collectiveCatalog = remember(context) { CollectiveCatalogRepository.getInstance(context) }
     val globalCatalog = remember(context) { com.retailpos.app.data.GlobalCatalogRepository.getInstance(context) }
+    val accumulator = remember { CaptureAccumulator() }
     var mergedSuggestion by remember { mutableStateOf<ParsedProductSuggestion?>(null) }
     var verifiedCatalogHit by remember(barcode) { mutableStateOf(false) }
     var capturedIconPath by remember { mutableStateOf<String?>(null) }
+    val savedIconPaths = remember { mutableSetOf<String>() }
     var capturedMrpPaise by remember { mutableStateOf<Long?>(null) }
     var capturedCategory by remember { mutableStateOf("") }
+    var isScanning by remember { mutableStateOf(!store.isPrototypePreview) }
+    var scanBarcodeOnly by remember { mutableStateOf(false) }
+    var lockPulseSeq by remember { mutableIntStateOf(0) }
+    var thumbnailSessionSeq by remember { mutableIntStateOf(0) }
     var recognitionRunning by remember { mutableStateOf(false) }
     var recognitionReady by remember { mutableStateOf(false) }
     var captureTriggerSeq by remember { mutableIntStateOf(0) }
     var notice by remember { mutableStateOf<String?>(null) }
+    val userEditedFields = remember { mutableSetOf<String>() }
+    var fieldSources by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var lastFuzzyQuery by remember { mutableStateOf("") }
+    var fuzzyMatches by remember { mutableStateOf<List<com.retailpos.app.data.GlobalCatalogEntry>>(emptyList()) }
+    var sessionSavedCount by remember { mutableIntStateOf(0) }
+    var lastSavedBanner by remember { mutableStateOf<String?>(null) }
+    var lastAlertedDuplicateBarcode by remember { mutableStateOf<String?>(null) }
+
+    val toneGenerator = remember {
+        runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 75) }.getOrNull()
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            toneGenerator?.release()
+            capturedIconPath?.let { path ->
+                if (path !in savedIconPaths) {
+                    com.retailpos.app.camera.ProductThumbnailHelper.deleteIfProductIcon(path)
+                }
+            }
+        }
+    }
+
     val existingBarcodeProduct = store.products.firstOrNull {
         barcode.isNotBlank() && it.barcode == barcode.trim() && !it.archived
+    }
+
+    val resetForNextPack: (Boolean) -> Unit = { resumeCamera ->
+        capturedIconPath?.let { path ->
+            if (path !in savedIconPaths) {
+                com.retailpos.app.camera.ProductThumbnailHelper.deleteIfProductIcon(path)
+            }
+        }
+        accumulator.reset()
+        mergedSuggestion = null
+        verifiedCatalogHit = false
+        capturedIconPath = null
+        capturedMrpPaise = null
+        capturedCategory = ""
+        name = ""
+        brand = ""
+        pack = ""
+        barcode = ""
+        unit = "pc"
+        selling = ""
+        cost = ""
+        openingStock = "0"
+        userEditedFields.clear()
+        fieldSources = emptyMap()
+        fuzzyMatches = emptyList()
+        lastFuzzyQuery = ""
+        scanBarcodeOnly = false
+        confidence = "Point camera at front of pack or barcode"
+        recognitionReady = false
+        recognitionRunning = false
+        notice = null
+        lastAlertedDuplicateBarcode = null
+        thumbnailSessionSeq += 1
+        isScanning = resumeCamera && !store.isPrototypePreview
+    }
+
+    LaunchedEffect(existingBarcodeProduct?.id) {
+        val dup = existingBarcodeProduct ?: return@LaunchedEffect
+        if (lastAlertedDuplicateBarcode != dup.barcode) {
+            lastAlertedDuplicateBarcode = dup.barcode
+            isScanning = false
+            runCatching { toneGenerator?.startTone(ToneGenerator.TONE_SUP_ERROR, 140) }
+        }
     }
 
     LaunchedEffect(barcode) {
@@ -2901,14 +2977,17 @@ fun CaptureReviewPage(
             }
             if (globalHit != null) {
                 verifiedCatalogHit = true
-                if (name.isBlank() || name == "Possible product name" || mergedSuggestion != null) {
+                if ("name" !in userEditedFields && (name.isBlank() || name == "Possible product name" || mergedSuggestion != null)) {
                     name = globalHit.productName
+                    fieldSources = fieldSources + ("name" to "Catalog")
                 }
-                if (globalHit.brand.isNotBlank() && (brand.isBlank() || mergedSuggestion != null)) {
+                if ("brand" !in userEditedFields && globalHit.brand.isNotBlank() && (brand.isBlank() || mergedSuggestion != null)) {
                     brand = globalHit.brand
+                    fieldSources = fieldSources + ("brand" to "Catalog")
                 }
-                if (globalHit.packSize.isNotBlank() && (pack.isBlank() || mergedSuggestion != null)) {
+                if ("packVariant" !in userEditedFields && globalHit.packSize.isNotBlank() && (pack.isBlank() || mergedSuggestion != null)) {
                     pack = globalHit.packSize
+                    fieldSources = fieldSources + ("packVariant" to "Catalog")
                 }
                 val pricePaise = globalHit.sellingPricePaise ?: globalHit.mrpPaise
                 if (globalHit.mrpPaise != null && globalHit.mrpPaise > 0L) {
@@ -2917,24 +2996,35 @@ fun CaptureReviewPage(
                 if (globalHit.category.isNotBlank()) {
                     capturedCategory = globalHit.category
                 }
-                if ((selling.isBlank() || mergedSuggestion != null) && pricePaise != null && pricePaise > 0L) {
+                if ("mrp" !in userEditedFields && (selling.isBlank() || mergedSuggestion != null) && pricePaise != null && pricePaise > 0L) {
                     selling = formatRupeesInput(pricePaise)
+                    fieldSources = fieldSources + ("mrp" to "Catalog")
                 }
+                fieldSources = fieldSources + ("barcode" to "Catalog")
                 confidence = if (globalHit.source == "OPEN_FOOD_FACTS_LIVE") {
                     "Matched online (Open Food Facts)"
                 } else {
                     "Matched in KiranaTap Catalog (Offline)"
                 }
+                fuzzyMatches = emptyList()
+                lockPulseSeq += 1
+                runCatching { toneGenerator?.startTone(ToneGenerator.TONE_PROP_ACK, 160) }
+                if (name.isNotBlank() && selling.isNotBlank()) {
+                    isScanning = false
+                }
             } else if (collectiveHit != null) {
                 verifiedCatalogHit = true
-                if (collectiveHit.name.isNotBlank() && (name.isBlank() || name == "Possible product name" || mergedSuggestion != null)) {
+                if ("name" !in userEditedFields && collectiveHit.name.isNotBlank() && (name.isBlank() || name == "Possible product name" || mergedSuggestion != null)) {
                     name = collectiveHit.name
+                    fieldSources = fieldSources + ("name" to "Catalog")
                 }
-                if (collectiveHit.brand.isNotBlank() && (brand.isBlank() || mergedSuggestion != null)) {
+                if ("brand" !in userEditedFields && collectiveHit.brand.isNotBlank() && (brand.isBlank() || mergedSuggestion != null)) {
                     brand = collectiveHit.brand
+                    fieldSources = fieldSources + ("brand" to "Catalog")
                 }
-                if (collectiveHit.packVariant.isNotBlank() && (pack.isBlank() || mergedSuggestion != null)) {
+                if ("packVariant" !in userEditedFields && collectiveHit.packVariant.isNotBlank() && (pack.isBlank() || mergedSuggestion != null)) {
                     pack = collectiveHit.packVariant
+                    fieldSources = fieldSources + ("packVariant" to "Catalog")
                 }
                 if (collectiveHit.mrpPaise != null && collectiveHit.mrpPaise > 0L) {
                     capturedMrpPaise = collectiveHit.mrpPaise
@@ -2942,74 +3032,135 @@ fun CaptureReviewPage(
                 if (collectiveHit.category.isNotBlank()) {
                     capturedCategory = collectiveHit.category
                 }
-                if ((selling.isBlank() || mergedSuggestion != null) && collectiveHit.mrpPaise != null && collectiveHit.mrpPaise > 0L) {
+                if ("mrp" !in userEditedFields && (selling.isBlank() || mergedSuggestion != null) && collectiveHit.mrpPaise != null && collectiveHit.mrpPaise > 0L) {
                     selling = formatRupeesInput(collectiveHit.mrpPaise)
+                    fieldSources = fieldSources + ("mrp" to "Catalog")
                 }
                 confidence = "Matched in collective catalog"
+                fuzzyMatches = emptyList()
+                lockPulseSeq += 1
+                runCatching { toneGenerator?.startTone(ToneGenerator.TONE_PROP_ACK, 160) }
+                if (name.isNotBlank() && selling.isNotBlank()) {
+                    isScanning = false
+                }
             }
         }
     }
 
-    OverlayFrame("Product capture", "Camera barcode & on-device pack recognition", onBack) {
+    // Debounced 47K offline OCR fuzzy match
+    val currentOcrNameConf = mergedSuggestion?.fieldConfidence?.get("name") ?: 0f
+    LaunchedEffect(name, brand, verifiedCatalogHit, currentOcrNameConf) {
+        if (verifiedCatalogHit || existingBarcodeProduct != null || store.isPrototypePreview) {
+            fuzzyMatches = emptyList()
+            return@LaunchedEffect
+        }
+        val query = listOf(brand, name)
+            .filter { it.isNotBlank() && it != "Possible product name" }
+            .joinToString(" ")
+            .trim()
+        if (query.length < 4 || currentOcrNameConf < 0.75f || query.equals(lastFuzzyQuery, ignoreCase = true)) {
+            return@LaunchedEffect
+        }
+        delay(500L)
+        lastFuzzyQuery = query
+        val matches = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            globalCatalog.search(query, limit = 3)
+        }
+        fuzzyMatches = matches.take(2)
+    }
+
+    val coachingText = accumulator.coachingHint(
+        hasVerifiedCatalogHit = verifiedCatalogHit,
+        existingInShop = existingBarcodeProduct != null
+    )
+
+    OverlayFrame("Product capture", "Smart zero-tap barcode & pack scanner", onBack) {
+        if (lastSavedBanner != null) {
+            SurfaceCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        lastSavedBanner.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    StatusTag("$sessionSavedCount stocked", TagTone.Success)
+                }
+            }
+        }
         SurfaceCard {
-            Text("Capture a product pack", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             LiveProductCaptureCard(
                 title = "Smart Pack Camera",
-                subtitle = "Point at a product pack and tap Capture & recognize.",
+                subtitle = "Point at a product pack or barcode.",
                 captureTriggerSeq = captureTriggerSeq,
                 accumulatedSuggestion = mergedSuggestion,
+                isScanning = isScanning,
+                scanBarcodeOnly = scanBarcodeOnly,
+                lockPulseSeq = lockPulseSeq,
+                coachingText = coachingText,
+                thumbnailSessionSeq = thumbnailSessionSeq,
+                onBarcodeLocked = { code ->
+                    if (barcode.isBlank() || (!verifiedCatalogHit && barcode != code)) {
+                        runCatching { toneGenerator?.startTone(ToneGenerator.TONE_PROP_BEEP, 90) }
+                        barcode = code
+                        fieldSources = fieldSources + ("barcode" to "OCR")
+                    }
+                },
+                onResumeRequested = { isScanning = true },
                 onThumbnailCaptured = { path -> capturedIconPath = path },
                 onResult = { incoming ->
-                    val merged = ProductOcrParser.merge(mergedSuggestion, incoming)
+                    val merged = accumulator.accumulate(incoming, userEditedFields)
                     mergedSuggestion = merged
                     coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                         val catalogHit = merged.barcode.takeIf { it.isNotBlank() }?.let { collectiveCatalog.lookupByBarcode(it) }
                         val iconForUpsert = capturedIconPath ?: catalogHit?.iconPath
-                        collectiveCatalog.upsertFromScan(merged, iconForUpsert)
+                        if (!merged.isLowConfidence || merged.barcode.isNotBlank()) {
+                            collectiveCatalog.upsertFromScan(merged, iconForUpsert)
+                        }
                         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                            if (merged.barcode.isNotBlank() && barcode.isBlank()) {
-                                barcode = merged.barcode
-                            } else if (!verifiedCatalogHit && merged.barcode.isNotBlank()) {
+                            if (merged.barcode.isNotBlank() && (barcode.isBlank() || !verifiedCatalogHit) && "barcode" !in userEditedFields) {
                                 barcode = merged.barcode
                             }
-                            if (verifiedCatalogHit) {
-                                if (name.isBlank()) {
-                                    val candidateName = catalogHit?.name?.takeIf { it.isNotBlank() }
-                                        ?: merged.name.takeIf { it != "Possible product name" }
-                                    if (!candidateName.isNullOrBlank()) name = candidateName
-                                }
-                                if (brand.isBlank()) {
-                                    if (catalogHit?.brand?.isNotBlank() == true) brand = catalogHit.brand
-                                    else if (merged.brand.isNotBlank()) brand = merged.brand
-                                }
-                                if (pack.isBlank()) {
-                                    if (catalogHit?.packVariant?.isNotBlank() == true) pack = catalogHit.packVariant
-                                    else if (merged.packVariant.isNotBlank()) pack = merged.packVariant
-                                }
-                                val resolvedMrp = catalogHit?.mrpPaise ?: merged.mrpPaise
-                                if (resolvedMrp != null && resolvedMrp > 0L) {
-                                    capturedMrpPaise = resolvedMrp
-                                }
-                                val resolvedCat = catalogHit?.category?.takeIf { it.isNotBlank() } ?: merged.category
-                                if (resolvedCat.isNotBlank()) capturedCategory = resolvedCat
-                                if (selling.isBlank() && resolvedMrp != null && resolvedMrp > 0L) {
-                                    selling = formatRupeesInput(resolvedMrp)
-                                }
-                            } else {
+                            if ("name" !in userEditedFields) {
                                 val candidateName = catalogHit?.name?.takeIf { it.isNotBlank() }
                                     ?: merged.name.takeIf { it != "Possible product name" }
-                                if (!candidateName.isNullOrBlank()) name = candidateName
-                                if (catalogHit?.brand?.isNotBlank() == true) brand = catalogHit.brand
-                                else if (merged.brand.isNotBlank()) brand = merged.brand
-                                if (catalogHit?.packVariant?.isNotBlank() == true) pack = catalogHit.packVariant
-                                else if (merged.packVariant.isNotBlank()) pack = merged.packVariant
-                                val resolvedMrp = catalogHit?.mrpPaise ?: merged.mrpPaise
-                                if (resolvedMrp != null && resolvedMrp > 0L) {
-                                    capturedMrpPaise = resolvedMrp
-                                    selling = formatRupeesInput(resolvedMrp)
+                                if (!candidateName.isNullOrBlank() && (!verifiedCatalogHit || name.isBlank())) {
+                                    name = candidateName
+                                    fieldSources = fieldSources + ("name" to if (catalogHit != null) "Catalog" else "OCR")
                                 }
-                                val resolvedCat = catalogHit?.category?.takeIf { it.isNotBlank() } ?: merged.category
-                                if (resolvedCat.isNotBlank()) capturedCategory = resolvedCat
+                            }
+                            if ("brand" !in userEditedFields) {
+                                val candidateBrand = catalogHit?.brand?.takeIf { it.isNotBlank() } ?: merged.brand
+                                if (candidateBrand.isNotBlank() && (!verifiedCatalogHit || brand.isBlank())) {
+                                    brand = candidateBrand
+                                    fieldSources = fieldSources + ("brand" to if (catalogHit != null) "Catalog" else "OCR")
+                                }
+                            }
+                            if ("packVariant" !in userEditedFields) {
+                                val candidatePack = catalogHit?.packVariant?.takeIf { it.isNotBlank() } ?: merged.packVariant
+                                if (candidatePack.isNotBlank() && (!verifiedCatalogHit || pack.isBlank())) {
+                                    pack = candidatePack
+                                    fieldSources = fieldSources + ("packVariant" to if (catalogHit != null) "Catalog" else "OCR")
+                                }
+                            }
+                            val resolvedMrp = catalogHit?.mrpPaise ?: merged.mrpPaise
+                            if (resolvedMrp != null && resolvedMrp > 0L) {
+                                capturedMrpPaise = resolvedMrp
+                                if ("mrp" !in userEditedFields && (!verifiedCatalogHit || selling.isBlank())) {
+                                    selling = formatRupeesInput(resolvedMrp)
+                                    fieldSources = fieldSources + ("mrp" to if (catalogHit != null) "Catalog" else "OCR")
+                                }
+                            }
+                            val resolvedCat = catalogHit?.category?.takeIf { it.isNotBlank() } ?: merged.category
+                            if (resolvedCat.isNotBlank()) capturedCategory = resolvedCat
+                            if (!verifiedCatalogHit) {
                                 confidence = if (catalogHit != null) {
                                     "${merged.confidenceLabel} · matched in collective catalog"
                                 } else {
@@ -3019,6 +3170,13 @@ fun CaptureReviewPage(
                             if (capturedIconPath == null && catalogHit?.iconPath != null) {
                                 capturedIconPath = catalogHit.iconPath
                             }
+                            if (accumulator.hasBarcodeAndCore) {
+                                isScanning = false
+                                lockPulseSeq += 1
+                                runCatching { toneGenerator?.startTone(ToneGenerator.TONE_PROP_ACK, 160) }
+                            } else if (accumulator.hasFrontPackCore && barcode.isBlank()) {
+                                scanBarcodeOnly = true
+                            }
                             recognitionRunning = false
                             recognitionReady = true
                         }
@@ -3027,65 +3185,61 @@ fun CaptureReviewPage(
                 onCaptureUnavailable = {
                     recognitionReady = false
                     recognitionRunning = false
+                    isScanning = false
                     notice = "Camera unavailable — enter barcode or details below"
                 }
             )
+            if (recognitionRunning) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Button(
-                    onClick = {
-                        recognitionReady = false
-                        recognitionRunning = true
-                        captureTriggerSeq += 1
-                    },
-                    enabled = !recognitionRunning,
-                    modifier = Modifier.weight(1f).heightIn(min = RetailSpacing.actionHeight),
-                    shape = RoundedCornerShape(RetailRadii.field),
-                ) {
-                    if (recognitionRunning) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text("Reading pack…", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
-                    } else {
-                        Text(
-                            if (mergedSuggestion == null) "Capture & recognize pack" else "Scan other side (MRP / barcode)",
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                capturedIconPath?.let { path ->
+                    ProductAvatar(emoji = path, size = 40, name = name)
                 }
-                if (mergedSuggestion != null || capturedIconPath != null) {
-                    TextButton(
-                        onClick = {
-                            com.retailpos.app.camera.ProductThumbnailHelper.deleteIfProductIcon(capturedIconPath)
-                            mergedSuggestion = null
-                            verifiedCatalogHit = false
-                            capturedIconPath = null
-                            capturedMrpPaise = null
-                            capturedCategory = ""
-                            name = ""
-                            brand = ""
-                            pack = ""
-                            barcode = ""
-                            selling = ""
-                            cost = ""
-                            openingStock = "0"
-                            confidence = "Point camera at barcode or product pack"
-                            recognitionReady = false
-                            recognitionRunning = false
-                            notice = null
-                        },
-                        enabled = !recognitionRunning
-                    ) {
-                        Text("Reset")
+                Box(modifier = Modifier.weight(1f)) {
+                    StatusTag(
+                        confidence,
+                        if (verifiedCatalogHit || accumulator.hasBarcodeAndCore || (store.isPrototypePreview && scenario == "Known")) TagTone.Success else TagTone.Warning
+                    )
+                }
+                TextButton(onClick = { isScanning = !isScanning }) {
+                    Text(if (isScanning) "Pause" else "Resume")
+                }
+                TextButton(onClick = { resetForNextPack(true) }) {
+                    Text("Reset")
+                }
+            }
+            if (fuzzyMatches.isNotEmpty() && !verifiedCatalogHit && existingBarcodeProduct == null) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    fuzzyMatches.forEach { entry ->
+                        val p = entry.sellingPricePaise ?: entry.mrpPaise
+                        val label = buildString {
+                            append("Match: ")
+                            append(entry.productName)
+                            if (entry.packSize.isNotBlank()) append(" · ${entry.packSize}")
+                            if (p != null && p > 0L) append(" (${moneyPaise(p)})")
+                        }
+                        AssistChip(
+                            onClick = {
+                                name = entry.productName
+                                if (entry.brand.isNotBlank()) brand = entry.brand
+                                if (entry.packSize.isNotBlank()) pack = entry.packSize
+                                if (entry.barcode.isNotBlank()) barcode = entry.barcode
+                                if (entry.category.isNotBlank()) capturedCategory = entry.category
+                                if (entry.mrpPaise != null && entry.mrpPaise > 0L) capturedMrpPaise = entry.mrpPaise
+                                if (p != null && p > 0L) selling = formatRupeesInput(p)
+                                fieldSources = fieldSources + mapOf("name" to "Catalog", "brand" to "Catalog", "packVariant" to "Catalog", "mrp" to "Catalog")
+                                verifiedCatalogHit = true
+                                isScanning = false
+                                fuzzyMatches = emptyList()
+                                lockPulseSeq += 1
+                            },
+                            label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        )
                     }
                 }
             }
@@ -3118,29 +3272,35 @@ fun CaptureReviewPage(
                     recognitionRunning = false
                 }
             }
-            if (recognitionRunning) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                capturedIconPath?.let { path ->
-                    ProductAvatar(emoji = path, size = 40, name = name)
-                }
-                StatusTag(
-                    confidence,
-                    if (verifiedCatalogHit || (store.isPrototypePreview && scenario == "Known")) TagTone.Success else TagTone.Warning
-                )
-            }
         }
         SurfaceCard {
             Text("Review suggested details", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            FormField("Product name", name, { name = it })
-            FormField("Brand", brand, { brand = it })
-            FormField("Pack / variant", pack, { pack = it })
-            FormField("Barcode", barcode, { barcode = it }, "Optional")
+            if (fieldSources.isNotEmpty()) {
+                Text(
+                    fieldSources.entries.joinToString(" · ") { (k, v) ->
+                        val label = when (k) {
+                            "packVariant" -> "Pack"
+                            "mrp" -> "Price"
+                            else -> k.replaceFirstChar { it.titlecase() }
+                        }
+                        "$label: $v"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Box(modifier = Modifier.onFocusChanged { if (it.isFocused) isScanning = false }) {
+                FormField("Product name", name, { name = it; userEditedFields.add("name"); fieldSources = fieldSources + ("name" to "You") })
+            }
+            Box(modifier = Modifier.onFocusChanged { if (it.isFocused) isScanning = false }) {
+                FormField("Brand", brand, { brand = it; userEditedFields.add("brand"); fieldSources = fieldSources + ("brand" to "You") })
+            }
+            Box(modifier = Modifier.onFocusChanged { if (it.isFocused) isScanning = false }) {
+                FormField("Pack / variant", pack, { pack = it; userEditedFields.add("packVariant"); fieldSources = fieldSources + ("packVariant" to "You") })
+            }
+            Box(modifier = Modifier.onFocusChanged { if (it.isFocused) isScanning = false }) {
+                FormField("Barcode", barcode, { barcode = it; userEditedFields.add("barcode"); fieldSources = fieldSources + ("barcode" to "You") }, "Optional")
+            }
             Text("Selling unit", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("pc", "kg", "g", "L", "ml").forEach { option ->
@@ -3151,94 +3311,109 @@ fun CaptureReviewPage(
                     )
                 }
             }
-            FormField("Opening stock (${unit}, optional)", openingStock, { openingStock = it }, "Blank = 0", numeric = true)
-            FormField("Selling price (₹)", selling, { selling = it }, numeric = true)
-            FormField("Purchase cost (₹, optional)", cost, { cost = it }, "Leave blank if unknown", numeric = true)
-            if (store.isPrototypePreview) {
-                InfoBanner("Recognition never sets selling price, purchase cost or stock automatically. Check every field before saving.")
+            Box(modifier = Modifier.onFocusChanged { if (it.isFocused) isScanning = false }) {
+                FormField("Opening stock (${unit}, optional)", openingStock, { openingStock = it }, "Blank = 0", numeric = true)
+            }
+            Box(modifier = Modifier.onFocusChanged { if (it.isFocused) isScanning = false }) {
+                FormField("Selling price (₹)", selling, { selling = it; userEditedFields.add("mrp"); fieldSources = fieldSources + ("mrp" to "You") }, numeric = true)
+            }
+            Box(modifier = Modifier.onFocusChanged { if (it.isFocused) isScanning = false }) {
+                FormField("Purchase cost (₹, optional)", cost, { cost = it }, "Leave blank if unknown", numeric = true)
             }
         }
         if (existingBarcodeProduct != null) {
             SurfaceCard {
-                StatusTag("Barcode already exists", TagTone.Warning)
+                StatusTag(
+                    "Already in shop · ${quantityLabel(existingBarcodeProduct.stock)} ${existingBarcodeProduct.unit} at ${moneyPaise(existingBarcodeProduct.sellingPricePaise)}",
+                    TagTone.Warning
+                )
                 ItemRow(
                     existingBarcodeProduct.image,
                     existingBarcodeProduct.name,
-                    "${existingBarcodeProduct.brand.ifBlank { "Existing product" }} · ${quantityLabel(existingBarcodeProduct.stock)} ${existingBarcodeProduct.unit} available",
+                    existingBarcodeProduct.brand.ifBlank { "Existing product" },
                     moneyPaise(existingBarcodeProduct.sellingPricePaise)
                 )
-                PrimaryAction("Use existing product", Modifier.fillMaxWidth()) {
-                    onSaved(existingBarcodeProduct.id)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PrimaryAction("View / Edit", Modifier.weight(1f)) {
+                        onSaved(existingBarcodeProduct.id)
+                    }
+                    SecondaryAction("Scan next", Modifier.weight(1f)) {
+                        resetForNextPack(true)
+                    }
                 }
             }
         } else {
-            if (notice != null) {
-                Text(notice.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            }
-            PrimaryAction("Save product", Modifier.fillMaxWidth()) {
+            val saveCurrent: (Double) -> DemoProduct? = { minStock ->
                 val stockValue = if (openingStock.isBlank()) 0.0 else openingStock.toDoubleOrNull()
                 val sellingValue = rupeesToPaise(selling)
                 val costValue = if (cost.isBlank()) 0L else rupeesToPaise(cost)
-                val result = if (
-                    stockValue != null && stockValue.isFinite() && stockValue >= 0.0 && hasValidUnitPrecision(unit, stockValue) &&
-                    (barcode.isBlank() || isValidRetailBarcode(barcode)) &&
-                    sellingValue != null && sellingValue > 0L && costValue != null && costValue >= 0L
-                ) {
-                    store.saveProduct(
-                        id = null,
-                        name = name,
-                        brand = brand,
-                        barcode = barcode,
-                        unit = unit,
-                        sellingPricePaise = sellingValue,
-                        unitCostPaise = costValue,
-                        stock = stockValue,
-                        lowStockAt = 5.0,
-                        image = capturedIconPath ?: "",
-                        mrpPaise = capturedMrpPaise,
-                        variant = pack,
-                        category = capturedCategory.takeIf { it.isNotBlank() }
-                    )
-                } else null
-                if (barcode.isNotBlank() && !isValidRetailBarcode(barcode)) notice = "Use an 8, 12, 13 or 14 digit retail barcode, or leave the field blank."
-                else if (unit == "pc" && stockValue != null && !hasValidUnitPrecision(unit, stockValue)) notice = "Piece stock must be entered as a whole number."
-                else if (result == null) notice = "Enter a valid product name and selling price (stock and purchase cost are optional)."
-                else {
-                    notice = null
-                    onSaved(result.id)
+                when {
+                    barcode.isNotBlank() && !isValidRetailBarcode(barcode) -> {
+                        notice = "Use an 8, 12, 13 or 14 digit retail barcode, or leave the field blank."
+                        null
+                    }
+                    unit == "pc" && stockValue != null && !hasValidUnitPrecision(unit, stockValue) -> {
+                        notice = "Piece stock must be entered as a whole number."
+                        null
+                    }
+                    stockValue == null || !stockValue.isFinite() || stockValue < minStock ||
+                        sellingValue == null || sellingValue <= 0L || costValue == null || costValue < 0L -> {
+                        notice = if (minStock >= 1.0) {
+                            "Enter a valid selling price and at least one unit of opening stock to add to the bill."
+                        } else {
+                            "Enter a valid product name and selling price (stock and purchase cost are optional)."
+                        }
+                        null
+                    }
+                    else -> {
+                        val saved = store.saveProduct(
+                            id = null,
+                            name = name,
+                            brand = brand,
+                            barcode = barcode,
+                            unit = unit,
+                            sellingPricePaise = sellingValue,
+                            unitCostPaise = costValue,
+                            stock = stockValue,
+                            lowStockAt = 5.0,
+                            image = capturedIconPath ?: "",
+                            mrpPaise = capturedMrpPaise,
+                            variant = pack,
+                            category = capturedCategory.takeIf { it.isNotBlank() }
+                        )
+                        if (saved == null) {
+                            notice = "Enter a valid product name and selling price."
+                        } else {
+                            notice = null
+                            capturedIconPath?.let { savedIconPaths.add(it) }
+                        }
+                        saved
+                    }
                 }
             }
-            SecondaryAction("Save and add to current bill", Modifier.fillMaxWidth()) {
-                val stockValue = openingStock.toDoubleOrNull()
-                val sellingValue = rupeesToPaise(selling)
-                val costValue = if (cost.isBlank()) 0L else rupeesToPaise(cost)
-                val saved = if (
-                    stockValue != null && stockValue.isFinite() && stockValue >= 1.0 && hasValidUnitPrecision(unit, stockValue) &&
-                    (barcode.isBlank() || isValidRetailBarcode(barcode)) &&
-                    sellingValue != null && sellingValue > 0L && costValue != null && costValue >= 0L
-                ) {
-                    store.saveProduct(
-                        id = null,
-                        name = name,
-                        brand = brand,
-                        barcode = barcode,
-                        unit = unit,
-                        sellingPricePaise = sellingValue,
-                        unitCostPaise = costValue,
-                        stock = stockValue,
-                        lowStockAt = 5.0,
-                        image = capturedIconPath ?: "",
-                        mrpPaise = capturedMrpPaise,
-                        variant = pack,
-                        category = capturedCategory.takeIf { it.isNotBlank() }
-                    )
-                } else null
-                if (barcode.isNotBlank() && !isValidRetailBarcode(barcode)) notice = "Use an 8, 12, 13 or 14 digit retail barcode."
-                else if (unit == "pc" && stockValue != null && !hasValidUnitPrecision(unit, stockValue)) notice = "Piece stock must be entered as a whole number."
-                else if (saved == null) notice = "Enter a valid selling price and at least one unit of opening stock to add this product to the bill."
-                else {
-                    notice = null
-                    onAddToBill(saved.id)
+            if (notice != null) {
+                Text(notice.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+            PrimaryAction("Save & scan next", Modifier.fillMaxWidth()) {
+                val saved = saveCurrent(0.0)
+                if (saved != null) {
+                    sessionSavedCount += 1
+                    lastSavedBanner = "Last saved: ${saved.name} · ${moneyPaise(saved.sellingPricePaise)}"
+                    onNotify("Saved ${saved.name}")
+                    resetForNextPack(true)
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SecondaryAction("Save & done", Modifier.weight(1f)) {
+                    val saved = saveCurrent(0.0)
+                    if (saved != null) onSaved(saved.id)
+                }
+                SecondaryAction("Save & add to bill", Modifier.weight(1f)) {
+                    val saved = saveCurrent(1.0)
+                    if (saved != null) onAddToBill(saved.id)
                 }
             }
         }

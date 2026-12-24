@@ -495,7 +495,8 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
                         store.addScannedProductToCart(productId)
                         selectedTab = MainTab.Bill
                         clearOverlays()
-                    }
+                    },
+                    onNotify = showSnackbar
                 )
                 RetailOverlay.BarcodeScanner -> BarcodeScannerPage(
                     store = store,

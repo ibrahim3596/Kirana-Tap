@@ -6,7 +6,9 @@ import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.SystemClock
+import android.util.Size
 import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.ViewGroup
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -17,6 +19,8 @@ import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.core.UseCase
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Canvas
@@ -70,11 +74,12 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.retailpos.app.ui.theme.LocalRetailSemanticColors
 import kotlinx.coroutines.delay
-import androidx.compose.ui.unit.dp
+import java.util.concurrent.TimeUnit
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -93,6 +98,78 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 private const val DUPLICATE_SCAN_COOLDOWN_MS = 1_500L
+private const val CONTINUOUS_OCR_INTERVAL_MS = 450L
+private const val AUTO_PAUSE_NO_DETECTION_MS = 45_000L
+
+private data class FrameQuality(
+    val meanLuma: Int,
+    val blownOutRatio: Float,
+    val sharpnessScore: Float,
+) {
+    val isLowLight: Boolean get() = meanLuma < 55
+    val hasGlare: Boolean get() = blownOutRatio > 0.25f
+}
+
+/**
+ * Zero-allocation Y-plane sampler estimating brightness, center glare, and rough edge sharpness.
+ */
+private fun analyzeLumaAndSharpness(imageProxy: ImageProxy): FrameQuality {
+    val plane = imageProxy.planes.firstOrNull() ?: return FrameQuality(128, 0f, 0f)
+    val buffer = plane.buffer
+    val length = buffer.remaining()
+    if (length <= 0) return FrameQuality(128, 0f, 0f)
+
+    val rowStride = plane.rowStride
+    val width = imageProxy.width
+    val height = imageProxy.height
+    val step = 64
+
+    var lumaSum = 0L
+    var sampleCount = 0
+    var centerCount = 0
+    var blownOutCount = 0
+    var diffSum = 0L
+    var prevVal = -1
+
+    val centerLeft = width / 4
+    val centerRight = (width * 3) / 4
+    val centerTop = height / 4
+    val centerBottom = (height * 3) / 4
+
+    var idx = 0
+    while (idx < length) {
+        val yVal = buffer.get(idx).toInt() and 0xFF
+        lumaSum += yVal
+        sampleCount += 1
+        if (prevVal >= 0) {
+            diffSum += kotlin.math.abs(yVal - prevVal)
+        }
+        prevVal = yVal
+
+        if (rowStride > 0) {
+            val row = idx / rowStride
+            val col = idx % rowStride
+            if (col in centerLeft..centerRight && row in centerTop..centerBottom) {
+                centerCount += 1
+                if (yVal > 245) blownOutCount += 1
+            }
+        }
+        idx += step
+    }
+
+    if (sampleCount == 0) return FrameQuality(128, 0f, 0f)
+    val meanLuma = (lumaSum / sampleCount).toInt()
+    val blownOutRatio = if (centerCount > 0) blownOutCount.toFloat() / centerCount else 0f
+    val sharpness = diffSum.toFloat() / sampleCount
+    return FrameQuality(meanLuma, blownOutRatio, sharpness)
+}
+
+private fun pickPriorityBarcode(barcodes: List<Barcode>): String? {
+    val valid = barcodes.mapNotNull { item ->
+        item.rawValue?.trim()?.takeIf { RetailUnits.isValidRetailBarcode(it) }
+    }
+    return valid.firstOrNull { it.length == 13 || it.length == 12 } ?: valid.firstOrNull()
+}
 
 private class BoundCameraHandle {
     @Volatile var provider: ProcessCameraProvider? = null
@@ -327,19 +404,31 @@ fun LiveBarcodeScannerCard(
 fun LiveProductCaptureCard(
     title: String,
     subtitle: String,
-    captureTriggerSeq: Int,
+    captureTriggerSeq: Int = 0,
     onResult: (ParsedProductSuggestion) -> Unit,
     onCaptureUnavailable: () -> Unit,
     accumulatedSuggestion: ParsedProductSuggestion? = null,
     onThumbnailCaptured: (String) -> Unit = {},
+    isScanning: Boolean = true,
+    scanBarcodeOnly: Boolean = false,
+    lockPulseSeq: Int = 0,
+    coachingText: String = "",
+    thumbnailSessionSeq: Int = 0,
+    onBarcodeLocked: (String) -> Unit = {},
+    onResumeRequested: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val view = LocalView.current
     val haptics = LocalHapticFeedback.current
     val semantic = LocalRetailSemanticColors.current
     val latestOnResult by rememberUpdatedState(onResult)
     val latestOnUnavailable by rememberUpdatedState(onCaptureUnavailable)
     val latestOnThumbnail by rememberUpdatedState(onThumbnailCaptured)
+    val latestOnBarcodeLocked by rememberUpdatedState(onBarcodeLocked)
+    val latestOnResume by rememberUpdatedState(onResumeRequested)
+    val latestIsScanning by rememberUpdatedState(isScanning)
+    val latestScanBarcodeOnly by rememberUpdatedState(scanBarcodeOnly)
 
     var hasCameraPermission by remember {
         mutableStateOf(
@@ -353,9 +442,60 @@ fun LiveProductCaptureCard(
     var cameraUnavailable by remember { mutableStateOf(false) }
     var torchEnabled by remember { mutableStateOf(false) }
     var boundCamera by remember { mutableStateOf<Camera?>(null) }
-    var flashPulse by remember { mutableStateOf(false) }
-    val pendingCapture = remember { AtomicBoolean(false) }
+    var zoomRatio by remember { mutableStateOf(1f) }
+    var lockPulseActive by remember { mutableStateOf(false) }
+    var lastLockPulseSeq by remember { mutableIntStateOf(lockPulseSeq) }
+    var isLowLight by remember { mutableStateOf(false) }
+    var hasGlare by remember { mutableStateOf(false) }
+    var idlePaused by remember { mutableStateOf(false) }
+    val lastDetectionAtMs = remember { java.util.concurrent.atomic.AtomicLong(SystemClock.elapsedRealtime()) }
+    val lastOcrAtMs = remember { java.util.concurrent.atomic.AtomicLong(0L) }
+    val thumbnailCapturedForSession = remember(thumbnailSessionSeq) { AtomicBoolean(false) }
+    val pendingManualCapture = remember { AtomicBoolean(false) }
     var lastHandledSeq by remember { mutableStateOf(captureTriggerSeq) }
+
+    DisposableEffect(view, isScanning, idlePaused) {
+        view.keepScreenOn = isScanning && !idlePaused
+        onDispose {
+            view.keepScreenOn = false
+        }
+    }
+
+    LaunchedEffect(isScanning, idlePaused) {
+        if (!isScanning || idlePaused) {
+            torchEnabled = false
+            runCatching { boundCamera?.cameraControl?.enableTorch(false) }
+        }
+    }
+
+    LaunchedEffect(isScanning) {
+        if (isScanning) {
+            idlePaused = false
+            lastDetectionAtMs.set(SystemClock.elapsedRealtime())
+        }
+    }
+
+    LaunchedEffect(isScanning, idlePaused) {
+        if (isScanning && !idlePaused) {
+            while (true) {
+                delay(2_000L)
+                if (SystemClock.elapsedRealtime() - lastDetectionAtMs.get() >= AUTO_PAUSE_NO_DETECTION_MS) {
+                    idlePaused = true
+                    break
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(lockPulseSeq) {
+        if (lockPulseSeq > lastLockPulseSeq) {
+            lastLockPulseSeq = lockPulseSeq
+            lockPulseActive = true
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            delay(500L)
+            lockPulseActive = false
+        }
+    }
 
     LaunchedEffect(captureTriggerSeq, hasCameraPermission, cameraUnavailable) {
         if (captureTriggerSeq > lastHandledSeq) {
@@ -363,17 +503,10 @@ fun LiveProductCaptureCard(
             if (!hasCameraPermission || cameraUnavailable) {
                 latestOnUnavailable()
             } else {
-                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                flashPulse = true
-                pendingCapture.set(true)
+                idlePaused = false
+                lastDetectionAtMs.set(SystemClock.elapsedRealtime())
+                pendingManualCapture.set(true)
             }
-        }
-    }
-
-    LaunchedEffect(flashPulse) {
-        if (flashPulse) {
-            delay(120L)
-            flashPulse = false
         }
     }
 
@@ -390,7 +523,7 @@ fun LiveProductCaptureCard(
             title = title,
             subtitle = if (cameraUnavailable) "No camera lens detected · enter details manually below." else subtitle,
             isCapture = true,
-            heightDp = 160,
+            heightDp = 205,
             showGrantButton = !hasCameraPermission,
             showOpenSettings = !hasCameraPermission && permissionDenied,
             onGrantCamera = { permissionLauncher.launch(Manifest.permission.CAMERA) }
@@ -441,9 +574,25 @@ fun LiveProductCaptureCard(
             onCameraBound = { camera -> boundCamera = camera },
             onCameraFailed = { cameraUnavailable = true }
         ) { imageProxy ->
-            if (!pendingCapture.compareAndSet(true, false)) {
+            val manualForce = pendingManualCapture.compareAndSet(true, false)
+            if (!manualForce && (!latestIsScanning || idlePaused)) {
                 imageProxy.close()
                 return@bindCameraAnalysis
+            }
+            val quality = analyzeLumaAndSharpness(imageProxy)
+            val mainExecutor = ContextCompat.getMainExecutor(context)
+            mainExecutor.execute {
+                isLowLight = quality.isLowLight
+                hasGlare = quality.hasGlare
+            }
+            val now = SystemClock.elapsedRealtime()
+            val shouldAttemptOcr = manualForce || (
+                !latestScanBarcodeOnly &&
+                    !quality.hasGlare &&
+                    (now - lastOcrAtMs.get() >= CONTINUOUS_OCR_INTERVAL_MS)
+                )
+            if (shouldAttemptOcr) {
+                lastOcrAtMs.set(now)
             }
             analyzeProductPackFrame(
                 context = context,
@@ -452,48 +601,94 @@ fun LiveProductCaptureCard(
                 textClient = textClient,
                 executor = executor,
                 isDisposed = isDisposed,
-                onResult = latestOnResult,
+                runOcr = shouldAttemptOcr,
+                shouldCaptureThumbnail = !thumbnailCapturedForSession.get() && (manualForce || quality.sharpnessScore >= 8f),
+                onThumbnailGatePassed = { thumbnailCapturedForSession.set(true) },
+                onBarcodeHit = { code ->
+                    lastDetectionAtMs.set(SystemClock.elapsedRealtime())
+                    latestOnBarcodeLocked(code)
+                },
+                onResult = { suggestion ->
+                    if (!suggestion.isLowConfidence || suggestion.barcode.isNotBlank() || suggestion.mrpPaise != null) {
+                        lastDetectionAtMs.set(SystemClock.elapsedRealtime())
+                    }
+                    latestOnResult(suggestion)
+                },
                 onThumbnailCaptured = latestOnThumbnail,
             )
         }
     }
 
+    val bracketColor = if (lockPulseActive) semantic.success else Color.White.copy(alpha = 0.78f)
+    val effectiveCoaching = when {
+        idlePaused -> "Paused to save battery · Tap to resume"
+        hasGlare -> "Tilt pack to reduce glare"
+        coachingText.isNotBlank() -> coachingText
+        else -> "Point at front of pack or barcode"
+    }
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(190.dp)
+            .height(205.dp)
             .clip(RoundedCornerShape(RetailRadii.card))
+            .clickable(enabled = idlePaused) {
+                idlePaused = false
+                lastDetectionAtMs.set(SystemClock.elapsedRealtime())
+                latestOnResume()
+            }
     ) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
+                var scaleDetector: ScaleGestureDetector? = null
                 PreviewView(ctx).apply {
                     layoutParams = ViewGroup.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT
                     )
                     scaleType = PreviewView.ScaleType.FILL_CENTER
-                    setOnTouchListener { view, event ->
-                        if (event.action == MotionEvent.ACTION_UP) {
-                            val camera = boundCamera
-                            if (camera != null) {
-                                val point = meteringPointFactory.createPoint(event.x, event.y)
-                                val action = FocusMeteringAction.Builder(point).build()
-                                runCatching { camera.cameraControl.startFocusAndMetering(action) }
+                    scaleDetector = ScaleGestureDetector(
+                        ctx,
+                        object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                                val camera = boundCamera ?: return false
+                                val state = camera.cameraInfo.zoomState.value ?: return false
+                                val nextZoom = (state.zoomRatio * detector.scaleFactor)
+                                    .coerceIn(state.minZoomRatio, state.maxZoomRatio)
+                                zoomRatio = nextZoom
+                                runCatching { camera.cameraControl.setZoomRatio(nextZoom) }
+                                return true
                             }
-                            view.performClick()
                         }
-                        true
+                    )
+                    setOnTouchListener { view, event ->
+                        scaleDetector?.onTouchEvent(event)
+                        when (event.action) {
+                            MotionEvent.ACTION_DOWN -> true
+                            MotionEvent.ACTION_UP -> {
+                                val camera = boundCamera
+                                if (camera != null && scaleDetector?.isInProgress != true) {
+                                    val point = meteringPointFactory.createPoint(event.x, event.y)
+                                    val action = FocusMeteringAction.Builder(point)
+                                        .setAutoCancelDuration(3, TimeUnit.SECONDS)
+                                        .build()
+                                    runCatching { camera.cameraControl.startFocusAndMetering(action) }
+                                }
+                                view.performClick()
+                                true
+                            }
+                            else -> true
+                        }
                     }
                 }.also { previewView = it }
             }
         )
-        // Subtle corner-bracket viewfinder overlay
+        // Corner-bracket viewfinder overlay (pulses emerald on lock)
         Canvas(modifier = Modifier.fillMaxSize()) {
             val inset = 22.dp.toPx()
             val len = 24.dp.toPx()
-            val stroke = 2.dp.toPx()
-            val bracketColor = Color.White.copy(alpha = 0.75f)
+            val stroke = (if (lockPulseActive) 3.dp else 2.dp).toPx()
             // Top-left
             drawLine(bracketColor, Offset(inset, inset), Offset(inset + len, inset), stroke, StrokeCap.Round)
             drawLine(bracketColor, Offset(inset, inset), Offset(inset, inset + len), stroke, StrokeCap.Round)
@@ -507,33 +702,108 @@ fun LiveProductCaptureCard(
             drawLine(bracketColor, Offset(size.width - inset - len, size.height - inset), Offset(size.width - inset, size.height - inset), stroke, StrokeCap.Round)
             drawLine(bracketColor, Offset(size.width - inset, size.height - inset - len), Offset(size.width - inset, size.height - inset), stroke, StrokeCap.Round)
         }
-        // Shutter flash pulse
-        if (flashPulse) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.White.copy(alpha = 0.55f))
+        // Live coaching pill (TopStart)
+        Surface(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(10.dp),
+            color = if (lockPulseActive) semantic.success else Color.Black.copy(alpha = 0.55f),
+            shape = RoundedCornerShape(100.dp)
+        ) {
+            Text(
+                text = effectiveCoaching,
+                color = Color.White,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
             )
         }
-        // Torch / Flash toggle
-        IconButton(
-            onClick = {
-                val next = !torchEnabled
-                torchEnabled = next
-                runCatching { boundCamera?.cameraControl?.enableTorch(next) }
-            },
+        // Low-light flash prompt pill
+        if (isLowLight && !torchEnabled && isScanning && !idlePaused) {
+            Surface(
+                onClick = {
+                    torchEnabled = true
+                    runCatching { boundCamera?.cameraControl?.enableTorch(true) }
+                },
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = 16.dp),
+                color = semantic.marigold,
+                shape = RoundedCornerShape(100.dp)
+            ) {
+                Text(
+                    text = "Low light · Flash?",
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                )
+            }
+        }
+        // TopEnd controls: 1x/2x zoom pill + Torch toggle
+        Row(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(8.dp),
-            colors = IconButtonDefaults.iconButtonColors(
-                containerColor = Color.Black.copy(alpha = 0.45f),
-                contentColor = Color.White
-            )
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = if (torchEnabled) Icons.Rounded.FlashlightOn else Icons.Rounded.FlashlightOff,
-                contentDescription = if (torchEnabled) "Turn off flash" else "Turn on flash"
-            )
+            Surface(
+                onClick = {
+                    val camera = boundCamera ?: return@Surface
+                    val state = camera.cameraInfo.zoomState.value ?: return@Surface
+                    val next = if (zoomRatio < 1.5f) 2f.coerceAtMost(state.maxZoomRatio) else 1f.coerceAtLeast(state.minZoomRatio)
+                    zoomRatio = next
+                    runCatching { camera.cameraControl.setZoomRatio(next) }
+                },
+                color = Color.Black.copy(alpha = 0.45f),
+                shape = RoundedCornerShape(100.dp)
+            ) {
+                Text(
+                    text = if (zoomRatio >= 1.5f) "2x" else "1x",
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+            }
+            IconButton(
+                onClick = {
+                    val next = !torchEnabled
+                    torchEnabled = next
+                    runCatching { boundCamera?.cameraControl?.enableTorch(next) }
+                },
+                colors = IconButtonDefaults.iconButtonColors(
+                    containerColor = Color.Black.copy(alpha = 0.45f),
+                    contentColor = Color.White
+                )
+            ) {
+                Icon(
+                    imageVector = if (torchEnabled) Icons.Rounded.FlashlightOn else Icons.Rounded.FlashlightOff,
+                    contentDescription = if (torchEnabled) "Turn off flash" else "Turn on flash"
+                )
+            }
+        }
+        if (idlePaused) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.45f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(100.dp)
+                ) {
+                    Text(
+                        "Tap to resume scanner",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                }
+            }
         }
         if (accumulatedSuggestion != null) {
             val chips = listOf(
@@ -674,7 +944,16 @@ private fun bindCameraAnalysis(
                 val preview = Preview.Builder().build().also {
                     it.surfaceProvider = previewView.surfaceProvider
                 }
+                val resolutionSelector = ResolutionSelector.Builder()
+                    .setResolutionStrategy(
+                        ResolutionStrategy(
+                            Size(1280, 720),
+                            ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+                        )
+                    )
+                    .build()
                 val analysis = ImageAnalysis.Builder()
+                    .setResolutionSelector(resolutionSelector)
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
                     .also { it.setAnalyzer(executor, analyzer) }
@@ -736,6 +1015,10 @@ private fun analyzeProductPackFrame(
     textClient: com.google.mlkit.vision.text.TextRecognizer,
     executor: java.util.concurrent.Executor,
     isDisposed: AtomicBoolean,
+    runOcr: Boolean = true,
+    shouldCaptureThumbnail: Boolean = true,
+    onThumbnailGatePassed: () -> Unit = {},
+    onBarcodeHit: (String) -> Unit = {},
     onResult: (ParsedProductSuggestion) -> Unit,
     onThumbnailCaptured: (String) -> Unit = {},
 ) {
@@ -747,42 +1030,72 @@ private fun analyzeProductPackFrame(
     val mediaImage = imageProxy.image
     if (mediaImage == null) {
         imageProxy.close()
-        mainExecutor.execute { onResult(ProductOcrParser.parse(emptyList(), null)) }
+        if (runOcr) {
+            mainExecutor.execute { onResult(ProductOcrParser.parse(emptyList(), null)) }
+        }
         return
     }
+    val rotation = imageProxy.imageInfo.rotationDegrees
+    val uprightHeight = (if (rotation == 90 || rotation == 270) imageProxy.width else imageProxy.height)
+        .coerceAtLeast(1)
+        .toFloat()
     try {
-        val inputImage = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
+        val inputImage = InputImage.fromMediaImage(mediaImage, rotation)
         var detectedBarcode: String? = null
         barcodeClient.process(inputImage)
             .addOnSuccessListener { barcodes ->
-                detectedBarcode = barcodes.firstNotNullOfOrNull { item ->
-                    item.rawValue?.trim()?.takeIf { RetailUnits.isValidRetailBarcode(it) }
-                }
+                detectedBarcode = pickPriorityBarcode(barcodes)
             }
             .addOnCompleteListener(executor) {
                 if (isDisposed.get()) {
                     imageProxy.close()
                     return@addOnCompleteListener
                 }
-                val savedThumb = runCatching {
-                    ProductThumbnailHelper.saveSquareThumbnail(context, imageProxy, detectedBarcode)
-                }.getOrNull()
-                if (savedThumb != null && !isDisposed.get()) {
-                    mainExecutor.execute { onThumbnailCaptured(savedThumb) }
+                val barcodeFound = detectedBarcode
+                if (barcodeFound != null) {
+                    mainExecutor.execute { onBarcodeHit(barcodeFound) }
+                }
+                if (shouldCaptureThumbnail || barcodeFound != null) {
+                    val savedThumb = runCatching {
+                        ProductThumbnailHelper.saveSquareThumbnail(context, imageProxy, barcodeFound)
+                    }.getOrNull()
+                    if (savedThumb != null && !isDisposed.get()) {
+                        onThumbnailGatePassed()
+                        mainExecutor.execute { onThumbnailCaptured(savedThumb) }
+                    }
+                }
+                if (!runOcr || barcodeFound != null) {
+                    imageProxy.close()
+                    if (barcodeFound != null && !isDisposed.get()) {
+                        val parsed = ProductOcrParser.parseBoxes(emptyList(), barcodeFound)
+                        mainExecutor.execute { onResult(parsed) }
+                    }
+                    return@addOnCompleteListener
                 }
                 try {
                     textClient.process(inputImage)
                         .addOnSuccessListener { visionText ->
                             if (isDisposed.get()) return@addOnSuccessListener
-                            val lines = visionText.textBlocks.flatMap { block ->
-                                block.lines.map { it.text }
+                            val boxes = visionText.textBlocks.flatMap { block ->
+                                block.lines.map { line ->
+                                    val box = line.boundingBox
+                                    val heightPx = box?.height() ?: 0
+                                    val centerYNorm = if (box != null) {
+                                        (box.exactCenterY() / uprightHeight).coerceIn(0f, 1f)
+                                    } else 0.5f
+                                    OcrLineBox(
+                                        text = line.text,
+                                        heightPx = heightPx,
+                                        centerYNorm = centerYNorm
+                                    )
+                                }
                             }
-                            val parsed = ProductOcrParser.parse(lines, detectedBarcode)
+                            val parsed = ProductOcrParser.parseBoxes(boxes, detectedBarcode)
                             mainExecutor.execute { onResult(parsed) }
                         }
                         .addOnFailureListener {
                             if (isDisposed.get()) return@addOnFailureListener
-                            val fallback = ProductOcrParser.parse(emptyList(), detectedBarcode)
+                            val fallback = ProductOcrParser.parseBoxes(emptyList(), detectedBarcode)
                             mainExecutor.execute { onResult(fallback) }
                         }
                         .addOnCompleteListener {
@@ -791,7 +1104,7 @@ private fun analyzeProductPackFrame(
                 } catch (_: Throwable) {
                     imageProxy.close()
                     if (!isDisposed.get()) {
-                        val fallback = ProductOcrParser.parse(emptyList(), detectedBarcode)
+                        val fallback = ProductOcrParser.parseBoxes(emptyList(), detectedBarcode)
                         mainExecutor.execute { onResult(fallback) }
                     }
                 }
@@ -799,7 +1112,7 @@ private fun analyzeProductPackFrame(
     } catch (_: Throwable) {
         imageProxy.close()
         if (!isDisposed.get()) {
-            val fallback = ProductOcrParser.parse(emptyList(), null)
+            val fallback = ProductOcrParser.parseBoxes(emptyList(), null)
             mainExecutor.execute { onResult(fallback) }
         }
     }
