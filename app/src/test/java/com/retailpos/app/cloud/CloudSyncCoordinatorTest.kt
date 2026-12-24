@@ -402,4 +402,67 @@ class CloudSyncCoordinatorTest {
         assertEquals("s-active", match?.id)
         assertNull(findMatchingExistingShop(ordered, "Different Shop"))
     }
+
+    @Test
+    fun deleteCloudAccountWipesLocalCloudStateOnSuccessAndPreservesOnFailure() = runBlocking {
+        val dao = InMemorySyncDao()
+        dao.enqueue(SyncOutboxEntity("e1", "products", "p1", "UPSERT", """{"id":"p1"}""", 100L))
+        dao.putState(SyncStateEntity("last_sync_epoch_ms", "9999"))
+        dao.putState(SyncStateEntity("last_pull_products", "8888"))
+        dao.putState(SyncStateEntity("lww_products_p1", "7777"))
+
+        val initialSession = SupabaseSession("jwt-old", "ref-1", "u-1", "+919876543210")
+        val state = kotlinx.coroutines.flow.MutableStateFlow(
+            CloudUiState(
+                isConfigured = true,
+                session = initialSession,
+                linkedShop = CloudShopInfo("shop-1", "VikinG"),
+                members = listOf(CloudMemberInfo("u-1", "Owner", "+919876543210", "2026-12-22T00:00:00Z")),
+                activeInvite = CloudInviteInfo("ABC123", "shop-1", "2026-12-25T00:00:00Z"),
+                pendingOutboxCount = 1,
+                lastSyncEpochMs = 9999L,
+            )
+        )
+
+        var localCleared = false
+        val errRes = performDeleteCloudAccount(
+            state = state,
+            ensureValidSession = { initialSession },
+            deleteRemote = { CloudResult.Error("Server unavailable", 503) },
+            clearLocalCloudState = { localCleared = true },
+        )
+        assertTrue(errRes is CloudResult.Error)
+        assertFalse(localCleared)
+        assertFalse(state.value.isBusy)
+        assertEquals("Server unavailable", state.value.errorMessage)
+        assertEquals(initialSession, state.value.session)
+        assertEquals(1, dao.pendingCount())
+
+        val okRes = performDeleteCloudAccount(
+            state = state,
+            ensureValidSession = { initialSession },
+            deleteRemote = { CloudResult.Success(Unit) },
+            clearLocalCloudState = {
+                localCleared = true
+                dao.clearOutbox()
+                dao.clearState("last_sync_epoch_ms")
+                dao.clearPullAndLwwCursors()
+            },
+        )
+        assertTrue(okRes is CloudResult.Success)
+        assertTrue(localCleared)
+        assertFalse(state.value.isBusy)
+        assertNull(state.value.session)
+        assertNull(state.value.linkedShop)
+        assertNull(state.value.subscription)
+        assertTrue(state.value.members.isEmpty())
+        assertNull(state.value.activeInvite)
+        assertEquals(0, state.value.pendingOutboxCount)
+        assertEquals(0L, state.value.lastSyncEpochMs)
+        assertNull(state.value.errorMessage)
+        assertEquals(0, dao.pendingCount())
+        assertNull(dao.getState("last_sync_epoch_ms"))
+        assertNull(dao.getState("last_pull_products"))
+        assertNull(dao.getState("lww_products_p1"))
+    }
 }

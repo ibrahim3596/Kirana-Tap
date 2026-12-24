@@ -918,6 +918,10 @@ fun SettingsPage(
     var backupError by remember { mutableStateOf<String?>(null) }
     var printerConfig by remember { mutableStateOf(BluetoothThermalPrinterHelper.loadConfig(context)) }
     var showPrinterPicker by remember { mutableStateOf(false) }
+    var showDeleteAccountDialog by remember { mutableStateOf(false) }
+    var deleteConfirmText by remember { mutableStateOf("") }
+    var deleteAccountBusy by remember { mutableStateOf(false) }
+    var deleteAccountError by remember { mutableStateOf<String?>(null) }
     var pairedPrinters by remember { mutableStateOf<List<PairedPrinter>>(emptyList()) }
     var printerBusy by remember { mutableStateOf(false) }
 
@@ -1795,24 +1799,75 @@ fun SettingsPage(
                                 },
                             )
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(14.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.Top
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text("Account & Data Deletion", fontWeight = FontWeight.SemiBold)
-                                    Text(
-                                        "Clear local data anytime in Android App Settings. To delete your cloud shop account, reach out via Support.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            if (cloudState?.session != null) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            deleteConfirmText = ""
+                                            deleteAccountError = null
+                                            showDeleteAccountDialog = true
+                                        }
+                                        .padding(14.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.error.copy(alpha = 0.12f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.DeleteOutline,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(19.dp),
+                                        )
+                                    }
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Text(
+                                            "Account & Data Deletion",
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.error,
+                                        )
+                                        Text(
+                                            "Permanently delete your cloud account and cloud shop data",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                        modifier = Modifier.size(18.dp),
                                     )
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.Top,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text("Account & Data Deletion", fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            "You are using KiranaTap offline only. Clear local data anytime in Android App Settings.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1871,6 +1926,98 @@ fun SettingsPage(
                 },
                 confirmButton = {
                     TextButton(onClick = { showPrinterPicker = false }) { Text("Close") }
+                },
+            )
+        }
+        if (showDeleteAccountDialog) {
+            val canConfirmDelete = !deleteAccountBusy &&
+                deleteConfirmText.trim().equals("DELETE", ignoreCase = true)
+            AlertDialog(
+                onDismissRequest = { if (!deleteAccountBusy) showDeleteAccountDialog = false },
+                title = { Text("Delete cloud account?") },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            "This permanently deletes your cloud login and cloud sync data for any shop where you are the only remaining member. Shared family shops remain intact for other members.",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Text(
+                            "Your offline records on this phone remain untouched. You can clear local app data anytime in Android App Settings.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        OutlinedTextField(
+                            value = deleteConfirmText,
+                            onValueChange = {
+                                deleteConfirmText = it
+                                if (deleteAccountError != null) deleteAccountError = null
+                            },
+                            label = { Text("Type DELETE to confirm") },
+                            singleLine = true,
+                            enabled = !deleteAccountBusy,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        if (!deleteAccountError.isNullOrBlank()) {
+                            Text(
+                                deleteAccountError.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        enabled = !deleteAccountBusy,
+                        onClick = { showDeleteAccountDialog = false },
+                    ) {
+                        Text("Cancel")
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = canConfirmDelete,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError,
+                        ),
+                        onClick = {
+                            val activeCoordinator = coordinator ?: return@Button
+                            deleteAccountBusy = true
+                            deleteAccountError = null
+                            coroutineScope.launch {
+                                when (val res = activeCoordinator.deleteCloudAccount()) {
+                                    is com.retailpos.app.cloud.CloudResult.Success -> {
+                                        deleteAccountBusy = false
+                                        showDeleteAccountDialog = false
+                                        activeSheet = null
+                                        onNotify("Cloud account deleted. Your offline records remain on this phone.")
+                                    }
+                                    is com.retailpos.app.cloud.CloudResult.Error -> {
+                                        deleteAccountBusy = false
+                                        deleteAccountError = res.message
+                                    }
+                                }
+                            }
+                        },
+                    ) {
+                        if (deleteAccountBusy) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onError,
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Deleting…")
+                        } else {
+                            Text("Delete permanently")
+                        }
+                    }
                 },
             )
         }

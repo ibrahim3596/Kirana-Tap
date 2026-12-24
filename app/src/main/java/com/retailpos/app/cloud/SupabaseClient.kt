@@ -245,6 +245,24 @@ class SupabaseClient(
         }
     }
 
+    suspend fun deleteAccount(session: SupabaseSession): CloudResult<Unit> {
+        requireConfigured()?.let { return it }
+        val res = transport.request(
+            method = "POST",
+            url = "${config.normalizedUrl}/functions/v1/delete-account",
+            headers = baseHeaders(session.accessToken),
+            body = "{}",
+        )
+        return if (res.isSuccessful) {
+            CloudResult.Success(Unit)
+        } else {
+            CloudResult.Error(
+                extractError(res.body, "Could not delete cloud account. Please try again."),
+                res.statusCode,
+            )
+        }
+    }
+
     // --- 2. Family Shop & Invite Codes (Equal Access) ---
 
     suspend fun createShopAndJoin(

@@ -437,4 +437,33 @@ class SupabaseClientTest {
         assertTrue(seenUrls[0].contains("/rest/v1/shops?id=eq.shop-123&updated_at_ms=gte.0"))
         assertTrue(seenUrls[1].contains("/rest/v1/products?shop_id=eq.shop-123&updated_at_ms=gte.0"))
     }
+
+    @Test
+    fun deleteAccountSendsAuthenticatedPostAndMapsResponses() = runBlocking {
+        var shouldSucceed = true
+        val transport = FakeSupabaseTransport { method, url, headers, body ->
+            assertEquals("POST", method)
+            assertEquals("https://demo-shop.supabase.co/functions/v1/delete-account", url)
+            assertEquals("Bearer jwt-del-1", headers["Authorization"])
+            assertEquals("anon-key-123", headers["apikey"])
+            assertEquals("application/json", headers["Content-Type"])
+            assertEquals("{}", body)
+            if (shouldSucceed) {
+                HttpResponse(200, """{"deleted":true,"deleted_shop_ids":["shop-1"]}""")
+            } else {
+                HttpResponse(500, """{"error":"Failed to delete cloud account"}""")
+            }
+        }
+        val client = SupabaseClient(configured, transport)
+        val session = SupabaseSession("jwt-del-1", "ref-1", "u-1", "+919876543210")
+
+        val okRes = client.deleteAccount(session)
+        assertTrue(okRes is CloudResult.Success)
+
+        shouldSucceed = false
+        val errRes = client.deleteAccount(session)
+        assertTrue(errRes is CloudResult.Error)
+        assertEquals("Failed to delete cloud account", (errRes as CloudResult.Error).message)
+        assertEquals(500, errRes.code)
+    }
 }

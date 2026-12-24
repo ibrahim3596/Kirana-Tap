@@ -538,11 +538,16 @@ class CloudSyncCoordinator(
             res
         }
 
-    suspend fun signOut() = withContext(Dispatchers.IO) {
-        val session = _state.value.session
-        if (session != null && client.isConfigured) {
-            client.signOut(session)
+    private suspend fun ensureValidSession(): SupabaseSession? {
+        val current = _state.value.session ?: return null
+        val nowSec = System.currentTimeMillis() / 1000L
+        if (current.expiresAtEpochSec > 0L && current.expiresAtEpochSec <= nowSec + 60L) {
+            refreshAccessToken()
         }
+        return _state.value.session
+    }
+
+    private fun clearLocalCloudState() {
         saveSession(null)
         saveLinkedShop(null)
         saveCachedSubscription(null)
@@ -555,6 +560,14 @@ class CloudSyncCoordinator(
         db.syncDao().clearOutbox()
         db.syncDao().clearState(STATE_LAST_SYNC_MS)
         db.syncDao().clearPullAndLwwCursors()
+    }
+
+    suspend fun signOut() = withContext(Dispatchers.IO) {
+        val session = _state.value.session
+        if (session != null && client.isConfigured) {
+            client.signOut(session)
+        }
+        clearLocalCloudState()
         _state.value = _state.value.copy(
             members = emptyList(),
             activeInvite = null,
@@ -562,6 +575,15 @@ class CloudSyncCoordinator(
             lastSyncEpochMs = 0L,
             statusMessage = "Signed out of cloud account. Local shop data stays on this device.",
             errorMessage = null,
+        )
+    }
+
+    suspend fun deleteCloudAccount(): CloudResult<Unit> = withContext(Dispatchers.IO) {
+        performDeleteCloudAccount(
+            state = _state,
+            ensureValidSession = { ensureValidSession() },
+            deleteRemote = { session -> client.deleteAccount(session) },
+            clearLocalCloudState = { clearLocalCloudState() },
         )
     }
 
@@ -829,6 +851,42 @@ class CloudSyncCoordinator(
             "returns" to "created_at_ms",
             "expenses" to "created_at_ms",
         )
+    }
+}
+
+internal suspend fun performDeleteCloudAccount(
+    state: MutableStateFlow<CloudUiState>,
+    ensureValidSession: suspend () -> SupabaseSession?,
+    deleteRemote: suspend (SupabaseSession) -> CloudResult<Unit>,
+    clearLocalCloudState: () -> Unit,
+): CloudResult<Unit> {
+    val session = ensureValidSession()
+        ?: return CloudResult.Error("Sign in first to delete your cloud account.")
+    state.value = state.value.copy(isBusy = true, statusMessage = null, errorMessage = null)
+    return when (val res = deleteRemote(session)) {
+        is CloudResult.Success -> {
+            clearLocalCloudState()
+            state.value = state.value.copy(
+                isBusy = false,
+                session = null,
+                linkedShop = null,
+                subscription = null,
+                members = emptyList(),
+                activeInvite = null,
+                pendingOutboxCount = 0,
+                lastSyncEpochMs = 0L,
+                statusMessage = "Cloud account deleted. Your offline records remain on this phone.",
+                errorMessage = null,
+            )
+            CloudResult.Success(Unit)
+        }
+        is CloudResult.Error -> {
+            state.value = state.value.copy(
+                isBusy = false,
+                errorMessage = res.message,
+            )
+            res
+        }
     }
 }
 
