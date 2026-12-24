@@ -344,7 +344,7 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
             setCheckoutSuccess(
               `${pass.tierName} (${pass.label}) is now active for ${selectedShop.name} until ${formatDate(
                 newEnd
-              )} (Payment ID: ${paymentRef}). Open KiranaTap on your phone to sync automatically.`
+              )}. Open KiranaTap on your phone to sync automatically.`
             );
             await loadOwnedShops(session.user.id, true);
           } catch (vErr) {
@@ -702,12 +702,6 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
                               );
                               return left !== null ? ` (${left} days left)` : '';
                             })()}
-                          </dd>
-                        </div>
-                        <div>
-                          <dt className="text-xs font-semibold text-muted">Last Payment ID</dt>
-                          <dd className="mt-1 font-mono text-xs font-bold text-muted">
-                            {selectedShop.subscription?.last_payment_id ?? 'None yet'}
                           </dd>
                         </div>
                       </dl>
