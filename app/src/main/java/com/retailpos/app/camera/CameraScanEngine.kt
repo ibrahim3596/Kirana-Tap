@@ -642,6 +642,7 @@ private fun analyzeProductPackFrame(
     onResult: (ParsedProductSuggestion) -> Unit,
     onThumbnailCaptured: (String) -> Unit = {},
 ) {
+    val mainExecutor = ContextCompat.getMainExecutor(context)
     if (isDisposed.get()) {
         imageProxy.close()
         return
@@ -649,10 +650,9 @@ private fun analyzeProductPackFrame(
     val mediaImage = imageProxy.image
     if (mediaImage == null) {
         imageProxy.close()
-        onResult(ProductOcrParser.parse(emptyList(), null))
+        mainExecutor.execute { onResult(ProductOcrParser.parse(emptyList(), null)) }
         return
     }
-    val mainExecutor = ContextCompat.getMainExecutor(context)
     try {
         val inputImage = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
         var detectedBarcode: String? = null
@@ -680,20 +680,30 @@ private fun analyzeProductPackFrame(
                             val lines = visionText.textBlocks.flatMap { block ->
                                 block.lines.map { it.text }
                             }
-                            onResult(ProductOcrParser.parse(lines, detectedBarcode))
+                            val parsed = ProductOcrParser.parse(lines, detectedBarcode)
+                            mainExecutor.execute { onResult(parsed) }
                         }
                         .addOnFailureListener {
                             if (isDisposed.get()) return@addOnFailureListener
-                            onResult(ProductOcrParser.parse(emptyList(), detectedBarcode))
+                            val fallback = ProductOcrParser.parse(emptyList(), detectedBarcode)
+                            mainExecutor.execute { onResult(fallback) }
                         }
                         .addOnCompleteListener {
                             imageProxy.close()
                         }
                 } catch (_: Throwable) {
                     imageProxy.close()
+                    if (!isDisposed.get()) {
+                        val fallback = ProductOcrParser.parse(emptyList(), detectedBarcode)
+                        mainExecutor.execute { onResult(fallback) }
+                    }
                 }
             }
     } catch (_: Throwable) {
         imageProxy.close()
+        if (!isDisposed.get()) {
+            val fallback = ProductOcrParser.parse(emptyList(), null)
+            mainExecutor.execute { onResult(fallback) }
+        }
     }
 }

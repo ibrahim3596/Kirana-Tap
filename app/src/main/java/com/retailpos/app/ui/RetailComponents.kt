@@ -38,10 +38,18 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import android.graphics.BitmapFactory
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -338,6 +346,16 @@ fun ProductAvatar(
         )
     }
 
+    val localBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = emoji) {
+        value = if (emoji.startsWith("/")) {
+            withContext(Dispatchers.IO) {
+                runCatching { BitmapFactory.decodeFile(emoji)?.asImageBitmap() }.getOrNull()
+            }
+        } else {
+            null
+        }
+    }
+
     Box(
         modifier = modifier
             .size(size.dp)
@@ -345,14 +363,26 @@ fun ProductAvatar(
             .background(bgColor),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = fgColor,
-            modifier = Modifier
-                .size((size * 0.50f).dp)
-                .clearAndSetSemantics {}
-        )
+        val loaded = localBitmap
+        if (loaded != null) {
+            Image(
+                bitmap = loaded,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .matchParentSize()
+                    .clearAndSetSemantics {}
+            )
+        } else {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = fgColor,
+                modifier = Modifier
+                    .size((size * 0.50f).dp)
+                    .clearAndSetSemantics {}
+            )
+        }
     }
 }
 

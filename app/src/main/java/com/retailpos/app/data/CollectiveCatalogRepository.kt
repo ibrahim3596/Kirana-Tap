@@ -36,8 +36,22 @@ class CollectiveCatalogRepository(
 ) {
     private val lock = Any()
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val cacheFile = File(context.filesDir, "collective_catalog.json")
+    private val cacheFile = File(context.applicationContext.filesDir, "collective_catalog.json")
     private val entries = linkedMapOf<String, CollectiveProductEntry>()
+    private var loaded = false
+
+    companion object {
+        @Volatile
+        private var instance: CollectiveCatalogRepository? = null
+
+        fun getInstance(context: Context): CollectiveCatalogRepository {
+            return instance ?: synchronized(this) {
+                instance ?: CollectiveCatalogRepository(context.applicationContext).also {
+                    instance = it
+                }
+            }
+        }
+    }
 
     init {
         ioScope.launch {
@@ -48,10 +62,14 @@ class CollectiveCatalogRepository(
     fun lookupByBarcode(barcode: String): CollectiveProductEntry? {
         val clean = barcode.trim()
         if (clean.isBlank()) return null
+        loadFromDisk()
         return synchronized(lock) { entries[clean] }
     }
 
-    fun allEntries(): List<CollectiveProductEntry> = synchronized(lock) { entries.values.toList() }
+    fun allEntries(): List<CollectiveProductEntry> {
+        loadFromDisk()
+        return synchronized(lock) { entries.values.toList() }
+    }
 
     fun upsertFromScan(
         suggestion: ParsedProductSuggestion,
@@ -86,6 +104,8 @@ class CollectiveCatalogRepository(
 
     private fun loadFromDisk() {
         synchronized(lock) {
+            if (loaded) return
+            loaded = true
             if (!cacheFile.exists()) return
             runCatching {
                 val arr = JSONArray(cacheFile.readText())

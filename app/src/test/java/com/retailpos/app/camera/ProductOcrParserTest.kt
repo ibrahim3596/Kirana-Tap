@@ -115,4 +115,24 @@ class ProductOcrParserTest {
         assertEquals("Bambino", ProductOcrParser.parse(listOf("Bambino Roasted Vermicelli 400 g")).brand)
         assertEquals("Classmate", ProductOcrParser.parse(listOf("Classmate Long Notebook 172 Pages")).brand)
     }
+
+    @Test
+    fun parseSkipsIndianFmcgPromoBadgesForProductTitle() {
+        val parsed = ProductOcrParser.parse(
+            rawLines = listOf(
+                "NEW!",
+                "100% VEG",
+                "SAVE ₹5",
+                "NO MAIDA",
+                "Value Pack",
+                "Maggi Oats Noodles",
+                "Net Wt 73g",
+                "MRP ₹25"
+            )
+        )
+        assertEquals("Maggi Oats Noodles", parsed.name)
+        assertEquals("Maggi", parsed.brand)
+        assertEquals("73 g", parsed.packVariant)
+        assertEquals(2_500L, parsed.mrpPaise)
+    }
 }

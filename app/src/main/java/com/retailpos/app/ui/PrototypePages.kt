@@ -2274,7 +2274,7 @@ fun BarcodeStockEntryPage(
 
     val context = LocalContext.current
     val globalCatalog = remember(context) { com.retailpos.app.data.GlobalCatalogRepository.getInstance(context) }
-    val collectiveCatalog = remember(context) { CollectiveCatalogRepository(context) }
+    val collectiveCatalog = remember(context) { CollectiveCatalogRepository.getInstance(context) }
     var catalogHitSource by remember { mutableStateOf<String?>(null) }
     var catalogBrand by remember { mutableStateOf("") }
     var catalogPack by remember { mutableStateOf("") }
@@ -2877,11 +2877,13 @@ fun CaptureReviewPage(
     var confidence by remember { mutableStateOf(if (store.isPrototypePreview) "Medium confidence · review required" else "Point camera at barcode or product pack") }
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-    val collectiveCatalog = remember { CollectiveCatalogRepository(context) }
+    val collectiveCatalog = remember(context) { CollectiveCatalogRepository.getInstance(context) }
     val globalCatalog = remember(context) { com.retailpos.app.data.GlobalCatalogRepository.getInstance(context) }
     var mergedSuggestion by remember { mutableStateOf<ParsedProductSuggestion?>(null) }
     var verifiedCatalogHit by remember(barcode) { mutableStateOf(false) }
     var capturedIconPath by remember { mutableStateOf<String?>(null) }
+    var capturedMrpPaise by remember { mutableStateOf<Long?>(null) }
+    var capturedCategory by remember { mutableStateOf("") }
     var recognitionRunning by remember { mutableStateOf(false) }
     var recognitionReady by remember { mutableStateOf(false) }
     var captureTriggerSeq by remember { mutableIntStateOf(0) }
@@ -2909,6 +2911,12 @@ fun CaptureReviewPage(
                     pack = globalHit.packSize
                 }
                 val pricePaise = globalHit.sellingPricePaise ?: globalHit.mrpPaise
+                if (globalHit.mrpPaise != null && globalHit.mrpPaise > 0L) {
+                    capturedMrpPaise = globalHit.mrpPaise
+                }
+                if (globalHit.category.isNotBlank()) {
+                    capturedCategory = globalHit.category
+                }
                 if ((selling.isBlank() || mergedSuggestion != null) && pricePaise != null && pricePaise > 0L) {
                     selling = formatRupeesInput(pricePaise)
                 }
@@ -2927,6 +2935,12 @@ fun CaptureReviewPage(
                 }
                 if (collectiveHit.packVariant.isNotBlank() && (pack.isBlank() || mergedSuggestion != null)) {
                     pack = collectiveHit.packVariant
+                }
+                if (collectiveHit.mrpPaise != null && collectiveHit.mrpPaise > 0L) {
+                    capturedMrpPaise = collectiveHit.mrpPaise
+                }
+                if (collectiveHit.category.isNotBlank()) {
+                    capturedCategory = collectiveHit.category
                 }
                 if ((selling.isBlank() || mergedSuggestion != null) && collectiveHit.mrpPaise != null && collectiveHit.mrpPaise > 0L) {
                     selling = formatRupeesInput(collectiveHit.mrpPaise)
@@ -2971,6 +2985,11 @@ fun CaptureReviewPage(
                                     else if (merged.packVariant.isNotBlank()) pack = merged.packVariant
                                 }
                                 val resolvedMrp = catalogHit?.mrpPaise ?: merged.mrpPaise
+                                if (resolvedMrp != null && resolvedMrp > 0L) {
+                                    capturedMrpPaise = resolvedMrp
+                                }
+                                val resolvedCat = catalogHit?.category?.takeIf { it.isNotBlank() } ?: merged.category
+                                if (resolvedCat.isNotBlank()) capturedCategory = resolvedCat
                                 if (selling.isBlank() && resolvedMrp != null && resolvedMrp > 0L) {
                                     selling = formatRupeesInput(resolvedMrp)
                                 }
@@ -2982,8 +3001,11 @@ fun CaptureReviewPage(
                                 else if (merged.packVariant.isNotBlank()) pack = merged.packVariant
                                 val resolvedMrp = catalogHit?.mrpPaise ?: merged.mrpPaise
                                 if (resolvedMrp != null && resolvedMrp > 0L) {
+                                    capturedMrpPaise = resolvedMrp
                                     selling = formatRupeesInput(resolvedMrp)
                                 }
+                                val resolvedCat = catalogHit?.category?.takeIf { it.isNotBlank() } ?: merged.category
+                                if (resolvedCat.isNotBlank()) capturedCategory = resolvedCat
                                 confidence = if (catalogHit != null) {
                                     "${merged.confidenceLabel} · matched in collective catalog"
                                 } else {
@@ -3006,6 +3028,7 @@ fun CaptureReviewPage(
             )
             PrimaryAction("Capture & recognize pack", Modifier.fillMaxWidth(), enabled = !recognitionRunning) {
                 recognitionReady = false
+                recognitionRunning = true
                 captureTriggerSeq += 1
             }
             if (capturedIconPath != null) {
@@ -3125,7 +3148,21 @@ fun CaptureReviewPage(
                     (barcode.isBlank() || isValidRetailBarcode(barcode)) &&
                     sellingValue != null && sellingValue > 0L && costValue != null && costValue >= 0L
                 ) {
-                    store.saveProduct(null, name, brand, barcode, unit, sellingValue, costValue, stockValue, 5.0, "📦", variant = pack)
+                    store.saveProduct(
+                        id = null,
+                        name = name,
+                        brand = brand,
+                        barcode = barcode,
+                        unit = unit,
+                        sellingPricePaise = sellingValue,
+                        unitCostPaise = costValue,
+                        stock = stockValue,
+                        lowStockAt = 5.0,
+                        image = capturedIconPath ?: "",
+                        mrpPaise = capturedMrpPaise,
+                        variant = pack,
+                        category = capturedCategory.takeIf { it.isNotBlank() }
+                    )
                 } else null
                 if (barcode.isNotBlank() && !isValidRetailBarcode(barcode)) notice = "Use an 8, 12, 13 or 14 digit retail barcode, or leave the field blank."
                 else if (unit == "pc" && stockValue != null && !hasValidUnitPrecision(unit, stockValue)) notice = "Piece stock must be entered as a whole number."
@@ -3144,7 +3181,21 @@ fun CaptureReviewPage(
                     (barcode.isBlank() || isValidRetailBarcode(barcode)) &&
                     sellingValue != null && sellingValue > 0L && costValue != null && costValue >= 0L
                 ) {
-                    store.saveProduct(null, name, brand, barcode, unit, sellingValue, costValue, stockValue, 5.0, "📦", variant = pack)
+                    store.saveProduct(
+                        id = null,
+                        name = name,
+                        brand = brand,
+                        barcode = barcode,
+                        unit = unit,
+                        sellingPricePaise = sellingValue,
+                        unitCostPaise = costValue,
+                        stock = stockValue,
+                        lowStockAt = 5.0,
+                        image = capturedIconPath ?: "",
+                        mrpPaise = capturedMrpPaise,
+                        variant = pack,
+                        category = capturedCategory.takeIf { it.isNotBlank() }
+                    )
                 } else null
                 if (barcode.isNotBlank() && !isValidRetailBarcode(barcode)) notice = "Use an 8, 12, 13 or 14 digit retail barcode."
                 else if (unit == "pc" && stockValue != null && !hasValidUnitPrecision(unit, stockValue)) notice = "Piece stock must be entered as a whole number."

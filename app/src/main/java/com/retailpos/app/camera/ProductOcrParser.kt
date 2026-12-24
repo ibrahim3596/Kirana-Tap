@@ -53,6 +53,9 @@ object ProductOcrParser {
     private val ignoredNoise = Regex(
         pattern = """(?i)^(?:mfg|mfd|exp|best before|use by|batch|b\.?no|lot|net wt|net weight|ingredients|fssai|customer care|packed by|marketed by|made in india).*|.*\b\d+(?:\.\d+)?\s*(?:/|per)\s*(?:kg|g|gm|gms|ml|l|ltr|pc|pcs|unit)\b.*"""
     )
+    private val promoNoiseRegex = Regex(
+        pattern = """(?i)^(?:new!?|free!?|100%\s*veg|veg|vegetarian|no\s+maida|no\s+added\s+sugar|save\s*₹?\d+.*|extra\s+\d+%.*|pack\s+of\s+\d+|combo\s+pack|offer\s+pack|family\s+pack|value\s+pack|estd\.?\s*\d{4}|since\s+\d{4})$"""
+    )
 
     private val knownBrands = listOf(
         "Amul", "Mother Dairy", "Britannia", "Parle", "Sunfeast", "ITC", "Aashirvaad",
@@ -142,6 +145,7 @@ object ProductOcrParser {
 
         val candidateTitleLines = cleanedLines.filter { line ->
             !ignoredNoise.matches(line) &&
+                !promoNoiseRegex.matches(line) &&
                 !mrpRegex.containsMatchIn(line) &&
                 !expiryRegex.containsMatchIn(line) &&
                 !batchRegex.containsMatchIn(line) &&
