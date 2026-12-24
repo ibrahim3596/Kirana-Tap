@@ -9,6 +9,13 @@ const GRACE_MS = 7 * 24 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const PLAN_CATALOG: Record<string, { amountPaise: number; durationDays: number }> = {
+  solo_monthly_99: { amountPaise: 9900, durationDays: 30 },
+  solo_annual_999: { amountPaise: 99900, durationDays: 365 },
+  monthly_199: { amountPaise: 19900, durationDays: 30 },
+  annual_1999: { amountPaise: 199900, durationDays: 365 },
+};
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -63,7 +70,7 @@ Deno.serve(async (req: Request) => {
     const admin = createClient(supabaseUrl, serviceRoleKey);
     const { data: existingSub, error: readErr } = await admin
       .from("shop_subscriptions")
-      .select("shop_id, plan_code, status, razorpay_subscription_id, current_period_end, grace_until, trial_ends_at")
+      .select("shop_id, plan_code, status, razorpay_subscription_id, current_period_end, grace_until, trial_ends_at, last_payment_id, updated_at")
       .eq("shop_id", shopId)
       .maybeSingle();
 
@@ -72,12 +79,113 @@ Deno.serve(async (req: Request) => {
       return json({ error: "Unable to read subscription state" }, 500);
     }
 
-    const subscriptionId = String(body?.subscription_id ?? existingSub?.razorpay_subscription_id ?? "").trim();
+    const orderId = String(body?.order_id ?? "").trim();
     const paymentId = String(body?.payment_id ?? "").trim();
     const signature = String(body?.signature ?? "").trim().toLowerCase();
+    const basicAuth = btoa(`${rzpKeyId}:${rzpKeySecret}`);
 
+    // --- Path A: Prepaid One-Time Razorpay Order (Subscriptions v2) ---
+    if (orderId) {
+      if (!paymentId || !signature) {
+        return json({ error: "Missing payment_id or signature" }, 400);
+      }
+
+      // Idempotency: if this payment was already applied, return existing row without stacking days again.
+      if (existingSub?.last_payment_id && existingSub.last_payment_id === paymentId) {
+        return json({ ok: true, subscription: existingSub });
+      }
+
+      const signedPayload = `${orderId}|${paymentId}`;
+      const validSig = await verifyHmacSha256(rzpKeySecret, signedPayload, signature);
+      if (!validSig) {
+        return json({ error: "Invalid payment signature" }, 400);
+      }
+
+      const [orderRes, paymentRes] = await Promise.all([
+        fetch(`https://api.razorpay.com/v1/orders/${encodeURIComponent(orderId)}`, {
+          method: "GET",
+          headers: { Authorization: `Basic ${basicAuth}` },
+        }),
+        fetch(`https://api.razorpay.com/v1/payments/${encodeURIComponent(paymentId)}`, {
+          method: "GET",
+          headers: { Authorization: `Basic ${basicAuth}` },
+        }),
+      ]);
+
+      const rzpOrder = await orderRes.json();
+      if (!orderRes.ok || !rzpOrder?.id) {
+        console.error("Razorpay order fetch failed", orderRes.status, rzpOrder?.error?.code ?? "");
+        return json({ error: "Could not fetch order from Razorpay" }, 502);
+      }
+
+      const rzpPayment = await paymentRes.json();
+      if (!paymentRes.ok || !rzpPayment?.id) {
+        console.error("Razorpay payment fetch failed", paymentRes.status, rzpPayment?.error?.code ?? "");
+        return json({ error: "Could not fetch payment from Razorpay" }, 502);
+      }
+
+      const orderShopId = String(rzpOrder?.notes?.shop_id ?? "").trim();
+      if (!orderShopId || orderShopId !== shopId) {
+        return json({ error: "Order does not belong to this shop" }, 403);
+      }
+
+      if (String(rzpPayment?.order_id ?? "").trim() !== orderId) {
+        return json({ error: "Payment does not match order" }, 400);
+      }
+
+      const payStatus = String(rzpPayment?.status ?? "").trim().toLowerCase();
+      if (payStatus !== "captured" && payStatus !== "authorized") {
+        return json({ error: "Payment has not been completed" }, 400);
+      }
+
+      const resolvedPlan = String(rzpOrder?.notes?.plan_code ?? "").trim();
+      const planSpec = PLAN_CATALOG[resolvedPlan];
+      if (!planSpec) {
+        return json({ error: "Unknown plan on order" }, 400);
+      }
+
+      if (Number(rzpPayment?.amount) !== planSpec.amountPaise) {
+        return json({ error: "Payment amount does not match plan price" }, 400);
+      }
+
+      // Stack days onto existing active period end when renewing early.
+      const nowMs = Date.now();
+      const existingEndMs = existingSub?.current_period_end ? Date.parse(existingSub.current_period_end) : 0;
+      const baseMs =
+        existingSub?.status === "active" && Number.isFinite(existingEndMs) && existingEndMs > nowMs
+          ? existingEndMs
+          : nowMs;
+      const newPeriodEndMs = baseMs + planSpec.durationDays * DAY_MS;
+      const graceUntilMs = newPeriodEndMs + GRACE_MS;
+
+      const updatedRow = {
+        shop_id: shopId,
+        plan_code: resolvedPlan,
+        status: "active",
+        current_period_end: new Date(newPeriodEndMs).toISOString(),
+        grace_until: new Date(graceUntilMs).toISOString(),
+        last_payment_id: paymentId,
+        updated_at: new Date(nowMs).toISOString(),
+      };
+
+      const { data: saved, error: upsertErr } = await admin
+        .from("shop_subscriptions")
+        .upsert(updatedRow, { onConflict: "shop_id" })
+        .select("*")
+        .single();
+
+      if (upsertErr) {
+        console.error("Failed to save verified prepaid order", upsertErr);
+        return json({ error: "Failed to save subscription state" }, 500);
+      }
+
+      return json({ ok: true, subscription: saved });
+    }
+
+    // --- Path B: Legacy Razorpay Subscription fallback ---
+    const subscriptionId = String(body?.subscription_id ?? existingSub?.razorpay_subscription_id ?? "").trim();
     if (!subscriptionId) {
-      return json({ error: "Missing subscription_id" }, 400);
+      return json({ error: "Missing order_id or subscription_id" }, 400);
     }
 
     if (paymentId && signature) {
@@ -88,7 +196,6 @@ Deno.serve(async (req: Request) => {
       }
     }
 
-    const basicAuth = btoa(`${rzpKeyId}:${rzpKeySecret}`);
     const rzpRes = await fetch(`https://api.razorpay.com/v1/subscriptions/${encodeURIComponent(subscriptionId)}`, {
       method: "GET",
       headers: { Authorization: `Basic ${basicAuth}` },
@@ -106,15 +213,14 @@ Deno.serve(async (req: Request) => {
     }
 
     const notePlan = String(rzpSub?.notes?.plan_code ?? "").trim();
-    const resolvedPlan =
-      notePlan === "monthly_199" || notePlan === "annual_1999"
-        ? notePlan
-        : (existingSub?.plan_code ?? "monthly_199");
+    const resolvedPlan = PLAN_CATALOG[notePlan]
+      ? notePlan
+      : (existingSub?.plan_code ?? "monthly_199");
 
     const rzpStatus = String(rzpSub?.status ?? "").trim().toLowerCase();
     const mappedStatus = mapRazorpayStatus(rzpStatus) ?? existingSub?.status ?? "created";
 
-    const fallbackDays = resolvedPlan === "annual_1999" ? 365 : 30;
+    const fallbackDays = PLAN_CATALOG[resolvedPlan]?.durationDays ?? 30;
     const periodEndIso =
       toIsoOrNull(rzpSub?.current_end) ??
       toIsoOrNull(rzpSub?.charge_at) ??

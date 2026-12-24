@@ -73,8 +73,9 @@ object OAuthCallbackBus {
 sealed interface RazorpayCheckoutEvent {
     data class Success(
         val paymentId: String,
-        val subscriptionId: String,
-        val signature: String,
+        val subscriptionId: String = "",
+        val signature: String = "",
+        val orderId: String = "",
     ) : RazorpayCheckoutEvent
 
     data class Error(

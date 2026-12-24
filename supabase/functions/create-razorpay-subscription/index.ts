@@ -7,6 +7,13 @@ const corsHeaders = {
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const PLAN_CATALOG: Record<string, { amountPaise: number; durationDays: number; label: string }> = {
+  solo_monthly_99: { amountPaise: 9900, durationDays: 30, label: "Solo Pro (30 Days)" },
+  solo_annual_999: { amountPaise: 99900, durationDays: 365, label: "Solo Pro (1 Year)" },
+  monthly_199: { amountPaise: 19900, durationDays: 30, label: "Family Pro (30 Days)" },
+  annual_1999: { amountPaise: 199900, durationDays: 365, label: "Family Pro (1 Year)" },
+};
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -23,13 +30,10 @@ Deno.serve(async (req: Request) => {
 
     const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
     const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
-    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
     const rzpKeyId = Deno.env.get("RAZORPAY_KEY_ID") ?? "";
     const rzpKeySecret = Deno.env.get("RAZORPAY_KEY_SECRET") ?? "";
-    const monthlyPlanId = Deno.env.get("RAZORPAY_PLAN_MONTHLY_199") ?? "";
-    const annualPlanId = Deno.env.get("RAZORPAY_PLAN_ANNUAL_1999") ?? "";
 
-    if (!supabaseUrl || !supabaseAnonKey || !serviceRoleKey || !rzpKeyId || !rzpKeySecret) {
+    if (!supabaseUrl || !supabaseAnonKey || !rzpKeyId || !rzpKeySecret) {
       return json({ error: "Server billing configuration incomplete" }, 500);
     }
 
@@ -49,7 +53,8 @@ Deno.serve(async (req: Request) => {
     }
     const shopId = String(body?.shop_id ?? "").trim();
     const planCode = String(body?.plan_code ?? "").trim();
-    if (!UUID_REGEX.test(shopId) || (planCode !== "monthly_199" && planCode !== "annual_1999")) {
+    const plan = PLAN_CATALOG[planCode];
+    if (!UUID_REGEX.test(shopId) || !plan) {
       return json({ error: "Invalid shop_id or plan_code" }, 400);
     }
 
@@ -60,45 +65,21 @@ Deno.serve(async (req: Request) => {
       return json({ error: "Only the shop owner can manage subscriptions" }, 403);
     }
 
-    const admin = createClient(supabaseUrl, serviceRoleKey);
-    const { data: existingSub, error: readErr } = await admin
-      .from("shop_subscriptions")
-      .select("status, plan_code, current_period_end, razorpay_subscription_id")
-      .eq("shop_id", shopId)
-      .maybeSingle();
-
-    if (readErr) {
-      console.error("Failed to read existing subscription", readErr);
-      return json({ error: "Unable to verify current subscription state" }, 500);
-    }
-
-    const periodEndMs = existingSub?.current_period_end ? Date.parse(existingSub.current_period_end) : 0;
-    if (
-      existingSub?.status === "active" &&
-      Number.isFinite(periodEndMs) &&
-      periodEndMs > Date.now() &&
-      existingSub.plan_code === planCode
-    ) {
-      return json({ error: "Shop already has an active subscription" }, 409);
-    }
-
-    const planId = planCode === "annual_1999" ? annualPlanId : monthlyPlanId;
-    if (!planId) {
-      return json({ error: "Selected billing plan is not configured" }, 500);
-    }
-
-    const totalCount = planCode === "annual_1999" ? 10 : 60;
+    // Create prepaid one-time Razorpay Order (no AutoPay mandate, no plan_id needed).
+    // Early renewal and Solo -> Family upgrades are allowed even when status === "active".
+    const epochSec = Math.floor(Date.now() / 1000);
+    const receipt = `kt_${shopId.slice(0, 8)}_${epochSec}`;
     const basicAuth = btoa(`${rzpKeyId}:${rzpKeySecret}`);
-    const rzpRes = await fetch("https://api.razorpay.com/v1/subscriptions", {
+    const rzpRes = await fetch("https://api.razorpay.com/v1/orders", {
       method: "POST",
       headers: {
         Authorization: `Basic ${basicAuth}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        plan_id: planId,
-        total_count: totalCount,
-        customer_notify: 1,
+        amount: plan.amountPaise,
+        currency: "INR",
+        receipt,
         notes: {
           shop_id: shopId,
           plan_code: planCode,
@@ -106,37 +87,20 @@ Deno.serve(async (req: Request) => {
       }),
     });
 
-    const sub = await rzpRes.json();
-    if (!rzpRes.ok || !sub?.id) {
-      console.error("Razorpay subscription creation failed", rzpRes.status, sub?.error?.code ?? "");
-      return json({ error: "Razorpay subscription creation failed" }, 502);
-    }
-
-    if (existingSub?.status !== "active") {
-      const preservedStatus = existingSub?.status === "trial" ? "trial" : "created";
-
-      const { error: upsertErr } = await admin.from("shop_subscriptions").upsert(
-        {
-          shop_id: shopId,
-          plan_code: planCode,
-          status: preservedStatus,
-          razorpay_subscription_id: sub.id,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "shop_id" },
-      );
-
-      if (upsertErr) {
-        console.error("Failed to persist subscription row", upsertErr);
-        return json({ error: "Failed to save subscription state" }, 500);
-      }
+    const order = await rzpRes.json();
+    if (!rzpRes.ok || !order?.id) {
+      console.error("Razorpay order creation failed", rzpRes.status, order?.error?.code ?? "");
+      return json({ error: "Razorpay order creation failed" }, 502);
     }
 
     return json({
-      subscription_id: sub.id,
-      short_url: sub.short_url ?? "",
+      order_id: String(order.id),
+      amount_paise: plan.amountPaise,
+      currency: "INR",
       plan_code: planCode,
       key_id: rzpKeyId,
+      subscription_id: "",
+      short_url: "",
     });
   } catch (err) {
     console.error("create-razorpay-subscription error", err);

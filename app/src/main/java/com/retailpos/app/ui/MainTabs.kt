@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.QrCodeScanner
@@ -192,13 +193,21 @@ fun MyShopTab(
     onStockLoose: () -> Unit,
     onReceive: (String?) -> Unit,
     onAdjust: (String?) -> Unit,
-    onNotify: (String) -> Unit = {}
+    onNotify: (String) -> Unit = {},
+    onOpenPlans: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val compact = configuration.screenHeightDp < 700 || configuration.screenWidthDp < 360
     val globalCatalog = remember(context) { GlobalCatalogRepository.getInstance(context) }
     val localPrefs = remember(context) { context.getSharedPreferences("retailpos_local_prefs", Context.MODE_PRIVATE) }
+    val shopCloudCoordinator = remember(store.isPrototypePreview, context) {
+        if (store.isPrototypePreview) null
+        else com.retailpos.app.cloud.CloudSyncCoordinator.getInstance(context)
+    }
+    val shopCloudState = shopCloudCoordinator?.state?.collectAsState()?.value
+    val canUseSmartScan = if (store.isPrototypePreview) true else (shopCloudState?.entitlement()?.canUseSmartScan ?: true)
+    var shopUpgradePrompt by remember { mutableStateOf<ProLockPrompt?>(null) }
     var segment by remember { mutableStateOf(ShopSegment.Items) }
     var filter by remember { mutableStateOf(ShopFilter.All) }
     var shopSearchQuery by rememberSaveable { mutableStateOf("") }
@@ -374,7 +383,16 @@ fun MyShopTab(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Surface(
-                            onClick = onCapture,
+                            onClick = {
+                                if (canUseSmartScan) {
+                                    onCapture()
+                                } else {
+                                    shopUpgradePrompt = ProLockPrompt(
+                                        title = "Smart Scan paused",
+                                        message = "Camera pack & MRP scanning requires an active Solo Pro or Family Pro pass. Renew anytime with a one-time UPI payment.",
+                                    )
+                                }
+                            },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(RetailRadii.pill),
                             color = MaterialTheme.colorScheme.surface,
@@ -654,6 +672,13 @@ fun MyShopTab(
         item { Spacer(Modifier.height(12.dp)) }
     }
 
+    if (shopUpgradePrompt != null) {
+        ProUpgradeDialog(
+            prompt = shopUpgradePrompt!!,
+            onDismiss = { shopUpgradePrompt = null },
+            onViewPlans = onOpenPlans,
+        )
+    }
     if (showReorderDialog) {
         val reorderText = BillShareFormatter.formatDistributorReorderList(
             shopName = store.shopName,
@@ -862,12 +887,34 @@ fun MakeBillTab(
     onUnknownBarcode: (String) -> Unit,
     onReceipt: (String) -> Unit,
     onStockLoose: () -> Unit,
-    onNotifyWithAction: (String, String, () -> Unit) -> Unit = { _, _, _ -> }
+    onNotifyWithAction: (String, String, () -> Unit) -> Unit = { _, _, _ -> },
+    onOpenPlans: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val compact = configuration.screenHeightDp < 700 || configuration.screenWidthDp < 360
     val globalCatalog = remember(context) { GlobalCatalogRepository.getInstance(context) }
+    val billCloudCoordinator = remember(store.isPrototypePreview, context) {
+        if (store.isPrototypePreview) null
+        else com.retailpos.app.cloud.CloudSyncCoordinator.getInstance(context)
+    }
+    val billCloudState = billCloudCoordinator?.state?.collectAsState()?.value
+    val billEval = if (store.isPrototypePreview) null else billCloudState?.entitlement()
+    val dailyBillLimit = billEval?.dailyBillLimit
+    val todayBillCount = remember(store.bills.size) { store.billsForPeriod("Today").size }
+    var billUpgradePrompt by remember { mutableStateOf<ProLockPrompt?>(null) }
+    val checkDailyBillLimit: () -> Boolean = {
+        if (dailyBillLimit != null && todayBillCount >= dailyBillLimit) {
+            billUpgradePrompt = ProLockPrompt(
+                title = "Daily free limit reached ($dailyBillLimit/$dailyBillLimit)",
+                message = "You've created all $dailyBillLimit free bills for today. Your limit resets at midnight — or renew Solo/Family Pro for unlimited billing right now.",
+                actionLabel = "View Pro Plans",
+            )
+            false
+        } else {
+            true
+        }
+    }
 
     var showSearch by remember { mutableStateOf(false) }
     var scannerCollapsed by remember { mutableStateOf(false) }
@@ -1381,6 +1428,22 @@ fun MakeBillTab(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
+                    if (dailyBillLimit != null && todayBillCount >= 10) {
+                        val remaining = (dailyBillLimit - todayBillCount).coerceAtLeast(0)
+                        Surface(
+                            shape = CircleShape,
+                            color = if (remaining == 0) MaterialTheme.colorScheme.errorContainer else semanticDock.udhaarContainer,
+                            modifier = Modifier.clickable { onOpenPlans() },
+                        ) {
+                            Text(
+                                text = if (remaining == 0) "Daily limit reached (15/15) · View Pro Plans" else "$remaining free bills left today",
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (remaining == 0) MaterialTheme.colorScheme.onErrorContainer else semanticDock.onUdhaarContainer,
+                            )
+                        }
+                    }
                     if (checkoutError != null) {
                         Text(
                             checkoutError.orEmpty(),
@@ -1394,6 +1457,7 @@ fun MakeBillTab(
                     ) {
                         Button(
                             onClick = {
+                                if (!checkDailyBillLimit()) return@Button
                                 val sale = store.completeDemoSale("Cash", null)
                                 if (sale != null) {
                                     checkoutError = null
@@ -1421,7 +1485,7 @@ fun MakeBillTab(
                             }
                         }
                         OutlinedButton(
-                            onClick = { showUpiSheet = true },
+                            onClick = { if (checkDailyBillLimit()) showUpiSheet = true },
                             enabled = total > 0L,
                             modifier = Modifier.weight(1f).heightIn(min = RetailSpacing.fieldHeight),
                             shape = RoundedCornerShape(RetailRadii.field),
@@ -1440,7 +1504,7 @@ fun MakeBillTab(
                             }
                         }
                         OutlinedButton(
-                            onClick = { showUdhaarSheet = true },
+                            onClick = { if (checkDailyBillLimit()) showUdhaarSheet = true },
                             enabled = total > 0L,
                             modifier = Modifier.weight(1f).heightIn(min = RetailSpacing.fieldHeight),
                             shape = RoundedCornerShape(RetailRadii.field),
@@ -1599,6 +1663,13 @@ fun MakeBillTab(
     }
 
     // Loose Items Picker Modal (2-Mode: Weight/Volume & By Amount ₹)
+    if (billUpgradePrompt != null) {
+        ProUpgradeDialog(
+            prompt = billUpgradePrompt!!,
+            onDismiss = { billUpgradePrompt = null },
+            onViewPlans = onOpenPlans,
+        )
+    }
     if (showLooseSheet) {
         var selectedLooseProduct by remember(initialLoosePickerProduct?.id) {
             mutableStateOf(initialLoosePickerProduct)
@@ -1931,7 +2002,8 @@ fun MySalesTab(
     onCustomer: (String) -> Unit,
     onAddCustomer: () -> Unit,
     onPaid: (String) -> Unit,
-    onNotify: (String) -> Unit = {}
+    onNotify: (String) -> Unit = {},
+    onOpenPlans: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1974,11 +2046,13 @@ fun MySalesTab(
         else com.retailpos.app.cloud.CloudSyncCoordinator.getInstance(context)
     }
     val cloudState = cloudCoordinator?.state?.collectAsState()?.value
-    val subscriptionEval = remember(cloudState?.subscription, store.isPrototypePreview) {
+    val subscriptionEval = remember(cloudState?.subscription, cloudState?.localTrialStartedAtEpochMs, store.isPrototypePreview) {
         if (store.isPrototypePreview) null
-        else com.retailpos.app.domain.SubscriptionPolicy.evaluate(cloudState?.subscription, System.currentTimeMillis())
+        else cloudState?.entitlement(System.currentTimeMillis())
     }
     val canExportCsv = subscriptionEval?.canExportCsv ?: true
+    val canViewProfitAnalytics = subscriptionEval?.canViewProfitAnalytics ?: true
+    var salesUpgradePrompt by remember { mutableStateOf<ProLockPrompt?>(null) }
     val customerAgings by remember(store, segment) {
         derivedStateOf {
             if (segment == SalesSegment.Udhaar) {
@@ -2027,6 +2101,17 @@ fun MySalesTab(
                 selectedIndex = SalesSegment.entries.indexOf(segment),
                 onSelect = { idx -> segment = SalesSegment.entries[idx] }
             )
+        }
+
+        subscriptionEval?.bannerText?.let { bannerText ->
+            item {
+                SubscriptionStatusBanner(
+                    text = bannerText,
+                    isUrgent = subscriptionEval.state == com.retailpos.app.domain.EntitlementState.SoftExpired,
+                    ctaLabel = if (subscriptionEval.state == com.retailpos.app.domain.EntitlementState.Trial) "Upgrade" else "Renew",
+                    onAction = onOpenPlans,
+                )
+            }
         }
 
         when (segment) {
@@ -2114,23 +2199,58 @@ fun MySalesTab(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    "Net Profit",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = semanticHero.onHeroContainer.copy(alpha = 0.76f)
-                                )
-                                Text(
-                                    moneyPaise(periodNetProfit),
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = semanticHero.onHeroContainer
-                                )
-                                Text(
-                                    "Gross ${moneyPaise(periodProfit)} · $costCoverage% cost known",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = semanticHero.onHeroContainer.copy(alpha = 0.70f)
-                                )
+                            if (canViewProfitAnalytics) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        "Net Profit",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = semanticHero.onHeroContainer.copy(alpha = 0.76f)
+                                    )
+                                    Text(
+                                        moneyPaise(periodNetProfit),
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = semanticHero.onHeroContainer
+                                    )
+                                    Text(
+                                        "Gross ${moneyPaise(periodProfit)} · $costCoverage% cost known",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = semanticHero.onHeroContainer.copy(alpha = 0.70f)
+                                    )
+                                }
+                            } else {
+                                Column(
+                                    modifier = Modifier.clickable {
+                                        salesUpgradePrompt = ProLockPrompt(
+                                            title = "Profit analytics paused",
+                                            message = "Profit & expense analytics require an active Solo Pro or Family Pro pass. Your bills and Khata remain unlocked forever.",
+                                        )
+                                    },
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Lock,
+                                            contentDescription = null,
+                                            tint = semanticHero.onHeroContainer.copy(alpha = 0.85f),
+                                            modifier = Modifier.size(13.dp),
+                                        )
+                                        Text(
+                                            "Net Profit",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = semanticHero.onHeroContainer.copy(alpha = 0.76f),
+                                        )
+                                    }
+                                    Text(
+                                        "Tap to unlock",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = semanticHero.onHeroContainer,
+                                    )
+                                }
                             }
                             Surface(
                                 onClick = { segment = SalesSegment.Udhaar },
@@ -2204,7 +2324,10 @@ fun MySalesTab(
                                     onClick = {
                                         showExportMenu = false
                                         if (!canExportCsv) {
-                                            onNotify("CSV export requires an active plan. Renew in Settings to unlock exports.")
+                                            salesUpgradePrompt = ProLockPrompt(
+                                                title = "CSV export paused",
+                                                message = "Sales, Stock, and Udhaar CSV exports require an active Solo Pro or Family Pro pass. Renew anytime with a one-time UPI payment.",
+                                            )
                                         } else {
                                             pendingCsv = ReportCsvExporter.salesRegisterCsv(periodBills, store::customer)
                                             saveCsvLauncher.launch(ReportCsvKind.SALES.defaultFileName)
@@ -2216,7 +2339,10 @@ fun MySalesTab(
                                     onClick = {
                                         showExportMenu = false
                                         if (!canExportCsv) {
-                                            onNotify("CSV export requires an active plan. Renew in Settings to unlock exports.")
+                                            salesUpgradePrompt = ProLockPrompt(
+                                                title = "CSV export paused",
+                                                message = "Sales, Stock, and Udhaar CSV exports require an active Solo Pro or Family Pro pass. Renew anytime with a one-time UPI payment.",
+                                            )
                                         } else {
                                             pendingCsv = ReportCsvExporter.stockValuationCsv(store.products)
                                             saveCsvLauncher.launch(ReportCsvKind.STOCK.defaultFileName)
@@ -2228,7 +2354,10 @@ fun MySalesTab(
                                     onClick = {
                                         showExportMenu = false
                                         if (!canExportCsv) {
-                                            onNotify("CSV export requires an active plan. Renew in Settings to unlock exports.")
+                                            salesUpgradePrompt = ProLockPrompt(
+                                                title = "CSV export paused",
+                                                message = "Sales, Stock, and Udhaar CSV exports require an active Solo Pro or Family Pro pass. Renew anytime with a one-time UPI payment.",
+                                            )
                                         } else {
                                             pendingCsv = ReportCsvExporter.udhaarLedgerCsv(store.customers)
                                             saveCsvLauncher.launch(ReportCsvKind.UDHAAR.defaultFileName)
@@ -2469,6 +2598,13 @@ fun MySalesTab(
         item { Spacer(Modifier.height(14.dp)) }
     }
 
+    if (salesUpgradePrompt != null) {
+        ProUpgradeDialog(
+            prompt = salesUpgradePrompt!!,
+            onDismiss = { salesUpgradePrompt = null },
+            onViewPlans = onOpenPlans,
+        )
+    }
     reminderCustomer?.let { customer ->
         val reminderText = com.retailpos.app.share.BillShareFormatter.formatUdhaarReminder(
             shopName = store.shopName,

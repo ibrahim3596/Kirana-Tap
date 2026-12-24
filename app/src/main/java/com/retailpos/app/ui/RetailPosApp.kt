@@ -38,6 +38,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -181,10 +183,18 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    val cloudSession = remember(store.isPrototypePreview) {
+    val cloudCoordinator = remember(store.isPrototypePreview) {
         if (store.isPrototypePreview) null
-        else RetailStoreProvider.cloudCoordinator(context).state.value.session
+        else RetailStoreProvider.cloudCoordinator(context)
     }
+    val cloudState = cloudCoordinator?.state?.collectAsState()?.value
+    val cloudSession = cloudState?.session
+    var openPlanOnSettingsOpen by rememberSaveable { mutableStateOf(false) }
+    var showLaunchPlanModal by remember { mutableStateOf(false) }
+    val notificationPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { /* optional permission; reminders fail gracefully if denied */ }
+
     var selectedTab by rememberSaveable { mutableStateOf(MainTab.Shop) }
     var overlayStack by rememberSaveable(stateSaver = RetailOverlayStackSaver) {
         mutableStateOf<List<RetailOverlay>>(
@@ -204,6 +214,52 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
         overlayStack = if (overlayStack.isEmpty()) listOf(next) else overlayStack.dropLast(1) + next
     }
     val clearOverlays: () -> Unit = { overlayStack = emptyList() }
+    val openPlans: () -> Unit = {
+        openPlanOnSettingsOpen = true
+        if (currentOverlay != RetailOverlay.Settings) {
+            pushOverlay(RetailOverlay.Settings)
+        }
+    }
+
+    LaunchedEffect(store.isPrototypePreview) {
+        if (!store.isPrototypePreview) {
+            com.retailpos.app.cloud.TrialReminderWorker.scheduleDaily(context)
+            val activity = context as? android.app.Activity
+            val shouldOpenPlan = activity?.intent?.getBooleanExtra(
+                com.retailpos.app.cloud.TrialReminderWorker.EXTRA_OPEN_PLAN,
+                false,
+            ) == true
+            if (shouldOpenPlan) {
+                activity?.intent?.removeExtra(com.retailpos.app.cloud.TrialReminderWorker.EXTRA_OPEN_PLAN)
+                openPlans()
+            }
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                val perm = android.Manifest.permission.POST_NOTIFICATIONS
+                val prefs = context.getSharedPreferences(com.retailpos.app.cloud.TrialReminderWorker.PREFS_NAME, android.content.Context.MODE_PRIVATE)
+                val alreadyAsked = prefs.getBoolean("asked_post_notifications", false)
+                val granted = androidx.core.content.ContextCompat.checkSelfPermission(context, perm) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+                if (!granted && !alreadyAsked && store.setupComplete) {
+                    prefs.edit().putBoolean("asked_post_notifications", true).apply()
+                    notificationPermissionLauncher.launch(perm)
+                }
+            }
+        }
+    }
+
+    val currentEvaluation = remember(cloudState?.subscription, cloudState?.localTrialStartedAtEpochMs, store.isPrototypePreview) {
+        if (store.isPrototypePreview) null
+        else cloudState?.entitlement(System.currentTimeMillis())
+    }
+    LaunchedEffect(currentEvaluation?.state, currentEvaluation?.daysRemaining, store.setupComplete, store.isPrototypePreview) {
+        val eval = currentEvaluation ?: return@LaunchedEffect
+        if (!store.isPrototypePreview && store.setupComplete && currentOverlay == null &&
+            com.retailpos.app.cloud.TrialReminderWorker.shouldShowDailyLaunchModal(context, eval)
+        ) {
+            com.retailpos.app.cloud.TrialReminderWorker.markDailyLaunchModalShown(context)
+            showLaunchPlanModal = true
+        }
+    }
     val blockSystemBack = overlayStack.size == 1 && (
         currentOverlay == RetailOverlay.OwnerAuth ||
         currentOverlay == RetailOverlay.ShopSetup
@@ -392,7 +448,8 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
                             onStockLoose = { pushOverlay(RetailOverlay.LooseStockEntry) },
                             onReceive = { pushOverlay(RetailOverlay.StockReceive(it)) },
                             onAdjust = { pushOverlay(RetailOverlay.StockAdjust(it)) },
-                            onNotify = showSnackbar
+                            onNotify = showSnackbar,
+                            onOpenPlans = openPlans,
                         )
                         MainTab.Bill -> MakeBillTab(
                             store = store,
@@ -400,7 +457,8 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
                             onUnknownBarcode = { pushOverlay(RetailOverlay.UnknownBarcodeSale(it)) },
                             onReceipt = { pushOverlay(RetailOverlay.Receipt(it)) },
                             onStockLoose = { pushOverlay(RetailOverlay.LooseStockEntry) },
-                            onNotifyWithAction = showSnackbarWithAction
+                            onNotifyWithAction = showSnackbarWithAction,
+                            onOpenPlans = openPlans,
                         )
                         MainTab.Sales -> MySalesTab(
                             store = store,
@@ -411,7 +469,8 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
                             onCustomer = { pushOverlay(RetailOverlay.CustomerDetail(it)) },
                             onAddCustomer = { pushOverlay(RetailOverlay.CustomerDetail("new")) },
                             onPaid = { store.markCreditBillPaid(it) },
-                            onNotify = showSnackbar
+                            onNotify = showSnackbar,
+                            onOpenPlans = openPlans,
                         )
                     }
                 }
@@ -420,7 +479,9 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
                     onBack = popOverlay,
                     onShopProfile = { pushOverlay(RetailOverlay.ShopSetup) },
                     onTutorial = { pushOverlay(RetailOverlay.Tutorial) },
-                    onNotify = showSnackbar
+                    onNotify = showSnackbar,
+                    initialOpenPlan = openPlanOnSettingsOpen,
+                    onConsumedOpenPlan = { openPlanOnSettingsOpen = false },
                 )
                 RetailOverlay.ShopSetup -> if (!store.setupComplete) {
                     ShopQuickSetupPage(
@@ -567,7 +628,29 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
                     billId = page.billId,
                     onBack = popOverlay,
                     onReturn = { pushOverlay(RetailOverlay.Return(page.billId)) },
-                    onNotify = showSnackbar
+                    onNotify = showSnackbar,
+                    onOpenPlans = openPlans,
+                )
+            }
+            if (showLaunchPlanModal && currentEvaluation != null) {
+                val (modalTitle, modalBody) = when (currentEvaluation.state) {
+                    com.retailpos.app.domain.EntitlementState.Trial ->
+                        "Trial ends in ${currentEvaluation.daysRemaining}d" to
+                            "Choose a one-time prepaid UPI pass (Solo Pro ₹99/30d or Family Pro ₹199/30d) to keep exports and cloud sync active. No auto-debit."
+                    com.retailpos.app.domain.EntitlementState.GracePeriod ->
+                        "Grace period · ${currentEvaluation.daysRemaining}d left" to
+                            "Exports and cloud sync are paused. Unlimited offline billing stays active during grace. Renew anytime with a one-time UPI pass."
+                    else ->
+                        "Free plan (15 bills/day)" to
+                            "Your shop data and Khata are completely safe. Renew Solo or Family Pro anytime for unlimited billing, Smart Scan, and exports."
+                }
+                ProUpgradeDialog(
+                    prompt = ProLockPrompt(title = modalTitle, message = modalBody, actionLabel = "View Plans"),
+                    onDismiss = { showLaunchPlanModal = false },
+                    onViewPlans = {
+                        showLaunchPlanModal = false
+                        openPlans()
+                    },
                 )
             }
         }

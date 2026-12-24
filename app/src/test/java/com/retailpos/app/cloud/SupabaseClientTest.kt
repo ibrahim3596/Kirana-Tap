@@ -466,4 +466,48 @@ class SupabaseClientTest {
         assertEquals("Failed to delete cloud account", (errRes as CloudResult.Error).message)
         assertEquals(500, errRes.code)
     }
+
+    @Test
+    fun createOrderCheckoutAndVerifyOrderPaymentUsePrepaidOrderFields() = runBlocking {
+        val transport = FakeSupabaseTransport { method, url, _, body ->
+            when {
+                method == "POST" && url.endsWith("/functions/v1/create-razorpay-subscription") -> HttpResponse(
+                    200,
+                    """{"order_id":"order_abc123","amount_paise":99900,"currency":"INR","plan_code":"solo_annual_999","key_id":"rzp_live_123","subscription_id":"","short_url":""}"""
+                )
+                method == "POST" && url.endsWith("/functions/v1/verify-razorpay-subscription") -> {
+                    assertTrue(body.orEmpty().contains("\"order_id\":\"order_abc123\""))
+                    assertTrue(body.orEmpty().contains("\"payment_id\":\"pay_solo_1\""))
+                    assertTrue(body.orEmpty().contains("\"signature\":\"sig_solo_1\""))
+                    HttpResponse(
+                        200,
+                        """{"ok":true,"subscription":{"shop_id":"shop-1","plan_code":"solo_annual_999","status":"active","current_period_end":"2027-12-24T00:00:00+00:00","grace_until":"2027-12-31T00:00:00+00:00"}}"""
+                    )
+                }
+                else -> HttpResponse(404, "{}")
+            }
+        }
+        val client = SupabaseClient(configured, transport)
+
+        val checkoutRes = client.createSubscriptionCheckout("jwt-1", "shop-1", "solo_annual_999")
+        assertTrue(checkoutRes is CloudResult.Success)
+        val checkout = (checkoutRes as CloudResult.Success).value
+        assertEquals("order_abc123", checkout.orderId)
+        assertEquals(99900L, checkout.amountPaise)
+        assertEquals("INR", checkout.currency)
+        assertEquals("solo_annual_999", checkout.planCode)
+        assertEquals("rzp_live_123", checkout.keyId)
+
+        val verifyRes = client.verifySubscriptionPayment(
+            accessToken = "jwt-1",
+            shopId = "shop-1",
+            paymentId = "pay_solo_1",
+            signature = "sig_solo_1",
+            orderId = "order_abc123",
+        )
+        assertTrue(verifyRes is CloudResult.Success)
+        val snap = (verifyRes as CloudResult.Success).value
+        assertEquals("solo_annual_999", snap?.planCode)
+        assertEquals("active", snap?.status)
+    }
 }

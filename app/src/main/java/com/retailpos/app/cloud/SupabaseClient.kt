@@ -536,12 +536,17 @@ class SupabaseClient(
         }
         val obj = runCatching { json.parseToJsonElement(res.body).jsonObject }.getOrNull()
             ?: return CloudResult.Error("Invalid checkout response")
+        val orderId = obj["order_id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val amountPaise = obj["amount_paise"]?.jsonPrimitive?.longOrNull ?: 0L
+        val currency = obj["currency"]?.jsonPrimitive?.contentOrNull ?: "INR"
         val subId = obj["subscription_id"]?.jsonPrimitive?.contentOrNull.orEmpty()
         val shortUrl = obj["short_url"]?.jsonPrimitive?.contentOrNull.orEmpty()
         val resolvedPlan = obj["plan_code"]?.jsonPrimitive?.contentOrNull ?: planCode
         val keyId = obj["key_id"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        if (subId.isBlank() || (shortUrl.isBlank() && keyId.isBlank())) {
-            return CloudResult.Error("Incomplete Razorpay checkout link returned")
+        val hasOrder = orderId.isNotBlank() && keyId.isNotBlank()
+        val hasSub = subId.isNotBlank() && (shortUrl.isNotBlank() || keyId.isNotBlank())
+        if (!hasOrder && !hasSub) {
+            return CloudResult.Error("Incomplete Razorpay checkout payload returned")
         }
         return CloudResult.Success(
             SubscriptionCheckoutResponse(
@@ -549,6 +554,9 @@ class SupabaseClient(
                 shortUrl = shortUrl,
                 planCode = resolvedPlan,
                 keyId = keyId,
+                orderId = orderId,
+                amountPaise = amountPaise,
+                currency = currency,
             )
         )
     }
@@ -556,9 +564,10 @@ class SupabaseClient(
     suspend fun verifySubscriptionPayment(
         accessToken: String,
         shopId: String,
-        subscriptionId: String,
+        subscriptionId: String = "",
         paymentId: String = "",
         signature: String = "",
+        orderId: String = "",
     ): CloudResult<SubscriptionSnapshot?> {
         requireConfigured()?.let { return it }
         if (accessToken.isBlank() || shopId.isBlank()) {
@@ -566,6 +575,7 @@ class SupabaseClient(
         }
         val payload = buildJsonObject {
             put("shop_id", shopId)
+            if (orderId.isNotBlank()) put("order_id", orderId)
             if (subscriptionId.isNotBlank()) put("subscription_id", subscriptionId)
             if (paymentId.isNotBlank()) put("payment_id", paymentId)
             if (signature.isNotBlank()) put("signature", signature)

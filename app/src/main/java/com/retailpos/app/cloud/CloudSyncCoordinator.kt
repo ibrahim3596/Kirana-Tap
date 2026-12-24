@@ -68,13 +68,14 @@ data class CloudUiState(
     val isBusy: Boolean = false,
     val statusMessage: String? = null,
     val errorMessage: String? = null,
+    val localTrialStartedAtEpochMs: Long? = null,
 ) {
     fun entitlement(nowEpochMs: Long = System.currentTimeMillis()): SubscriptionEvaluation =
-        SubscriptionPolicy.evaluate(subscription, nowEpochMs)
+        SubscriptionPolicy.evaluate(subscription, nowEpochMs, localTrialStartedAtEpochMs)
 }
 
 class CloudSyncCoordinator(
-    context: Context,
+    private val context: Context,
     private val db: RetailPosDatabase,
     clientOverride: SupabaseClient? = null,
 ) {
@@ -164,12 +165,33 @@ class CloudSyncCoordinator(
             val session = _state.value.session
             val shop = _state.value.linkedShop
             if (session != null && shop != null && client.isConfigured) {
-                refreshSubscriptionInternal(session, shop.id)
+                val freshSession = ensureValidSession() ?: session
+                refreshSubscriptionInternal(freshSession, shop.id)
             }
         }
     }
 
     val deviceId: String get() = outboxWriter.deviceId()
+
+    private fun resolveOrPersistLocalTrialStartMs(): Long {
+        val stored = prefs.getString(KEY_LOCAL_TRIAL_START_MS, null)
+            ?.let { decryptToken(it) }
+            ?.toLongOrNull()
+        if (stored != null && stored > 0L) return stored
+
+        val now = System.currentTimeMillis()
+        val firstInstall = runCatching {
+            context.applicationContext.packageManager
+                .getPackageInfo(context.applicationContext.packageName, 0)
+                .firstInstallTime
+        }.getOrDefault(now)
+        val resolved = minOf(firstInstall.takeIf { it > 0L } ?: now, now)
+        val encrypted = encryptToken(resolved.toString())
+        if (encrypted != null) {
+            prefs.edit().putString(KEY_LOCAL_TRIAL_START_MS, encrypted).apply()
+        }
+        return resolved
+    }
 
     private fun loadInitialState(): CloudUiState {
         val session = prefs.getString(KEY_SESSION, null)?.let { raw ->
@@ -180,11 +202,13 @@ class CloudSyncCoordinator(
             runCatching { json.decodeFromString<CloudShopInfo>(raw) }.getOrNull()
         }
         val sub = loadCachedSubscription()
+        val localTrialStart = resolveOrPersistLocalTrialStartMs()
         return CloudUiState(
             isConfigured = client.isConfigured,
             session = session,
             linkedShop = shop,
             subscription = sub,
+            localTrialStartedAtEpochMs = localTrialStart,
         )
     }
 
@@ -616,7 +640,11 @@ class CloudSyncCoordinator(
         _state.value = _state.value.copy(isBusy = true, statusMessage = null, errorMessage = null)
         try {
             refreshSubscriptionInternal(session, shop.id)
-            val entitlement = SubscriptionPolicy.evaluate(_state.value.subscription, System.currentTimeMillis())
+            val entitlement = SubscriptionPolicy.evaluate(
+                _state.value.subscription,
+                System.currentTimeMillis(),
+                _state.value.localTrialStartedAtEpochMs,
+            )
             if (!entitlement.canUseCloudSync) {
                 val msg = "Cloud sync paused. Renew your subscription in Settings to resume sync (offline billing stays active)."
                 _state.value = _state.value.copy(
@@ -744,7 +772,7 @@ class CloudSyncCoordinator(
     ): Pair<Int, Int> = applyRemoteDeltasToDb(db, deviceId, pulledByTable)
 
     suspend fun refreshSubscription(): CloudResult<SubscriptionSnapshot?> = withContext(Dispatchers.IO) {
-        val session = _state.value.session ?: return@withContext CloudResult.Error("Sign in first.")
+        val session = ensureValidSession() ?: return@withContext CloudResult.Error("Sign in first.")
         val shop = _state.value.linkedShop ?: return@withContext CloudResult.Error("Link or join a cloud shop first.")
         val res = client.fetchShopSubscription(session.accessToken, shop.id)
         if (res is CloudResult.Success) {
@@ -755,17 +783,18 @@ class CloudSyncCoordinator(
 
     suspend fun startSubscriptionCheckout(planCode: String): CloudResult<SubscriptionCheckoutResponse> =
         withContext(Dispatchers.IO) {
-            val session = _state.value.session ?: return@withContext CloudResult.Error("Sign in first to manage your subscription.")
+            val session = ensureValidSession() ?: return@withContext CloudResult.Error("Sign in first to manage your subscription.")
             val shop = _state.value.linkedShop ?: return@withContext CloudResult.Error("Link or join a cloud shop first.")
             client.createSubscriptionCheckout(session.accessToken, shop.id, planCode)
         }
 
     suspend fun verifyAndRefreshSubscription(
-        subscriptionId: String,
+        subscriptionId: String = "",
         paymentId: String = "",
         signature: String = "",
+        orderId: String = "",
     ): CloudResult<SubscriptionSnapshot?> = withContext(Dispatchers.IO) {
-        val session = _state.value.session ?: return@withContext CloudResult.Error("Sign in first.")
+        val session = ensureValidSession() ?: return@withContext CloudResult.Error("Sign in first.")
         val shop = _state.value.linkedShop ?: return@withContext CloudResult.Error("Link or join a cloud shop first.")
         val res = client.verifySubscriptionPayment(
             accessToken = session.accessToken,
@@ -773,6 +802,7 @@ class CloudSyncCoordinator(
             subscriptionId = subscriptionId,
             paymentId = paymentId,
             signature = signature,
+            orderId = orderId,
         )
         if (res is CloudResult.Success && res.value != null) {
             saveCachedSubscription(res.value)
@@ -805,6 +835,7 @@ class CloudSyncCoordinator(
         private const val KEY_SESSION = "supabase_session"
         private const val KEY_SHOP = "linked_shop"
         private const val KEY_SUBSCRIPTION = "shop_subscription"
+        private const val KEY_LOCAL_TRIAL_START_MS = "local_trial_started_at_ms"
         private const val KEY_DEVICE_ID = "device_id"
         private const val KEY_PKCE_VERIFIER = "pkce_verifier"
         private const val KEY_PKCE_SAVED_AT_MS = "pkce_saved_at_ms"

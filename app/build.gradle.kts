@@ -123,6 +123,7 @@ dependencies {
     implementation("androidx.room:room-runtime:$roomVersion")
     implementation("androidx.room:room-ktx:$roomVersion")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("com.razorpay:checkout:1.6.41")
     ksp("androidx.room:room-compiler:$roomVersion")
 

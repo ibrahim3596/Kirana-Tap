@@ -69,11 +69,14 @@ class MainActivity : FragmentActivity(), PaymentResultWithDataListener {
 
     override fun onPaymentSuccess(razorpayPaymentId: String?, paymentData: PaymentData?) {
         val subscriptionId = paymentData?.data?.optString("razorpay_subscription_id").orEmpty()
+        val orderId = paymentData?.orderId?.takeIf { it.isNotBlank() }
+            ?: paymentData?.data?.optString("razorpay_order_id").orEmpty()
         RazorpayCheckoutBus.emit(
             RazorpayCheckoutEvent.Success(
                 paymentId = razorpayPaymentId.orEmpty(),
                 subscriptionId = subscriptionId,
                 signature = paymentData?.signature.orEmpty(),
+                orderId = orderId,
             )
         )
     }

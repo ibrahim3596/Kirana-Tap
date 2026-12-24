@@ -56,6 +56,7 @@ import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Scale
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
@@ -871,7 +872,9 @@ fun SettingsPage(
     onBack: () -> Unit,
     onShopProfile: () -> Unit,
     onTutorial: () -> Unit,
-    onNotify: (String) -> Unit = {}
+    onNotify: (String) -> Unit = {},
+    initialOpenPlan: Boolean = false,
+    onConsumedOpenPlan: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -889,21 +892,43 @@ fun SettingsPage(
     val evaluation = cloudState?.entitlement()
         ?: com.retailpos.app.domain.SubscriptionPolicy.evaluate(null, System.currentTimeMillis())
     val activePlanLabel = when (cloudState?.subscription?.planCode) {
-        com.retailpos.app.domain.SubscriptionPlan.Annual1999.code -> "Annual · Active"
-        com.retailpos.app.domain.SubscriptionPlan.Monthly199.code -> "Monthly · Active"
+        com.retailpos.app.domain.SubscriptionPlan.SoloAnnual999.code -> "Solo · Annual"
+        com.retailpos.app.domain.SubscriptionPlan.SoloMonthly99.code -> "Solo · 30d"
+        com.retailpos.app.domain.SubscriptionPlan.Annual1999.code -> "Family · Annual"
+        com.retailpos.app.domain.SubscriptionPlan.Monthly199.code -> "Family · 30d"
         else -> "Active"
     }
     val (planBadge, planTone) = when (evaluation.state) {
         com.retailpos.app.domain.EntitlementState.Trial -> "Trial · ${evaluation.daysRemaining}d left" to TagTone.Neutral
         com.retailpos.app.domain.EntitlementState.Active -> activePlanLabel to TagTone.Success
-        com.retailpos.app.domain.EntitlementState.GracePeriod -> "Grace Period" to TagTone.Warning
-        com.retailpos.app.domain.EntitlementState.SoftExpired -> "Sync Paused" to TagTone.Danger
+        com.retailpos.app.domain.EntitlementState.GracePeriod -> "Grace · ${evaluation.daysRemaining}d" to TagTone.Warning
+        com.retailpos.app.domain.EntitlementState.SoftExpired -> "Free (15/day)" to TagTone.Danger
     }
+    val effectiveTrialEndMs = remember(cloudState?.subscription?.trialEndsAtEpochMs, cloudState?.localTrialStartedAtEpochMs) {
+        val localEnd = cloudState?.localTrialStartedAtEpochMs?.plus(com.retailpos.app.domain.SubscriptionPolicy.DEFAULT_TRIAL_MS)
+        val serverEnd = cloudState?.subscription?.trialEndsAtEpochMs
+        when {
+            localEnd != null && serverEnd != null -> minOf(localEnd, serverEnd)
+            serverEnd != null -> serverEnd
+            else -> localEnd
+        }
+    }
+    val planSubtitle = buildPlanSummarySubtitle(
+        eval = evaluation,
+        trialEndEpochMs = effectiveTrialEndMs,
+        periodEndEpochMs = cloudState?.subscription?.currentPeriodEndEpochMs,
+    )
 
     var isSyncing by remember { mutableStateOf(false) }
     var checkoutLoadingPlan by remember { mutableStateOf<String?>(null) }
 
     var activeSheet by remember { mutableStateOf<SettingsSheet?>(null) }
+    LaunchedEffect(initialOpenPlan) {
+        if (initialOpenPlan) {
+            activeSheet = SettingsSheet.Plan
+            onConsumedOpenPlan()
+        }
+    }
     var cloudBannerMessage by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     var noticeTitle by remember { mutableStateOf("Notice") }
@@ -1002,7 +1027,30 @@ fun SettingsPage(
                         when (val res = coordinator.startSubscriptionCheckout(planCode)) {
                             is com.retailpos.app.cloud.CloudResult.Success<*> -> {
                                 val checkout = res.value as com.retailpos.app.cloud.SubscriptionCheckoutResponse
+                                val planMeta = com.retailpos.app.domain.SubscriptionPlan.fromCode(checkout.planCode)
                                 val activity = context as? android.app.Activity
+                                if (activity != null && checkout.keyId.isNotBlank() && checkout.orderId.isNotBlank()) {
+                                    val openedNative = runCatching {
+                                        val rzp = com.razorpay.Checkout()
+                                        rzp.setKeyID(checkout.keyId)
+                                        val options = org.json.JSONObject().apply {
+                                            put("order_id", checkout.orderId)
+                                            put("amount", if (checkout.amountPaise > 0L) checkout.amountPaise else planMeta.pricePaise)
+                                            put("currency", checkout.currency.ifBlank { "INR" })
+                                            put("name", "KiranaTap")
+                                            put("description", "${planMeta.label} (${planMeta.intervalLabel}) · Prepaid")
+                                            put("theme.color", "#057A55")
+                                            val prefill = org.json.JSONObject().apply {
+                                                if (cloudState.session.email.isNotBlank()) put("email", cloudState.session.email)
+                                                if (cloudState.session.phone.isNotBlank()) put("contact", cloudState.session.phone)
+                                            }
+                                            if (prefill.length() > 0) put("prefill", prefill)
+                                        }
+                                        rzp.open(activity, options)
+                                        true
+                                    }.getOrDefault(false)
+                                    if (openedNative) return@launch
+                                }
                                 if (activity != null && checkout.keyId.isNotBlank() && checkout.subscriptionId.isNotBlank()) {
                                     val openedNative = runCatching {
                                         val rzp = com.razorpay.Checkout()
@@ -1010,10 +1058,7 @@ fun SettingsPage(
                                         val options = org.json.JSONObject().apply {
                                             put("subscription_id", checkout.subscriptionId)
                                             put("name", "KiranaTap")
-                                            put(
-                                                "description",
-                                                if (checkout.planCode == "annual_1999") "Shop Annual (₹1,999/yr)" else "Shop Standard (₹199/mo)"
-                                            )
+                                            put("description", "${planMeta.label} (${planMeta.intervalLabel})")
                                             put("theme.color", "#057A55")
                                             val prefill = org.json.JSONObject().apply {
                                                 if (cloudState.session.email.isNotBlank()) put("email", cloudState.session.email)
@@ -1066,11 +1111,12 @@ fun SettingsPage(
                         subscriptionId = event.subscriptionId,
                         paymentId = event.paymentId,
                         signature = event.signature,
+                        orderId = event.orderId,
                     )
                     if (verifyRes is com.retailpos.app.cloud.CloudResult.Success) {
                         if (activeSheet == SettingsSheet.Plan) activeSheet = null
-                        noticeTitle = "Subscription active!"
-                        notice = "Your KiranaTap cloud plan is now active and synced."
+                        noticeTitle = "Pass activated!"
+                        notice = "Your KiranaTap prepaid pass is now active with no auto-debit."
                     } else if (verifyRes is com.retailpos.app.cloud.CloudResult.Error) {
                         noticeTitle = "Verification pending"
                         notice = verifyRes.message
@@ -1197,13 +1243,21 @@ fun SettingsPage(
         }
 
         // Group 1 — Billing & Plan
+        evaluation.bannerText?.let { bannerText ->
+            SubscriptionStatusBanner(
+                text = bannerText,
+                isUrgent = evaluation.state == com.retailpos.app.domain.EntitlementState.SoftExpired,
+                ctaLabel = if (evaluation.state == com.retailpos.app.domain.EntitlementState.Trial) "Upgrade" else "Renew",
+                onAction = { activeSheet = SettingsSheet.Plan },
+            )
+        }
         SectionTitle("Billing & Plan")
         SettingsGroupCard {
             SettingsMenuRow(
                 icon = Icons.Rounded.WorkspacePremium,
                 iconTint = marigoldAccent,
                 title = "KiranaTap Plan",
-                subtitle = "₹199/mo or ₹1,999/yr · ₹0 UPI fee",
+                subtitle = planSubtitle,
                 badge = planBadge,
                 badgeTone = planTone,
                 onClick = { activeSheet = SettingsSheet.Plan },
@@ -1318,13 +1372,48 @@ fun SettingsPage(
         when (activeSheet) {
             SettingsSheet.Plan -> {
                 val isActive = evaluation.state == com.retailpos.app.domain.EntitlementState.Active
-                val activePlanCode = cloudState?.subscription?.planCode
-                val isAnnualActive = isActive && activePlanCode == "annual_1999"
-                val isMonthlyActive = isActive && activePlanCode == "monthly_199"
-                val expiryLabel = formatExpiryDate(
-                    cloudState?.subscription?.currentPeriodEndEpochMs
-                        ?: cloudState?.subscription?.trialEndsAtEpochMs
+                val activePlan = evaluation.activeTier
+                val defaultFamily = isLinked || (isActive && activePlan.isFamilyTier)
+                var selectedTierIndex by remember(activeSheet, defaultFamily) {
+                    mutableStateOf(if (defaultFamily) 1 else 0)
+                }
+                val isFamilySelected = selectedTierIndex == 1
+                val annualCode = if (isFamilySelected) {
+                    com.retailpos.app.domain.SubscriptionPlan.Annual1999.code
+                } else {
+                    com.retailpos.app.domain.SubscriptionPlan.SoloAnnual999.code
+                }
+                val monthlyCode = if (isFamilySelected) {
+                    com.retailpos.app.domain.SubscriptionPlan.Monthly199.code
+                } else {
+                    com.retailpos.app.domain.SubscriptionPlan.SoloMonthly99.code
+                }
+                val isAnnualSameTierActive = isActive && activePlan.isFamilyTier == isFamilySelected &&
+                    (activePlan.code == com.retailpos.app.domain.SubscriptionPlan.Annual1999.code ||
+                        activePlan.code == com.retailpos.app.domain.SubscriptionPlan.SoloAnnual999.code)
+                val isMonthlySameTierActive = isActive && activePlan.isFamilyTier == isFamilySelected &&
+                    (activePlan.code == com.retailpos.app.domain.SubscriptionPlan.Monthly199.code ||
+                        activePlan.code == com.retailpos.app.domain.SubscriptionPlan.SoloMonthly99.code)
+                val expiryLabel = formatShortPlanDate(
+                    cloudState?.subscription?.currentPeriodEndEpochMs ?: effectiveTrialEndMs
                 )?.let { "Valid until $it" } ?: "${evaluation.daysRemaining}d remaining"
+                val features = if (isFamilySelected) {
+                    listOf(
+                        "Everything in Solo Pro",
+                        "Real-time cloud sync across family phones",
+                        "Invite family members with equal access",
+                        "Automatic multi-device backup",
+                    )
+                } else {
+                    listOf(
+                        "Unlimited daily bills & Smart Scan",
+                        "Bluetooth thermal & PDF receipt printing",
+                        "Profit analytics & CSV exports",
+                        "Encrypted local phone backup",
+                    )
+                }
+                var refreshingPlan by remember { mutableStateOf(false) }
+
                 ModalBottomSheet(
                     onDismissRequest = { activeSheet = null },
                     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -1332,85 +1421,180 @@ fun SettingsPage(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .navigationBarsPadding()
                             .padding(horizontal = RetailSpacing.screenHorizontal)
-                            .padding(bottom = 28.dp)
+                            .padding(bottom = 24.dp)
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
+                        // Header + Trial Progress or Active Summary
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("KiranaTap Plan", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Text(
+                                "KiranaTap Plan",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                            )
                             StatusTag(planBadge, planTone)
                         }
-                        evaluation.bannerText?.let { banner ->
-                            InfoBanner(banner)
-                        }
-                        if (!isAnnualActive) {
-                            SurfaceCard {
+
+                        if (evaluation.state == com.retailpos.app.domain.EntitlementState.Trial) {
+                            val dayNum = evaluation.trialDayNumber ?: (15 - evaluation.daysRemaining + 1).coerceIn(1, 15)
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        "Day $dayNum of 15",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Text(
+                                        formatDayMonth(effectiveTrialEndMs)?.let { "Ends $it" } ?: "${evaluation.daysRemaining}d left",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                LinearProgressIndicator(
+                                    progress = { (dayNum / 15f).coerceIn(0.05f, 1f) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(CircleShape),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                )
+                            }
+                        } else if (isActive) {
+                            Text(
+                                "${activePlan.label} · $expiryLabel",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            evaluation.bannerText?.let { banner ->
+                                InfoBanner(banner)
+                            }
+                        }
+
+                        // Solo Pro vs Family Pro 2-segment toggle
+                        SegmentedPillBar(
+                            labels = listOf("Solo (1 phone)", "Family (Multi-device)"),
+                            selectedIndex = selectedTierIndex,
+                            onSelect = { selectedTierIndex = it },
+                        )
+
+                        // Concise 4-bullet feature checklist
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            features.forEach { feature ->
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text("Shop Standard", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                        Text("Multi-device cloud sync & family access", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                    Text("₹199/mo", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
-                                }
-                                Spacer(Modifier.height(8.dp))
-                                if (isMonthlyActive) {
-                                    StatusTag("Current plan · $expiryLabel", TagTone.Success)
-                                } else {
-                                    OutlinedButton(
-                                        onClick = { startPlanCheckout("monthly_199") },
-                                        enabled = checkoutLoadingPlan == null,
-                                        modifier = Modifier.fillMaxWidth().heightIn(min = RetailSpacing.actionHeight),
-                                        shape = RoundedCornerShape(RetailRadii.field),
-                                    ) {
-                                        if (checkoutLoadingPlan == "monthly_199") {
-                                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                            Spacer(Modifier.width(8.dp))
-                                            Text("Opening checkout…", fontWeight = FontWeight.SemiBold)
-                                        } else {
-                                            Text("₹199/month", fontWeight = FontWeight.SemiBold)
-                                        }
-                                    }
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircle,
+                                        contentDescription = null,
+                                        tint = emeraldAccent,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        feature,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
                                 }
                             }
                         }
-                        SurfaceCard {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+
+                        // Annual Prepaid Card (Hero)
+                        val annualSaveLabel = if (isFamilySelected) "Best Value · Save ₹389" else "Best Value · Save ₹189"
+                        val annualPriceLabel = if (isFamilySelected) "₹1,999/yr" else "₹999/yr"
+                        val annualPerDay = if (isFamilySelected) "₹5.50/day" else "₹2.75/day"
+                        val annualCta = if (isAnnualSameTierActive) {
+                            "Extend +1 Year"
+                        } else if (isFamilySelected) {
+                            "Pay ₹1,999 for 1 Year"
+                        } else {
+                            "Pay ₹999 for 1 Year"
+                        }
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(RetailRadii.card),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f),
+                            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Text("Shop Annual", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                        StatusTag("Save ₹389", TagTone.Success)
+                                // Stacked badge above title (safe at 1.3x font scale)
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Star,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(13.dp),
+                                        )
+                                        Text(
+                                            annualSaveLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
                                     }
-                                    Text("Best value · 2 months free", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                Text("₹1,999/yr", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            if (isAnnualActive) {
-                                StatusTag("Current plan · $expiryLabel", TagTone.Success)
-                            } else {
-                                val annualCta = if (isMonthlyActive) "Upgrade to Annual · Save ₹389" else "₹1,999/year"
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.Bottom,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            if (isFamilySelected) "Family Pro · 1 Year" else "Solo Pro · 1 Year",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        Text(
+                                            "$annualPerDay · One-time UPI",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Text(
+                                        annualPriceLabel,
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
                                 Button(
-                                    onClick = { startPlanCheckout("annual_1999") },
+                                    onClick = { startPlanCheckout(annualCode) },
                                     enabled = checkoutLoadingPlan == null,
-                                    modifier = Modifier.fillMaxWidth().heightIn(min = RetailSpacing.actionHeight),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = RetailSpacing.actionHeight),
                                     shape = RoundedCornerShape(RetailRadii.field),
                                 ) {
-                                    if (checkoutLoadingPlan == "annual_1999") {
+                                    if (checkoutLoadingPlan == annualCode) {
                                         CircularProgressIndicator(
-                                            modifier = Modifier.size(16.dp),
+                                            modifier = Modifier
+                                                .size(16.dp)
+                                                .semantics { contentDescription = "Opening Razorpay checkout" },
                                             strokeWidth = 2.dp,
                                             color = MaterialTheme.colorScheme.onPrimary,
                                         )
@@ -1422,13 +1606,122 @@ fun SettingsPage(
                                 }
                             }
                         }
+
+                        // 30-Day Prepaid Card (Secondary)
+                        val monthlyPriceLabel = if (isFamilySelected) "₹199" else "₹99"
+                        val monthlyCta = if (isMonthlySameTierActive) {
+                            "Extend +30 Days"
+                        } else if (isFamilySelected) {
+                            "Pay ₹199 for 30 Days"
+                        } else {
+                            "Pay ₹99 for 30 Days"
+                        }
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(RetailRadii.card),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.Bottom,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            "30-Day Pass",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        Text(
+                                            "One-time UPI · No auto-debit",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Text(
+                                        monthlyPriceLabel,
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = { startPlanCheckout(monthlyCode) },
+                                    enabled = checkoutLoadingPlan == null,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = RetailSpacing.actionHeight),
+                                    shape = RoundedCornerShape(RetailRadii.field),
+                                ) {
+                                    if (checkoutLoadingPlan == monthlyCode) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier
+                                                .size(16.dp)
+                                                .semantics { contentDescription = "Opening Razorpay checkout" },
+                                            strokeWidth = 2.dp,
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Opening checkout…", fontWeight = FontWeight.SemiBold)
+                                    } else {
+                                        Text(monthlyCta, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+                        }
+
+                        if (!isSignedIn || !isLinked) {
+                            Text(
+                                "Sign in with Phone or Google to activate & protect your pass.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Medium,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+
+                        // Trust footer + Refresh status
                         Text(
-                            "₹0 commission on customer UPI sales. Offline billing is never locked.",
+                            "No auto-debit · Final price, no hidden fees · Your shop data & Khata are always yours · ₹0 UPI commission",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth(),
                         )
+                        if (coordinator != null && isSignedIn && isLinked) {
+                            TextButton(
+                                onClick = {
+                                    if (refreshingPlan) return@TextButton
+                                    refreshingPlan = true
+                                    coroutineScope.launch {
+                                        try {
+                                            coordinator.refreshSubscription()
+                                            onNotify("Plan status refreshed.")
+                                        } finally {
+                                            refreshingPlan = false
+                                        }
+                                    }
+                                },
+                                enabled = !refreshingPlan,
+                                modifier = Modifier.align(Alignment.CenterHorizontally),
+                            ) {
+                                if (refreshingPlan) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier
+                                            .size(14.dp)
+                                            .semantics { contentDescription = "Refreshing plan status" },
+                                        strokeWidth = 2.dp,
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                }
+                                Text("Refresh status")
+                            }
+                        }
                     }
                 }
             }
@@ -3573,12 +3866,22 @@ fun ReceiptPage(
     billId: String,
     onBack: () -> Unit,
     onReturn: () -> Unit,
-    onNotify: (String) -> Unit = {}
+    onNotify: (String) -> Unit = {},
+    onOpenPlans: () -> Unit = {},
 ) {
     val bill = store.bill(billId)
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val printerConfig = remember(context) { BluetoothThermalPrinterHelper.loadConfig(context) }
+    val receiptCoordinator = remember(store.isPrototypePreview, context) {
+        if (store.isPrototypePreview) null
+        else com.retailpos.app.cloud.CloudSyncCoordinator.getInstance(context)
+    }
+    val receiptCloudState = receiptCoordinator?.state?.collectAsState()?.value
+    val receiptEval = if (store.isPrototypePreview) null else receiptCloudState?.entitlement()
+    val canSharePdfBill = receiptEval?.canSharePdfBill ?: true
+    val canUseThermalPrinter = receiptEval?.canUseThermalPrinter ?: true
+    var receiptUpgradePrompt by remember { mutableStateOf<ProLockPrompt?>(null) }
     var printerBusy by remember { mutableStateOf(false) }
     var shareConfirmText by remember { mutableStateOf<String?>(null) }
 
@@ -3734,6 +4037,13 @@ fun ReceiptPage(
                     )
                 }
                 SecondaryAction("Print", Modifier.weight(1f)) {
+                    if (!canSharePdfBill) {
+                        receiptUpgradePrompt = ProLockPrompt(
+                            title = "PDF & system print paused",
+                            message = "PDF bill sharing and system printing require an active Solo Pro or Family Pro pass. Plain-text WhatsApp sharing stays unlocked forever.",
+                        )
+                        return@SecondaryAction
+                    }
                     val started = ReceiptPrintHelper.printReceipt(
                         context = context,
                         shopName = store.shopName,
@@ -3753,6 +4063,13 @@ fun ReceiptPage(
                 Modifier.fillMaxWidth(),
             ) {
                 if (printerBusy) return@SecondaryAction
+                if (!canUseThermalPrinter) {
+                    receiptUpgradePrompt = ProLockPrompt(
+                        title = "Thermal printing paused",
+                        message = "Bluetooth thermal printing requires an active Solo Pro or Family Pro pass. Renew anytime with a one-time UPI payment.",
+                    )
+                    return@SecondaryAction
+                }
                 val activeConfig = BluetoothThermalPrinterHelper.loadConfig(context)
                 if (!activeConfig.isConfigured) {
                     onNotify("Pair and select a Bluetooth thermal printer in Settings first.")
@@ -3789,6 +4106,13 @@ fun ReceiptPage(
             if (store.isPrototypePreview) {
                 InfoBanner("This is a temporary demo receipt, not a saved financial record.")
             }
+        }
+        if (receiptUpgradePrompt != null) {
+            ProUpgradeDialog(
+                prompt = receiptUpgradePrompt!!,
+                onDismiss = { receiptUpgradePrompt = null },
+                onViewPlans = onOpenPlans,
+            )
         }
         if (shareConfirmText != null && bill != null) {
             val message = shareConfirmText.orEmpty()

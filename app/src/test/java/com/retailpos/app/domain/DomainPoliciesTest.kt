@@ -179,10 +179,41 @@ class DomainPoliciesTest {
             now
         )
         assertEquals(EntitlementState.Trial, trialOk.state)
-        assertTrue(trialOk.canUseCloudSync && trialOk.canExportCsv && trialOk.canUseOfflineBilling)
+        assertTrue(trialOk.canUseCloudSync && trialOk.canExportCsv && trialOk.canSharePdfBill && trialOk.canViewProfitAnalytics)
+        assertTrue(trialOk.canUseSmartScan && trialOk.canUseThermalPrinter && trialOk.canUseOfflineBilling)
+        assertNull(trialOk.dailyBillLimit)
         assertNull(trialOk.bannerText)
 
-        val active = SubscriptionPolicy.evaluate(
+        // Solo Pro unlocks billing, scan, thermal, CSV, PDF, analytics — keeps cloud sync false.
+        val soloActive = SubscriptionPolicy.evaluate(
+            SubscriptionSnapshot(
+                planCode = SubscriptionPlan.SoloMonthly99.code,
+                status = "active",
+                currentPeriodEndEpochMs = now + 20 * dayMs
+            ),
+            now
+        )
+        assertEquals(EntitlementState.Active, soloActive.state)
+        assertEquals(SubscriptionPlan.SoloMonthly99, soloActive.activeTier)
+        assertFalse(soloActive.canUseCloudSync)
+        assertTrue(soloActive.canExportCsv && soloActive.canSharePdfBill && soloActive.canViewProfitAnalytics)
+        assertTrue(soloActive.canUseSmartScan && soloActive.canUseThermalPrinter && soloActive.canUseOfflineBilling)
+        assertNull(soloActive.dailyBillLimit)
+
+        val soloAnnual = SubscriptionPolicy.evaluate(
+            SubscriptionSnapshot(
+                planCode = SubscriptionPlan.SoloAnnual999.code,
+                status = "active",
+                currentPeriodEndEpochMs = now + 300 * dayMs
+            ),
+            now
+        )
+        assertEquals(EntitlementState.Active, soloAnnual.state)
+        assertFalse(soloAnnual.canUseCloudSync)
+        assertTrue(soloAnnual.canExportCsv)
+
+        // Family Pro unlocks everything including cloud sync.
+        val familyActive = SubscriptionPolicy.evaluate(
             SubscriptionSnapshot(
                 planCode = SubscriptionPlan.Monthly199.code,
                 status = "active",
@@ -190,10 +221,11 @@ class DomainPoliciesTest {
             ),
             now
         )
-        assertEquals(EntitlementState.Active, active.state)
-        assertTrue(active.canUseCloudSync && active.canExportCsv && active.canUseOfflineBilling)
-        assertNull(active.bannerText)
+        assertEquals(EntitlementState.Active, familyActive.state)
+        assertTrue(familyActive.canUseCloudSync && familyActive.canExportCsv && familyActive.canUseOfflineBilling)
+        assertNull(familyActive.bannerText)
 
+        // Grace period pauses CSV/PDF/analytics/cloud sync, keeps unlimited billing, Smart Scan, thermal.
         val grace = SubscriptionPolicy.evaluate(
             SubscriptionSnapshot(
                 planCode = SubscriptionPlan.Monthly199.code,
@@ -205,8 +237,14 @@ class DomainPoliciesTest {
         )
         assertEquals(EntitlementState.GracePeriod, grace.state)
         assertEquals(5, grace.daysRemaining)
-        assertTrue(grace.canUseCloudSync && grace.canExportCsv && grace.canUseOfflineBilling)
+        assertFalse(grace.canUseCloudSync)
+        assertFalse(grace.canExportCsv)
+        assertFalse(grace.canSharePdfBill)
+        assertFalse(grace.canViewProfitAnalytics)
+        assertTrue(grace.canUseSmartScan && grace.canUseThermalPrinter && grace.canUseOfflineBilling)
+        assertNull(grace.dailyBillLimit)
 
+        // SoftExpired caps at 15 bills/day and pauses Smart Scan + Thermal Print.
         val softExpired = SubscriptionPolicy.evaluate(
             SubscriptionSnapshot(
                 planCode = SubscriptionPlan.Monthly199.code,
@@ -219,7 +257,63 @@ class DomainPoliciesTest {
         assertEquals(EntitlementState.SoftExpired, softExpired.state)
         assertFalse(softExpired.canUseCloudSync)
         assertFalse(softExpired.canExportCsv)
+        assertFalse(softExpired.canUseSmartScan)
+        assertFalse(softExpired.canUseThermalPrinter)
+        assertEquals(15, softExpired.dailyBillLimit)
         assertTrue(softExpired.canUseOfflineBilling)
+    }
+
+    @Test
+    fun subscriptionPolicyLocalTrialCountdownAndReconciliationWorkCorrectly() {
+        val dayMs = 86_400_000L
+        val installTime = 1_760_000_000_000L
+
+        // Day 1 (just installed)
+        val day1 = SubscriptionPolicy.evaluate(null, installTime + 1_000L, localTrialStartedAtEpochMs = installTime)
+        assertEquals(EntitlementState.Trial, day1.state)
+        assertEquals(1, day1.trialDayNumber)
+        assertEquals(15, day1.daysRemaining)
+        assertNull(day1.bannerText)
+
+        // Day 3 (2 full days elapsed -> 13d remaining)
+        val day3 = SubscriptionPolicy.evaluate(null, installTime + 2 * dayMs + 3_600_000L, localTrialStartedAtEpochMs = installTime)
+        assertEquals(EntitlementState.Trial, day3.state)
+        assertEquals(3, day3.trialDayNumber)
+        assertEquals(13, day3.daysRemaining)
+
+        // Day 15 (14 full days elapsed -> 1d left, banner shown)
+        val day15 = SubscriptionPolicy.evaluate(null, installTime + 14 * dayMs + 3_600_000L, localTrialStartedAtEpochMs = installTime)
+        assertEquals(EntitlementState.Trial, day15.state)
+        assertEquals(15, day15.trialDayNumber)
+        assertEquals(1, day15.daysRemaining)
+        assertTrue(day15.bannerText != null)
+
+        // Day 16 -> Grace period (unlimited bills, CSV/Cloud paused)
+        val day16 = SubscriptionPolicy.evaluate(null, installTime + 15 * dayMs + 3_600_000L, localTrialStartedAtEpochMs = installTime)
+        assertEquals(EntitlementState.GracePeriod, day16.state)
+        assertFalse(day16.canUseCloudSync)
+        assertFalse(day16.canExportCsv)
+        assertNull(day16.dailyBillLimit)
+        assertTrue(day16.canUseSmartScan && day16.canUseThermalPrinter)
+
+        // Day 23 -> SoftExpired (15-bill cap, Smart Scan/Thermal paused)
+        val day23 = SubscriptionPolicy.evaluate(null, installTime + 22 * dayMs + 3_600_000L, localTrialStartedAtEpochMs = installTime)
+        assertEquals(EntitlementState.SoftExpired, day23.state)
+        assertEquals(15, day23.dailyBillLimit)
+        assertFalse(day23.canUseSmartScan)
+        assertFalse(day23.canUseThermalPrinter)
+
+        // Reconciling local trial vs later server trial_ends_at uses the earlier timestamp
+        val laterServerTrial = SubscriptionSnapshot(
+            status = "trial",
+            trialEndsAtEpochMs = installTime + 30 * dayMs,
+        )
+        val reconciled = SubscriptionPolicy.evaluate(
+            laterServerTrial,
+            nowEpochMs = installTime + 16 * dayMs,
+            localTrialStartedAtEpochMs = installTime,
+        )
+        assertEquals(EntitlementState.GracePeriod, reconciled.state)
     }
 
     @Test
@@ -282,8 +376,11 @@ class DomainPoliciesTest {
         val inGrace = SubscriptionPolicy.evaluate(snapshot, periodEnd + 2L * dayMs)
         assertEquals(EntitlementState.GracePeriod, inGrace.state)
         assertEquals(5, inGrace.daysRemaining)
-        assertTrue(inGrace.canUseCloudSync)
-        assertTrue(inGrace.canExportCsv)
+        assertFalse(inGrace.canUseCloudSync)
+        assertFalse(inGrace.canExportCsv)
+        assertTrue(inGrace.canUseSmartScan)
+        assertTrue(inGrace.canUseThermalPrinter)
+        assertNull(inGrace.dailyBillLimit)
         assertTrue(inGrace.canUseOfflineBilling)
 
         val expired = SubscriptionPolicy.evaluate(snapshot, graceEnd + 1L)
@@ -291,6 +388,9 @@ class DomainPoliciesTest {
         assertEquals(0, expired.daysRemaining)
         assertFalse(expired.canUseCloudSync)
         assertFalse(expired.canExportCsv)
+        assertFalse(expired.canUseSmartScan)
+        assertFalse(expired.canUseThermalPrinter)
+        assertEquals(15, expired.dailyBillLimit)
         assertTrue(expired.canUseOfflineBilling)
     }
 

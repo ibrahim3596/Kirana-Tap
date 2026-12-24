@@ -67,10 +67,13 @@ data class CloudMemberInfo(
 
 @Serializable
 data class SubscriptionCheckoutResponse(
-    val subscriptionId: String,
-    val shortUrl: String,
+    val subscriptionId: String = "",
+    val shortUrl: String = "",
     val planCode: String,
     val keyId: String = "",
+    val orderId: String = "",
+    val amountPaise: Long = 0L,
+    val currency: String = "INR",
 )
 
 sealed class CloudResult<out T> {
