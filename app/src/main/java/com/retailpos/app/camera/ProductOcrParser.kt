@@ -3,6 +3,12 @@ package com.retailpos.app.camera
 import com.retailpos.app.domain.RetailMoney
 import com.retailpos.app.domain.RetailUnits
 
+data class OcrLineBox(
+    val text: String,
+    val heightPx: Int = 0,
+    val centerYNorm: Float = 0.5f,
+)
+
 data class ParsedProductSuggestion(
     val name: String,
     val brand: String,
@@ -56,6 +62,10 @@ object ProductOcrParser {
     private val promoNoiseRegex = Regex(
         pattern = """(?i)^(?:new!?|free!?|100%\s*veg|veg|vegetarian|no\s+maida|no\s+added\s+sugar|save\s*₹?\d+.*|extra\s+\d+%.*|pack\s+of\s+\d+|combo\s+pack|offer\s+pack|family\s+pack|value\s+pack|estd\.?\s*\d{4}|since\s+\d{4})$"""
     )
+    private val currencyTokenRegex = Regex("""(?i)(?:₹|\bRS\.?|\bINR\b)""")
+    private val preservedAcronyms = setOf(
+        "MDH", "MTR", "ITC", "HUL", "HP", "LG", "TV", "UV", "GST", "MRP", "2X", "5G", "OK"
+    )
 
     private val knownBrands = listOf(
         "Amul", "Mother Dairy", "Britannia", "Parle", "Sunfeast", "ITC", "Aashirvaad",
@@ -91,10 +101,61 @@ object ProductOcrParser {
     fun parse(
         rawLines: List<String>,
         detectedBarcode: String? = null
+    ): ParsedProductSuggestion = parseBoxes(
+        boxes = rawLines.map { OcrLineBox(text = it) },
+        detectedBarcode = detectedBarcode
+    )
+
+    fun normalizeProductTitle(raw: String, packVariant: String = ""): String {
+        var title = raw.trim().replace(Regex("\\s+"), " ")
+        if (packVariant.isNotBlank()) {
+            val packPattern = Regex(
+                """(?i)[\s\-·,]*\b${Regex.escape(packVariant.trim()).replace("\\ ", "\\s*")}\s*$"""
+            )
+            val stripped = title.replace(packPattern, "").trim()
+            if (stripped.length >= 3) title = stripped
+        }
+        val letters = title.filter { it.isLetter() }
+        val isMostlyUpper = letters.length >= 4 &&
+            letters.count { it.isUpperCase() }.toFloat() / letters.length >= 0.70f
+        if (!isMostlyUpper) return title
+
+        return title.split(" ").joinToString(" ") { token ->
+            val cleanUpper = token.trim('.', ',', '-', '(', ')', '!', '/').uppercase()
+            if (cleanUpper in preservedAcronyms) {
+                token.uppercase()
+            } else {
+                token.split("-").joinToString("-") { part ->
+                    val partUpper = part.uppercase()
+                    if (partUpper in preservedAcronyms) {
+                        partUpper
+                    } else if (part.any { it.isLetter() }) {
+                        part.lowercase().replaceFirstChar { ch -> ch.titlecase() }
+                    } else {
+                        part
+                    }
+                }
+            }
+        }
+    }
+
+    private fun hasMinimumLetterRatio(line: String): Boolean {
+        val nonSpace = line.filter { !it.isWhitespace() }
+        if (nonSpace.isEmpty()) return false
+        val letters = nonSpace.count { it.isLetter() }
+        return letters.toFloat() / nonSpace.length >= 0.35f
+    }
+
+    fun parseBoxes(
+        boxes: List<OcrLineBox>,
+        detectedBarcode: String? = null
     ): ParsedProductSuggestion {
-        val cleanedLines = rawLines
-            .map { it.trim().replace(Regex("\\s+"), " ") }
-            .filter { it.length >= 2 }
+        val cleanedBoxes = boxes
+            .map { box ->
+                box.copy(text = box.text.trim().replace(Regex("\\s+"), " "))
+            }
+            .filter { it.text.length >= 2 }
+        val cleanedLines = cleanedBoxes.map { it.text }
 
         val validDetectedBarcode = detectedBarcode?.trim()?.takeIf { RetailUnits.isValidRetailBarcode(it) }
         val textBarcode = if (validDetectedBarcode == null) {
@@ -143,23 +204,46 @@ object ProductOcrParser {
             }
         }
 
-        val candidateTitleLines = cleanedLines.filter { line ->
+        val candidateIndices = cleanedBoxes.indices.filter { idx ->
+            val line = cleanedBoxes[idx].text
             !ignoredNoise.matches(line) &&
                 !promoNoiseRegex.matches(line) &&
                 !mrpRegex.containsMatchIn(line) &&
                 !expiryRegex.containsMatchIn(line) &&
                 !batchRegex.containsMatchIn(line) &&
+                hasMinimumLetterRatio(line) &&
                 line.any { it.isLetter() } &&
                 line.length in 3..48
         }
 
-        val name = candidateTitleLines
+        val hasFontHeights = cleanedBoxes.any { it.heightPx > 0 }
+        val brandIndices = if (matchedBrand != null) {
+            val brandRegex = Regex("""\b${Regex.escape(matchedBrand)}\b""", RegexOption.IGNORE_CASE)
+            cleanedBoxes.indices.filter { brandRegex.containsMatchIn(cleanedBoxes[it].text) }.toSet()
+        } else emptySet()
+
+        val rankedCandidateIndices = if (hasFontHeights) {
+            candidateIndices.sortedByDescending { idx ->
+                val box = cleanedBoxes[idx]
+                var score = box.heightPx.toFloat()
+                if (box.centerYNorm <= 0.78f) score += 20f
+                if (brandIndices.any { kotlin.math.abs(it - idx) <= 1 }) score += 12f
+                score
+            }
+        } else {
+            candidateIndices
+        }
+
+        val candidateTitleLines = rankedCandidateIndices.map { cleanedBoxes[it].text }
+
+        val rawName = candidateTitleLines
             .firstOrNull { line -> matchedBrand == null || !line.equals(matchedBrand, ignoreCase = true) }
             ?: candidateTitleLines.firstOrNull().orEmpty()
+        val name = if (rawName.isNotBlank()) normalizeProductTitle(rawName, packVariant) else ""
 
         val brand = matchedBrand ?: candidateTitleLines
             .drop(1)
-            .firstOrNull { !it.equals(name, ignoreCase = true) && it.split(' ').size <= 3 }
+            .firstOrNull { !it.equals(rawName, ignoreCase = true) && !it.equals(name, ignoreCase = true) && it.split(' ').size <= 3 }
             .orEmpty()
 
         val combinedText = "$brand $name ${cleanedLines.joinToString(" ")}".lowercase()
@@ -236,12 +320,18 @@ object ProductOcrParser {
             val paise = RetailMoney.parseRupeesToPaise(match.groupValues[1])?.takeIf { it > 0L }
             if (paise != null) return paise to 0.95f
         }
-        // Pass 3: bare Rs./₹/PRICE hit (reject unit-rate prices).
+        // Pass 3: bare Rs./₹/PRICE hit (reject unit-rate prices, years, ₹5,000+ without MRP, and 4+ digit non-currency ints).
         for (line in cleanedLines) {
             if (unitRateRegex.containsMatchIn(line)) continue
             val match = mrpRegex.find(line) ?: continue
-            val paise = RetailMoney.parseRupeesToPaise(match.groupValues[1])?.takeIf { it > 0L }
-            if (paise != null) return paise to 0.75f
+            val rawNum = match.groupValues[1]
+            val paise = RetailMoney.parseRupeesToPaise(rawNum)?.takeIf { it > 0L } ?: continue
+            val isPlainInt = !rawNum.contains('.')
+            val intVal = if (isPlainInt) rawNum.toIntOrNull() else null
+            if (intVal != null && intVal in 2020..2035) continue
+            if (paise >= 500_000L) continue
+            if (isPlainInt && rawNum.length >= 4 && !currencyTokenRegex.containsMatchIn(match.value)) continue
+            return paise to 0.75f
         }
         return null to 0f
     }
@@ -321,5 +411,161 @@ object ProductOcrParser {
             isLowConfidence = name.length < 4 || signalCount < 2,
             fieldConfidence = mergedConfidence
         )
+    }
+}
+
+/**
+ * Pure-Kotlin multi-frame consensus accumulator for zero-tap continuous scanning.
+ * Locks fields when 2 frames agree on the normalized value or 1 frame has confidence >= 0.92f.
+ */
+class CaptureAccumulator {
+    var current: ParsedProductSuggestion? = null
+        private set
+
+    private val mutableVotes = linkedMapOf<String, LinkedHashMap<String, Int>>()
+    private val mutableLocked = linkedSetOf<String>()
+
+    val fieldVotes: Map<String, Map<String, Int>>
+        get() = mutableVotes.mapValues { it.value.toMap() }
+
+    val lockedFields: Set<String>
+        get() = mutableLocked.toSet()
+
+    val hasBarcodeAndCore: Boolean
+        get() = "barcode" in mutableLocked && "name" in mutableLocked && "mrp" in mutableLocked
+
+    val hasFrontPackCore: Boolean
+        get() = "name" in mutableLocked && "mrp" in mutableLocked
+
+    fun reset() {
+        current = null
+        mutableVotes.clear()
+        mutableLocked.clear()
+    }
+
+    fun accumulate(
+        incoming: ParsedProductSuggestion,
+        userEditedFields: Set<String> = emptySet()
+    ): ParsedProductSuggestion {
+        val prev = current
+
+        fun resolveString(
+            key: String,
+            oldVal: String,
+            newVal: String,
+            isPlaceholder: Boolean = false
+        ): Pair<String, Float> {
+            val oldConf = prev?.fieldConfidence?.get(key) ?: 0f
+            val newConf = incoming.fieldConfidence[key] ?: 0f
+            if (key in userEditedFields) return oldVal to maxOf(oldConf, 1.0f)
+
+            val cleanNew = if (isPlaceholder) "" else newVal.trim()
+            if (cleanNew.isNotBlank()) {
+                val normalizedKey = cleanNew.lowercase().replace(Regex("\\s+"), " ")
+                val votes = mutableVotes.getOrPut(key) { linkedMapOf() }
+                val count = (votes[normalizedKey] ?: 0) + 1
+                votes[normalizedKey] = count
+                if (count >= 2 || newConf >= 0.92f) {
+                    mutableLocked.add(key)
+                }
+            }
+
+            if (key in mutableLocked && oldVal.isNotBlank()) {
+                return if (newConf > oldConf && cleanNew.isNotBlank()) cleanNew to newConf else oldVal to oldConf
+            }
+            return when {
+                oldVal.isBlank() && cleanNew.isNotBlank() -> cleanNew to newConf
+                cleanNew.isBlank() -> oldVal to oldConf
+                newConf > oldConf -> cleanNew to newConf
+                else -> oldVal to oldConf
+            }
+        }
+
+        val oldName = prev?.name?.takeIf { it != "Possible product name" }.orEmpty()
+        val (name, nameConf) = resolveString("name", oldName, incoming.name, isPlaceholder = incoming.name == "Possible product name")
+        val (brand, brandConf) = resolveString("brand", prev?.brand.orEmpty(), incoming.brand)
+        val (packVariant, packConf) = resolveString("packVariant", prev?.packVariant.orEmpty(), incoming.packVariant)
+        val (barcode, barcodeConf) = resolveString("barcode", prev?.barcode.orEmpty(), incoming.barcode)
+        val (category, catConf) = resolveString("category", prev?.category.orEmpty(), incoming.category)
+        val (expiryDate, expConf) = resolveString("expiryDate", prev?.expiryDate.orEmpty(), incoming.expiryDate)
+        val (batchNumber, batchConf) = resolveString("batchNumber", prev?.batchNumber.orEmpty(), incoming.batchNumber)
+
+        val oldMrp = prev?.mrpPaise
+        val oldMrpConf = prev?.fieldConfidence?.get("mrp") ?: 0f
+        val newMrp = incoming.mrpPaise
+        val newMrpConf = incoming.fieldConfidence["mrp"] ?: 0f
+        val (mrpPaise, mrpConf) = if ("mrp" in userEditedFields) {
+            oldMrp to maxOf(oldMrpConf, 1.0f)
+        } else {
+            if (newMrp != null && newMrp > 0L) {
+                val votes = mutableVotes.getOrPut("mrp") { linkedMapOf() }
+                val key = newMrp.toString()
+                val count = (votes[key] ?: 0) + 1
+                votes[key] = count
+                if (count >= 2 || newMrpConf >= 0.92f) {
+                    mutableLocked.add("mrp")
+                }
+            }
+            when {
+                "mrp" in mutableLocked && oldMrp != null ->
+                    if (newMrp != null && newMrpConf > oldMrpConf) newMrp to newMrpConf else oldMrp to oldMrpConf
+                oldMrp == null && newMrp != null -> newMrp to newMrpConf
+                newMrp == null -> oldMrp to oldMrpConf
+                newMrpConf > oldMrpConf -> newMrp to newMrpConf
+                else -> oldMrp to oldMrpConf
+            }
+        }
+
+        val mergedConf = buildMap {
+            if (nameConf > 0f) put("name", nameConf)
+            if (brandConf > 0f) put("brand", brandConf)
+            if (packConf > 0f) put("packVariant", packConf)
+            if (barcodeConf > 0f) put("barcode", barcodeConf)
+            if (mrpConf > 0f) put("mrp", mrpConf)
+            if (catConf > 0f) put("category", catConf)
+            if (expConf > 0f) put("expiryDate", expConf)
+            if (batchConf > 0f) put("batchNumber", batchConf)
+        }
+
+        val signalCount = listOf(
+            name.length >= 4,
+            brand.isNotBlank(),
+            packVariant.isNotBlank(),
+            barcode.isNotBlank(),
+            mrpPaise != null
+        ).count { it }
+
+        val updated = ParsedProductSuggestion(
+            name = name.ifBlank { "Possible product name" },
+            brand = brand,
+            packVariant = packVariant,
+            barcode = barcode,
+            mrpPaise = mrpPaise,
+            unit = prev?.unit ?: incoming.unit,
+            category = category,
+            expiryDate = expiryDate,
+            batchNumber = batchNumber,
+            confidenceLabel = when {
+                hasBarcodeAndCore -> "Locked · barcode & pack details ready"
+                barcode.isNotBlank() && signalCount >= 3 -> "High confidence · barcode & pack text detected"
+                signalCount >= 2 -> "Medium confidence · review suggested fields"
+                else -> "Low confidence · manual correction needed"
+            },
+            isLowConfidence = name.length < 4 || signalCount < 2,
+            fieldConfidence = mergedConf
+        )
+        current = updated
+        return updated
+    }
+
+    fun coachingHint(hasVerifiedCatalogHit: Boolean, existingInShop: Boolean): String = when {
+        existingInShop -> "Already in your shop"
+        hasVerifiedCatalogHit -> "Matched in catalog · ready to save"
+        hasBarcodeAndCore -> "Captured · review & save"
+        hasFrontPackCore -> "Flip to barcode side"
+        "barcode" in mutableLocked && "mrp" !in mutableLocked -> "Barcode locked · show MRP & name"
+        "barcode" in mutableLocked -> "Barcode locked · hold front of pack"
+        "name" in mutableLocked && "mrp" !in mutableLocked -> "Name locked · show MRP"
+        else -> "Point at front of pack or barcode"
     }
 }

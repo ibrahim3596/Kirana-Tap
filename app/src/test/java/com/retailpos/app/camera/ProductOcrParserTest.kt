@@ -135,4 +135,96 @@ class ProductOcrParserTest {
         assertEquals("73 g", parsed.packVariant)
         assertEquals(2_500L, parsed.mrpPaise)
     }
+
+    @Test
+    fun parseBoxesRanksLargestFontTitleAndFiltersGarbageLines() {
+        val parsed = ProductOcrParser.parseBoxes(
+            boxes = listOf(
+                OcrLineBox(text = "|| ||| ===", heightPx = 120, centerYNorm = 0.2f),
+                OcrLineBox(text = "NEW!", heightPx = 60, centerYNorm = 0.1f),
+                OcrLineBox(text = "100% VEG", heightPx = 40, centerYNorm = 0.15f),
+                OcrLineBox(text = "SAVE ₹5", heightPx = 45, centerYNorm = 0.22f),
+                OcrLineBox(text = "Small footer text", heightPx = 18, centerYNorm = 0.9f),
+                OcrLineBox(text = "Parle-G Gold Biscuits", heightPx = 92, centerYNorm = 0.4f),
+                OcrLineBox(text = "Parle", heightPx = 50, centerYNorm = 0.3f),
+                OcrLineBox(text = "Net Wt 100g", heightPx = 28, centerYNorm = 0.6f),
+                OcrLineBox(text = "MRP ₹10", heightPx = 30, centerYNorm = 0.65f),
+            )
+        )
+        assertEquals("Parle-G Gold Biscuits", parsed.name)
+        assertEquals("Parle", parsed.brand)
+        assertEquals("100 g", parsed.packVariant)
+        assertEquals(1_000L, parsed.mrpPaise)
+    }
+
+    @Test
+    fun normalizeProductTitleFormatsUppercasePreservesAcronymsAndStripsPack() {
+        assertEquals(
+            "Maggi 2-Minute Noodles",
+            ProductOcrParser.normalizeProductTitle("MAGGI 2-MINUTE NOODLES")
+        )
+        assertEquals(
+            "MDH Deggi Mirch",
+            ProductOcrParser.normalizeProductTitle("MDH DEGGI MIRCH")
+        )
+        assertEquals(
+            "Tata Salt",
+            ProductOcrParser.normalizeProductTitle("Tata Salt 1 kg", "1 kg")
+        )
+    }
+
+    @Test
+    fun passThreeBareMrpRejectsYearsAndHighUnlabeledPricesWhileExplicitMrpWorks() {
+        val yearOnly = ProductOcrParser.parse(listOf("Rice Pack", "PRICE 2026"))
+        assertEquals(null, yearOnly.mrpPaise)
+
+        val highBare = ProductOcrParser.parse(listOf("Rice Pack", "₹6000"))
+        assertEquals(null, highBare.mrpPaise)
+
+        val explicitYear = ProductOcrParser.parse(listOf("Appliance", "MRP ₹2026"))
+        assertEquals(202_600L, explicitYear.mrpPaise)
+    }
+
+    @Test
+    fun captureAccumulatorLocksOnConsensusProtectsEditsAndGeneratesCoachingHints() {
+        val acc = CaptureAccumulator()
+        val f1 = ProductOcrParser.parse(listOf("Parle-G Gold", "Net Wt 100g", "₹10"))
+        acc.accumulate(f1)
+        assertEquals(false, "name" in acc.lockedFields)
+        assertEquals("Point at front of pack or barcode", acc.coachingHint(hasVerifiedCatalogHit = false, existingInShop = false))
+
+        // Second agreeing frame locks name + mrp
+        val f2 = ProductOcrParser.parse(listOf("Parle-G Gold", "₹10"))
+        acc.accumulate(f2)
+        assertEquals(true, "name" in acc.lockedFields)
+        assertEquals(true, "mrp" in acc.lockedFields)
+        assertEquals(true, acc.hasFrontPackCore)
+        assertEquals("Flip to barcode side", acc.coachingHint(hasVerifiedCatalogHit = false, existingInShop = false))
+
+        // Blurry frame with placeholder must NOT overwrite locked name
+        val blurry = ParsedProductSuggestion(
+            name = "Possible product name",
+            brand = "",
+            packVariant = "",
+            barcode = "8901719100024",
+            mrpPaise = null,
+            unit = "pc",
+            confidenceLabel = "Low confidence",
+            isLowConfidence = true,
+            fieldConfidence = mapOf("barcode" to 1.0f)
+        )
+        val afterBarcode = acc.accumulate(blurry)
+        assertEquals("Parle-G Gold", afterBarcode.name)
+        assertEquals(true, "barcode" in acc.lockedFields)
+        assertEquals(true, acc.hasBarcodeAndCore)
+        assertEquals("Captured · review & save", acc.coachingHint(hasVerifiedCatalogHit = false, existingInShop = false))
+
+        // User-edited field must never be overwritten
+        val overwrite = acc.accumulate(
+            ProductOcrParser.parse(listOf("Different Name", "MRP ₹99")),
+            userEditedFields = setOf("name", "mrp")
+        )
+        assertEquals("Parle-G Gold", overwrite.name)
+        assertEquals(1_000L, overwrite.mrpPaise)
+    }
 }
