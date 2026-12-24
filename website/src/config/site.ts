@@ -2,6 +2,7 @@ export const SITE = {
   name: 'KiranaTap',
   fullTitle: 'KiranaTap: POS, Bill & Khata',
   packageId: 'com.retailpos.app',
+  siteUrl: (import.meta.env.VITE_SITE_URL as string | undefined)?.trim() || 'https://kiranatap.vercel.app',
   tagline: 'Fast billing, stock, and customer khata for Indian kirana shops.',
   playStoreUrl: 'https://play.google.com/store/apps/details?id=com.retailpos.app',
   supportEmail: 'support@kiranatap.com',
@@ -149,6 +150,8 @@ export const FAQ_ITEMS: FaqItem[] = [
 
 export type RoutePath =
   | '/'
+  | '/pricing'
+  | '/contact'
   | '/manage-plan'
   | '/privacy'
   | '/terms'
@@ -160,6 +163,16 @@ export const ROUTE_META: Record<RoutePath, { title: string; description: string 
     title: 'KiranaTap — Fast Billing, Stock & Khata for Indian Kirana Shops',
     description:
       'Offline-first Android billing, camera Smart Scan, customer Udhaar khata, 58mm/80mm Bluetooth thermal printing, and prepaid UPI passes with zero AutoPay.',
+  },
+  '/pricing': {
+    title: 'Pricing & Prepaid UPI Passes — KiranaTap',
+    description:
+      'Compare KiranaTap Solo Pro (₹99/30 days, ₹999/year) and Family Pro (₹199/30 days, ₹1,999/year) prepaid UPI passes with zero AutoPay.',
+  },
+  '/contact': {
+    title: 'Contact & Billing Support — KiranaTap',
+    description:
+      'Reach KiranaTap support for Android setup, thermal printer help, or Razorpay UPI pass billing queries.',
   },
   '/manage-plan': {
     title: 'Manage & Renew Pass — KiranaTap',

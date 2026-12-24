@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://kiranatap.com/sitemap.xml
+Sitemap: https://kiranatap.vercel.app/sitemap.xml

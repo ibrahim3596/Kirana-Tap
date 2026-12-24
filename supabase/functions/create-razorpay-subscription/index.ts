@@ -107,6 +107,7 @@ Deno.serve(async (req: Request) => {
         Authorization: `Basic ${basicAuth}`,
         "Content-Type": "application/json",
       },
+      signal: AbortSignal.timeout(10_000),
       body: JSON.stringify({
         amount: plan.amountPaise,
         currency: "INR",

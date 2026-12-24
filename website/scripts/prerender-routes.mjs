@@ -6,6 +6,34 @@ const baseHtml = fs.readFileSync(path.join(distDir, 'index.html'), 'utf-8');
 
 const ROUTES = [
   {
+    slug: 'pricing',
+    title: 'Pricing & Prepaid UPI Passes — KiranaTap',
+    description:
+      'Compare KiranaTap Solo Pro (₹99/30 days, ₹999/year) and Family Pro (₹199/30 days, ₹1,999/year) prepaid UPI passes with zero AutoPay.',
+    noscriptHtml: `
+      <main style="max-width:760px;margin:40px auto;padding:0 20px;font-family:system-ui,sans-serif;line-height:1.6;color:#14181F">
+        <h1>KiranaTap Prepaid UPI Pass Pricing</h1>
+        <p>Start with a 15-day full Family Pro free trial (no card or UPI required), followed by a 7-day grace period and a permanent free tier (15 bills/day).</p>
+        <ul>
+          <li><strong>Solo Pro (1 phone):</strong> ₹99 for 30 days, or ₹999 for 1 year (365 days).</li>
+          <li><strong>Family Pro (multi-phone cloud sync):</strong> ₹199 for 30 days, or ₹1,999 for 1 year (365 days).</li>
+        </ul>
+        <p>All passes are prepaid one-time UPI payments via Razorpay with zero AutoPay.</p>
+      </main>`,
+  },
+  {
+    slug: 'contact',
+    title: 'Contact & Billing Support — KiranaTap',
+    description:
+      'Reach KiranaTap support for Android setup, thermal printer help, or Razorpay UPI pass billing queries.',
+    noscriptHtml: `
+      <main style="max-width:760px;margin:40px auto;padding:0 20px;font-family:system-ui,sans-serif;line-height:1.6;color:#14181F">
+        <h1>Contact KiranaTap Support</h1>
+        <p>Email: <a href="mailto:support@kiranatap.com">support@kiranatap.com</a></p>
+        <p>Location: Hyderabad, Telangana, India · Response time: Within 24 to 48 business hours.</p>
+      </main>`,
+  },
+  {
     slug: 'manage-plan',
     title: 'Manage & Renew Pass — KiranaTap',
     description:
@@ -74,7 +102,7 @@ function escapeHtmlAttr(value) {
 }
 
 for (const route of ROUTES) {
-  const url = `https://kiranatap.com/${route.slug}`;
+  const url = `https://kiranatap.vercel.app/${route.slug}`;
   let html = baseHtml;
 
   html = html.replace(/<title>[\s\S]*?<\/title>/, `<title>${route.title}</title>`);

@@ -43,8 +43,6 @@ Deno.serve(async (req: Request) => {
   const admin = createClient(supabaseUrl, serviceRoleKey);
 
   // --- Path A: Prepaid One-Time Razorpay Orders (Subscriptions v2) ---
-  // Recovers pass activation automatically if the customer's browser or phone drops
-  // right after paying UPI/card before verify-razorpay-subscription completes.
   if (eventType === "order.paid" || eventType === "payment.captured") {
     const orderEntity = (eventPayload?.order as Record<string, unknown> | undefined)?.entity as
       | Record<string, unknown>
@@ -63,9 +61,13 @@ Deno.serve(async (req: Request) => {
     const resolvedPlan = String(notes?.plan_code ?? "").trim();
     const planSpec = PLAN_CATALOG[resolvedPlan];
 
-    // Ignore non-KiranaTap or legacy subscription payment.captured events lacking prepaid notes.
     if (!paymentId || !orderId || !UUID_REGEX.test(shopId) || !planSpec) {
       return json({ ok: true, ignored: "missing_prepaid_order_metadata" });
+    }
+
+    const currency = String(paymentEntity?.currency ?? orderEntity?.currency ?? "").trim().toUpperCase();
+    if (currency !== "INR") {
+      return json({ ok: true, ignored: "unsupported_currency" });
     }
 
     const paidAmount = Number(paymentEntity?.amount ?? orderEntity?.amount_paid ?? orderEntity?.amount);
@@ -74,71 +76,20 @@ Deno.serve(async (req: Request) => {
       return json({ ok: true, ignored: "amount_mismatch" });
     }
 
-    // Atomic idempotency claim shared with verify-razorpay-subscription.
-    const { error: claimErr } = await admin.from("applied_razorpay_payments").insert({
-      payment_id: paymentId,
-      order_id: orderId,
-      shop_id: shopId,
-      plan_code: resolvedPlan,
-      amount_paise: planSpec.amountPaise,
-      source: "webhook",
+    const { data: rpcRows, error: rpcErr } = await admin.rpc("apply_razorpay_prepaid_payment", {
+      p_payment_id: paymentId,
+      p_order_id: orderId,
+      p_shop_id: shopId,
+      p_plan_code: resolvedPlan,
+      p_amount_paise: planSpec.amountPaise,
+      p_duration_days: planSpec.durationDays,
+      p_source: "webhook",
+      p_event_id: eventId || null,
+      p_event_created_at: eventCreatedAtIso,
     });
 
-    if (claimErr) {
-      if (claimErr.code === "23505") {
-        return json({ ok: true, duplicate: true });
-      }
-      console.error("Failed to claim webhook payment idempotency", claimErr);
-      return json({ error: "Payment idempotency claim failed" }, 500);
-    }
-
-    const { data: existingSub, error: subErr } = await admin
-      .from("shop_subscriptions")
-      .select("shop_id, plan_code, status, current_period_end, last_webhook_created_at")
-      .eq("shop_id", shopId)
-      .maybeSingle();
-
-    if (subErr) {
-      console.error("Failed to read subscription row in order webhook", subErr);
-      await admin.from("applied_razorpay_payments").delete().eq("payment_id", paymentId);
-      return json({ error: "Subscription lookup failed" }, 500);
-    }
-
-    const nowMs = Date.now();
-    const existingEndMs = existingSub?.current_period_end ? Date.parse(existingSub.current_period_end) : 0;
-    const hasActivePaidPeriod =
-      existingSub?.status === "active" && Number.isFinite(existingEndMs) && existingEndMs > nowMs;
-    const baseMs = hasActivePaidPeriod ? existingEndMs : nowMs;
-    const newPeriodEndMs = baseMs + planSpec.durationDays * DAY_MS;
-    const graceUntilMs = newPeriodEndMs + GRACE_MS;
-
-    // Never downgrade an active Family Pro shop to Solo Pro on webhook activation.
-    const existingSpec = PLAN_CATALOG[String(existingSub?.plan_code ?? "")];
-    const effectivePlan =
-      hasActivePaidPeriod && existingSpec?.tier === "family" && planSpec.tier === "solo"
-        ? String(existingSub!.plan_code)
-        : resolvedPlan;
-
-    const { error: upsertErr } = await admin
-      .from("shop_subscriptions")
-      .upsert(
-        {
-          shop_id: shopId,
-          plan_code: effectivePlan,
-          status: "active",
-          current_period_end: new Date(newPeriodEndMs).toISOString(),
-          grace_until: new Date(graceUntilMs).toISOString(),
-          last_payment_id: paymentId,
-          last_webhook_event_id: eventId || null,
-          last_webhook_created_at: eventCreatedAtIso ?? existingSub?.last_webhook_created_at ?? null,
-          updated_at: new Date(nowMs).toISOString(),
-        },
-        { onConflict: "shop_id" },
-      );
-
-    if (upsertErr) {
-      console.error("Failed to update subscription from prepaid order webhook", upsertErr);
-      await admin.from("applied_razorpay_payments").delete().eq("payment_id", paymentId);
+    if (rpcErr) {
+      console.error("Failed to apply prepaid order webhook atomically", rpcErr);
       return json({ error: "Failed to update subscription" }, 500);
     }
 
@@ -154,7 +105,8 @@ Deno.serve(async (req: Request) => {
       }
     }
 
-    return json({ ok: true, activated_order: orderId });
+    const resultRow = Array.isArray(rpcRows) ? rpcRows[0] : rpcRows;
+    return json({ ok: true, duplicate: resultRow?.applied === false, activated_order: orderId });
   }
 
   // --- Path B: Legacy Razorpay Subscription events ---
@@ -168,7 +120,7 @@ Deno.serve(async (req: Request) => {
 
   const { data: bySubId, error: lookupErr } = await admin
     .from("shop_subscriptions")
-    .select("shop_id, plan_code, current_period_end, razorpay_subscription_id, last_webhook_event_id, last_webhook_created_at")
+    .select("shop_id, plan_code, status, current_period_end, razorpay_subscription_id, last_webhook_event_id, last_webhook_created_at")
     .eq("razorpay_subscription_id", subId)
     .maybeSingle();
 
@@ -188,7 +140,7 @@ Deno.serve(async (req: Request) => {
     }
     const { data: byShopId, error: shopLookupErr } = await admin
       .from("shop_subscriptions")
-      .select("shop_id, plan_code, current_period_end, razorpay_subscription_id, last_webhook_event_id, last_webhook_created_at")
+      .select("shop_id, plan_code, status, current_period_end, razorpay_subscription_id, last_webhook_event_id, last_webhook_created_at")
       .eq("shop_id", noteShopId)
       .maybeSingle();
 
@@ -250,7 +202,17 @@ Deno.serve(async (req: Request) => {
   const notes = entity?.notes as Record<string, unknown> | undefined;
   const notePlan = String(notes?.plan_code ?? "").trim();
   const hasValidNotePlan = Boolean(PLAN_CATALOG[notePlan]);
-  const resolvedPlan = hasValidNotePlan ? notePlan : (existing?.plan_code ?? "monthly_199");
+  const existingSpec = PLAN_CATALOG[String(existing?.plan_code ?? "")];
+  const existingEndMs = existing?.current_period_end ? Date.parse(existing.current_period_end) : 0;
+  const hasActiveFamily =
+    existing?.status === "active" &&
+    existingSpec?.tier === "family" &&
+    Number.isFinite(existingEndMs) &&
+    existingEndMs > Date.now();
+  const resolvedPlan =
+    hasValidNotePlan && !(hasActiveFamily && PLAN_CATALOG[notePlan].tier === "solo")
+      ? notePlan
+      : (existing?.plan_code ?? "monthly_199");
   const fallbackDays = PLAN_CATALOG[resolvedPlan]?.durationDays ?? 30;
   const isActiveEvent =
     eventType === "subscription.authenticated" ||
@@ -274,7 +236,7 @@ Deno.serve(async (req: Request) => {
   };
 
   if (hasValidNotePlan) {
-    patch.plan_code = notePlan;
+    patch.plan_code = resolvedPlan;
   }
 
   switch (eventType) {

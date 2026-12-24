@@ -137,6 +137,7 @@ export function Header({ currentPath, onNavigate }: HeaderProps) {
             ))}
             <a
               href="/manage-plan"
+              aria-current={currentPath === '/manage-plan' ? 'page' : undefined}
               onClick={(e) => {
                 e.preventDefault();
                 setMenuOpen(false);

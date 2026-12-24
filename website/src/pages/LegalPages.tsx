@@ -185,7 +185,7 @@ function TermsContent({ onNavigate }: { onNavigate: (path: RoutePath) => void })
         <p>
           KiranaTap provides point-of-sale billing, inventory tracking, customer khata management,
           receipt printing, and optional multi-device cloud sync for retail shop owners on Android,
-          along with online pass management on kiranatap.com. By installing or using KiranaTap, you
+          along with online pass management on the KiranaTap website. By installing or using KiranaTap, you
           agree to these terms.
         </p>
       </section>

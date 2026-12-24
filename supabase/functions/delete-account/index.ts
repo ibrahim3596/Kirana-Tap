@@ -31,7 +31,6 @@ Deno.serve(async (req: Request) => {
       return json({ error: "Server configuration incomplete" }, 500);
     }
 
-    // Verify caller identity strictly via their own JWT using the anon client.
     const userClient = createClient(supabaseUrl, supabaseAnonKey, {
       global: { headers: { Authorization: `Bearer ${token}` } },
     });
@@ -67,17 +66,7 @@ Deno.serve(async (req: Request) => {
       return json({ error: "Failed to remove shop memberships" }, 500);
     }
 
-    // 3. Clean up invites created by or used by this user (non-cascading FKs to auth.users).
-    const { error: inviteDelErr } = await adminClient
-      .from("shop_invites")
-      .delete()
-      .eq("created_by", userId);
-
-    if (inviteDelErr) {
-      console.error("Failed to delete shop_invites created_by user", inviteDelErr);
-      return json({ error: "Failed to clean up shop invites" }, 500);
-    }
-
+    // 3. Clear used_by references on shop_invites (non-cascading FK to auth.users).
     const { error: inviteUsedErr } = await adminClient
       .from("shop_invites")
       .update({ used_by: null })
@@ -88,14 +77,15 @@ Deno.serve(async (req: Request) => {
       return json({ error: "Failed to update shop invite history" }, 500);
     }
 
-    // 4. For each shop: delete if 0 members remain; otherwise reassign created_by
-    //    AND ensure at least one remaining member has role = 'owner' so is_shop_owner() still works.
+    // 4. For each shop: delete if 0 members remain; otherwise deterministically transfer
+    //    ownership to an existing owner or the earliest-joined remaining member.
     const deletedShopIds: string[] = [];
     const transferOrDeleteShop = async (shopId: string): Promise<string | null> => {
       const { data: remainingMembers, error: remErr } = await adminClient
         .from("shop_members")
-        .select("user_id, role")
-        .eq("shop_id", shopId);
+        .select("user_id, role, joined_at")
+        .eq("shop_id", shopId)
+        .order("joined_at", { ascending: true });
 
       if (remErr) {
         console.error("Failed to check remaining members for shop", shopId, remErr);
@@ -103,10 +93,6 @@ Deno.serve(async (req: Request) => {
       }
 
       if (!remainingMembers || remainingMembers.length === 0) {
-        // Delete shop row; child tables cascade via ON DELETE CASCADE:
-        // shop_members, shop_invites, products, product_barcodes, stock_movements,
-        // customers, customer_ledger_entries, sale_bills, sale_bill_lines, returns,
-        // expenses, shop_subscriptions, razorpay_webhook_events, applied_razorpay_payments.
         const { error: shopDelErr } = await adminClient
           .from("shops")
           .delete()
@@ -125,7 +111,6 @@ Deno.serve(async (req: Request) => {
       const existingOwner = remainingMembers.find((m) => String(m.role) === "owner");
       const nextOwnerId = String((existingOwner ?? remainingMembers[0]).user_id);
 
-      // Promote nextOwnerId to 'owner' in shop_members if no owner remains.
       if (!existingOwner) {
         const { error: promoteErr } = await adminClient
           .from("shop_members")
@@ -137,6 +122,18 @@ Deno.serve(async (req: Request) => {
           console.error("Failed to promote remaining member to owner", shopId, promoteErr);
           return "Failed to promote shared shop owner";
         }
+      }
+
+      // Reassign active shop invites created by departing user on shared shops to nextOwnerId
+      const { error: inviteTransferErr } = await adminClient
+        .from("shop_invites")
+        .update({ created_by: nextOwnerId })
+        .eq("shop_id", shopId)
+        .eq("created_by", userId);
+
+      if (inviteTransferErr) {
+        console.error("Failed to reassign shared shop invites", shopId, inviteTransferErr);
+        return "Failed to transfer shared shop invites";
       }
 
       const { error: transferErr } = await adminClient
@@ -158,7 +155,7 @@ Deno.serve(async (req: Request) => {
       if (errMsg) return json({ error: errMsg }, 500);
     }
 
-    // Also handle any orphaned shop row created_by userId where user was already absent from shop_members.
+    // Handle any orphaned shop row created_by userId where user was already absent from shop_members.
     const { data: createdShops, error: createdShopsErr } = await adminClient
       .from("shops")
       .select("id")
@@ -174,6 +171,17 @@ Deno.serve(async (req: Request) => {
       if (shopIds.includes(shopId)) continue;
       const errMsg = await transferOrDeleteShop(shopId);
       if (errMsg) return json({ error: errMsg }, 500);
+    }
+
+    // Delete any remaining orphaned shop_invites created_by this user
+    const { error: leftoverInvitesErr } = await adminClient
+      .from("shop_invites")
+      .delete()
+      .eq("created_by", userId);
+
+    if (leftoverInvitesErr) {
+      console.error("Failed to clean up remaining shop_invites", leftoverInvitesErr);
+      return json({ error: "Failed to clean up shop invites" }, 500);
     }
 
     // 5. Permanently delete the Supabase Auth user.

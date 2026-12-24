@@ -1,13 +1,20 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
-import { ROUTE_META, type RoutePath } from './config/site';
+import { ROUTE_META, SITE, type RoutePath } from './config/site';
 import { HomePage } from './pages/HomePage';
-import { LegalPage } from './pages/LegalPages';
-import { ManagePlanPage } from './pages/ManagePlanPage';
+
+const LegalPage = lazy(() =>
+  import('./pages/LegalPages').then((m) => ({ default: m.LegalPage }))
+);
+const ManagePlanPage = lazy(() =>
+  import('./pages/ManagePlanPage').then((m) => ({ default: m.ManagePlanPage }))
+);
 
 const VALID_ROUTES = new Set<RoutePath>([
   '/',
+  '/pricing',
+  '/contact',
   '/manage-plan',
   '/privacy',
   '/terms',
@@ -29,13 +36,18 @@ function getInitialRoute(): RoutePath {
   return normalizePath(window.location.pathname);
 }
 
+function isHomeSectionRoute(route: RoutePath): route is '/' | '/pricing' | '/contact' {
+  return route === '/' || route === '/pricing' || route === '/contact';
+}
+
 export function App() {
   const [route, setRoute] = useState<RoutePath>(getInitialRoute);
 
   useEffect(() => {
     const meta = ROUTE_META[route];
     document.title = meta.title;
-    const url = route === '/' ? 'https://kiranatap.com/' : `https://kiranatap.com${route}`;
+    const base = SITE.siteUrl.replace(/\/+$/, '');
+    const url = route === '/' ? `${base}/` : `${base}${route}`;
 
     const setMeta = (selector: string, content: string) => {
       const el = document.querySelector(selector);
@@ -51,6 +63,24 @@ export function App() {
 
     const canonical = document.querySelector('link[rel="canonical"]');
     if (canonical) canonical.setAttribute('href', url);
+  }, [route]);
+
+  // Scroll to section when landing on /pricing, /contact, or /#section directly
+  useEffect(() => {
+    if (route === '/pricing' || route === '/contact') {
+      const targetId = route.slice(1);
+      window.requestAnimationFrame(() => {
+        document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth' });
+      });
+      return;
+    }
+
+    if (route === '/' && window.location.hash && !window.location.hash.startsWith('#/')) {
+      const targetId = window.location.hash.slice(1);
+      window.requestAnimationFrame(() => {
+        document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth' });
+      });
+    }
   }, [route]);
 
   useEffect(() => {
@@ -84,7 +114,7 @@ export function App() {
           el.scrollIntoView({ behavior: 'smooth' });
         }
       });
-    } else {
+    } else if (path !== '/pricing' && path !== '/contact') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   }, []);
@@ -101,12 +131,22 @@ export function App() {
       <Header currentPath={route} onNavigate={navigate} />
 
       <main id="main-content" className="flex-1">
-        {route === '/' ? (
+        {isHomeSectionRoute(route) ? (
           <HomePage onNavigate={navigate} />
-        ) : route === '/manage-plan' ? (
-          <ManagePlanPage onNavigate={navigate} />
         ) : (
-          <LegalPage route={route} onNavigate={navigate} />
+          <Suspense
+            fallback={
+              <div className="mx-auto max-w-5xl px-4 py-20 text-center text-sm font-semibold text-muted">
+                Loading…
+              </div>
+            }
+          >
+            {route === '/manage-plan' ? (
+              <ManagePlanPage onNavigate={navigate} />
+            ) : (
+              <LegalPage route={route} onNavigate={navigate} />
+            )}
+          </Suspense>
         )}
       </main>
 

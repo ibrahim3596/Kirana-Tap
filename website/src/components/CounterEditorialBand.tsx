@@ -136,7 +136,7 @@ export function CounterEditorialBand() {
                     type="button"
                     onClick={() => setShowFooterNote((v) => !v)}
                     aria-pressed={showFooterNote}
-                    className="min-h-[44px] rounded-full border border-white/60 px-4 text-xs font-bold text-emerald-tint transition-colors hover:border-white/60 hover:text-white"
+                    className="min-h-[44px] rounded-full border border-white/60 px-4 text-xs font-bold text-emerald-tint transition-colors hover:border-white hover:text-white"
                   >
                     {showFooterNote ? 'Hide thank-you line' : 'Show thank-you line'}
                   </button>

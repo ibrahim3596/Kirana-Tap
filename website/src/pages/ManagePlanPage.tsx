@@ -32,7 +32,6 @@ interface ShopSubscriptionRow {
   current_period_end: string | null;
   grace_until: string | null;
   trial_ends_at: string | null;
-  last_payment_id: string | null;
   updated_at: string | null;
 }
 
@@ -127,7 +126,7 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
         const { data: subs, error: subErr } = await supabase
           .from('shop_subscriptions')
           .select(
-            'shop_id, plan_code, status, current_period_end, grace_until, trial_ends_at, last_payment_id, updated_at'
+            'shop_id, plan_code, status, current_period_end, grace_until, trial_ends_at, updated_at'
           )
           .in('shop_id', shopIds);
 
@@ -408,28 +407,16 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
           )}
         </div>
 
-        {/* Setup notice when VITE_SUPABASE_* env vars are not yet configured */}
         {!isSupabaseConfigured && (
           <div className="mt-6 rounded-card border border-marigold/60 bg-marigold-tint p-5 text-sm text-marigold-ink">
-            <p className="font-extrabold">Live billing portal ready for Vercel environment variables</p>
+            <p className="font-extrabold">Online pass portal temporarily unavailable</p>
             <p className="mt-1 leading-relaxed">
-              This portal is wired to your live{' '}
-              <code className="rounded bg-white/70 px-1.5 py-0.5 font-mono text-xs">
-                create-razorpay-subscription
-              </code>{' '}
-              and{' '}
-              <code className="rounded bg-white/70 px-1.5 py-0.5 font-mono text-xs">
-                verify-razorpay-subscription
-              </code>{' '}
-              Supabase Edge Functions. Add{' '}
-              <code className="rounded bg-white/70 px-1.5 py-0.5 font-mono text-xs">
-                VITE_SUPABASE_URL
-              </code>{' '}
-              and{' '}
-              <code className="rounded bg-white/70 px-1.5 py-0.5 font-mono text-xs">
-                VITE_SUPABASE_ANON_KEY
-              </code>{' '}
-              in Vercel Project Settings to activate live sign-in and Razorpay checkout.
+              You can renew or upgrade your pass directly inside the KiranaTap Android app under
+              Settings &rarr; Plan, or email{' '}
+              <a href={`mailto:${SITE.supportEmail}`} className="font-bold underline">
+                {SITE.supportEmail}
+              </a>{' '}
+              for assistance.
             </p>
           </div>
         )}
@@ -638,7 +625,11 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
                             <select
                               aria-label="Choose shop"
                               value={selectedShop.id}
-                              onChange={(e) => setSelectedShopId(e.target.value)}
+                              onChange={(e) => {
+                                setSelectedShopId(e.target.value);
+                                setCheckoutSuccess(null);
+                                setCheckoutError(null);
+                              }}
                               className="mt-0.5 min-h-[40px] rounded-lg border border-[#78716C] bg-canvas px-2.5 text-base font-extrabold text-ink"
                             >
                               {shops.map((s) => (
@@ -679,7 +670,7 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
                         <span>{subscriptionLoadError}</span>
                       </div>
                     ) : (
-                      <dl className="mt-6 grid gap-4 border-t border-border pt-5 sm:grid-cols-3">
+                      <dl className="mt-6 grid gap-4 border-t border-border pt-5 sm:grid-cols-2">
                         <div>
                           <dt className="text-xs font-semibold text-muted">Current pass</dt>
                           <dd className="mt-1 text-sm font-extrabold text-ink">

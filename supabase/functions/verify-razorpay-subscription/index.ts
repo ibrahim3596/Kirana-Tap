@@ -8,6 +8,9 @@ const corsHeaders = {
 const GRACE_MS = 7 * 24 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ORDER_ID_REGEX = /^order_[A-Za-z0-9]+$/;
+const PAYMENT_ID_REGEX = /^pay_[A-Za-z0-9]+$/;
+const SIGNATURE_REGEX = /^[0-9a-f]{64}$/;
 
 const PLAN_CATALOG: Record<string, { amountPaise: number; durationDays: number; tier: "solo" | "family" }> = {
   solo_monthly_99: { amountPaise: 9900, durationDays: 30, tier: "solo" },
@@ -68,17 +71,6 @@ Deno.serve(async (req: Request) => {
     }
 
     const admin = createClient(supabaseUrl, serviceRoleKey);
-    const { data: existingSub, error: readErr } = await admin
-      .from("shop_subscriptions")
-      .select("shop_id, plan_code, status, razorpay_subscription_id, current_period_end, grace_until, trial_ends_at, last_payment_id, updated_at")
-      .eq("shop_id", shopId)
-      .maybeSingle();
-
-    if (readErr) {
-      console.error("Failed to read subscription row", readErr);
-      return json({ error: "Unable to read subscription state" }, 500);
-    }
-
     const orderId = String(body?.order_id ?? "").trim();
     const paymentId = String(body?.payment_id ?? "").trim();
     const signature = String(body?.signature ?? "").trim().toLowerCase();
@@ -86,8 +78,8 @@ Deno.serve(async (req: Request) => {
 
     // --- Path A: Prepaid One-Time Razorpay Order (Subscriptions v2) ---
     if (orderId) {
-      if (!paymentId || !signature) {
-        return json({ error: "Missing payment_id or signature" }, 400);
+      if (!ORDER_ID_REGEX.test(orderId) || !PAYMENT_ID_REGEX.test(paymentId) || !SIGNATURE_REGEX.test(signature)) {
+        return json({ error: "Invalid order_id, payment_id, or signature format" }, 400);
       }
 
       const signedPayload = `${orderId}|${paymentId}`;
@@ -100,10 +92,12 @@ Deno.serve(async (req: Request) => {
         fetch(`https://api.razorpay.com/v1/orders/${encodeURIComponent(orderId)}`, {
           method: "GET",
           headers: { Authorization: `Basic ${basicAuth}` },
+          signal: AbortSignal.timeout(10_000),
         }),
         fetch(`https://api.razorpay.com/v1/payments/${encodeURIComponent(paymentId)}`, {
           method: "GET",
           headers: { Authorization: `Basic ${basicAuth}` },
+          signal: AbortSignal.timeout(10_000),
         }),
       ]);
 
@@ -129,8 +123,13 @@ Deno.serve(async (req: Request) => {
       }
 
       const payStatus = String(rzpPayment?.status ?? "").trim().toLowerCase();
-      if (payStatus !== "captured" && payStatus !== "authorized") {
-        return json({ error: "Payment has not been completed" }, 400);
+      if (payStatus !== "captured") {
+        return json({ error: "Payment has not been captured yet" }, 400);
+      }
+
+      const currency = String(rzpPayment?.currency ?? rzpOrder?.currency ?? "").trim().toUpperCase();
+      if (currency !== "INR") {
+        return json({ error: "Unsupported payment currency" }, 400);
       }
 
       const resolvedPlan = String(rzpOrder?.notes?.plan_code ?? "").trim();
@@ -143,88 +142,42 @@ Deno.serve(async (req: Request) => {
         return json({ error: "Payment amount does not match plan price" }, 400);
       }
 
-      // Atomic idempotency claim via primary key on applied_razorpay_payments.
-      // Prevents concurrent webhook + client verify calls from double-stacking days.
-      const { error: claimErr } = await admin
-        .from("applied_razorpay_payments")
-        .insert({
-          payment_id: paymentId,
-          order_id: orderId,
-          shop_id: shopId,
-          plan_code: resolvedPlan,
-          amount_paise: planSpec.amountPaise,
-          source: "verify",
-        });
+      // Single transactional RPC: claims payment_id + row-locks shop_subscriptions + stacks days.
+      const { data: rpcRows, error: rpcErr } = await admin.rpc("apply_razorpay_prepaid_payment", {
+        p_payment_id: paymentId,
+        p_order_id: orderId,
+        p_shop_id: shopId,
+        p_plan_code: resolvedPlan,
+        p_amount_paise: planSpec.amountPaise,
+        p_duration_days: planSpec.durationDays,
+        p_source: "verify",
+      });
 
-      if (claimErr) {
-        if (claimErr.code === "23505") {
-          const { data: latestSub } = await admin
-            .from("shop_subscriptions")
-            .select("*")
-            .eq("shop_id", shopId)
-            .maybeSingle();
-          return json({ ok: true, duplicate: true, subscription: latestSub ?? existingSub });
-        }
-        console.error("Failed to claim payment idempotency key", claimErr);
-        return json({ error: "Failed to record payment idempotency" }, 500);
-      }
-
-      // Re-read current subscription right after claiming lock so stacking uses latest period end.
-      const { data: freshSub, error: freshErr } = await admin
-        .from("shop_subscriptions")
-        .select("shop_id, plan_code, status, current_period_end")
-        .eq("shop_id", shopId)
-        .maybeSingle();
-
-      if (freshErr) {
-        console.error("Failed to re-read subscription row after claim", freshErr);
-        await admin.from("applied_razorpay_payments").delete().eq("payment_id", paymentId);
-        return json({ error: "Unable to read subscription state" }, 500);
-      }
-
-      const currentSub = freshSub ?? existingSub;
-      const nowMs = Date.now();
-      const existingEndMs = currentSub?.current_period_end ? Date.parse(currentSub.current_period_end) : 0;
-      const hasActivePaidPeriod =
-        currentSub?.status === "active" && Number.isFinite(existingEndMs) && existingEndMs > nowMs;
-      const baseMs = hasActivePaidPeriod ? existingEndMs : nowMs;
-      const newPeriodEndMs = baseMs + planSpec.durationDays * DAY_MS;
-      const graceUntilMs = newPeriodEndMs + GRACE_MS;
-
-      // Never downgrade an active Family Pro shop to Solo Pro if a Solo order was somehow paid.
-      const existingSpec = PLAN_CATALOG[String(currentSub?.plan_code ?? "")];
-      const effectivePlan =
-        hasActivePaidPeriod && existingSpec?.tier === "family" && planSpec.tier === "solo"
-          ? String(currentSub!.plan_code)
-          : resolvedPlan;
-
-      const updatedRow = {
-        shop_id: shopId,
-        plan_code: effectivePlan,
-        status: "active",
-        current_period_end: new Date(newPeriodEndMs).toISOString(),
-        grace_until: new Date(graceUntilMs).toISOString(),
-        last_payment_id: paymentId,
-        updated_at: new Date(nowMs).toISOString(),
-      };
-
-      const { data: saved, error: upsertErr } = await admin
-        .from("shop_subscriptions")
-        .upsert(updatedRow, { onConflict: "shop_id" })
-        .select("*")
-        .single();
-
-      if (upsertErr) {
-        console.error("Failed to save verified prepaid order", upsertErr);
-        // Roll back claim so a retry or webhook can apply the payment cleanly.
-        await admin.from("applied_razorpay_payments").delete().eq("payment_id", paymentId);
+      if (rpcErr) {
+        console.error("Failed to apply verified prepaid order atomically", rpcErr);
         return json({ error: "Failed to save subscription state" }, 500);
       }
 
-      return json({ ok: true, subscription: saved });
+      const resultRow = Array.isArray(rpcRows) ? rpcRows[0] : rpcRows;
+      return json({
+        ok: true,
+        duplicate: resultRow?.applied === false,
+        subscription: resultRow?.subscription ?? null,
+      });
     }
 
     // --- Path B: Legacy Razorpay Subscription fallback ---
+    const { data: existingSub, error: readErr } = await admin
+      .from("shop_subscriptions")
+      .select("shop_id, plan_code, status, razorpay_subscription_id, current_period_end, grace_until, trial_ends_at, last_payment_id, updated_at")
+      .eq("shop_id", shopId)
+      .maybeSingle();
+
+    if (readErr) {
+      console.error("Failed to read subscription row", readErr);
+      return json({ error: "Unable to read subscription state" }, 500);
+    }
+
     const subscriptionId = String(body?.subscription_id ?? existingSub?.razorpay_subscription_id ?? "").trim();
     if (!subscriptionId) {
       return json({ error: "Missing order_id or subscription_id" }, 400);
@@ -241,6 +194,7 @@ Deno.serve(async (req: Request) => {
     const rzpRes = await fetch(`https://api.razorpay.com/v1/subscriptions/${encodeURIComponent(subscriptionId)}`, {
       method: "GET",
       headers: { Authorization: `Basic ${basicAuth}` },
+      signal: AbortSignal.timeout(10_000),
     });
 
     const rzpSub = await rzpRes.json();
