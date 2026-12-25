@@ -280,7 +280,8 @@ fun SearchField(
     value: String,
     onValueChange: (String) -> Unit,
     placeholder: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    trailingIcon: (@Composable () -> Unit)? = null
 ) {
     OutlinedTextField(
         value = value,
@@ -288,6 +289,7 @@ fun SearchField(
         modifier = modifier.fillMaxWidth(),
         label = { Text(placeholder) },
         singleLine = true,
+        trailingIcon = trailingIcon,
         shape = RoundedCornerShape(RetailRadii.field),
         colors = OutlinedTextFieldDefaults.colors(
             unfocusedContainerColor = MaterialTheme.colorScheme.surface,

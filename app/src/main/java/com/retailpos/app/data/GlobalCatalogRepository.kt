@@ -10,6 +10,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
@@ -53,6 +54,7 @@ class GlobalCatalogRepository(
     private var db: SQLiteDatabase? = null
     @Volatile
     private var hasKiranaCoreTier: Boolean = false
+    private val gst2Lookup: Gst2MetadataLookup by lazy { Gst2MetadataLookup.getInstance(context) }
 
     private suspend fun ensureOpen(): SQLiteDatabase? = withContext(Dispatchers.IO) {
         check(Looper.myLooper() != Looper.getMainLooper()) {
@@ -275,45 +277,199 @@ class GlobalCatalogRepository(
         val q = query.trim()
         if (q.isEmpty()) return@withContext emptyList()
         val database = ensureOpen() ?: return@withContext emptyList()
-        val escapedQ = escapeLike(q)
-        val like = "%$escapedQ%"
-        val prefix = "$escapedQ%"
         val sql = buildSearchSql(itemType = itemType, hasKiranaCoreTier = hasKiranaCoreTier)
         val queryLimit = (limit * 2).coerceAtLeast(limit)
-        val args = buildList {
-            add(like)
-            add(like)
-            add(like)
-            if (itemType != null) add(itemType)
-            add(q)
-            add(prefix)
-            add(q)
-            add(prefix)
-            add("%,$escapedQ%")
-            add(queryLimit.toString())
-        }.toTypedArray()
 
-        val rawResults = database.rawQuery(sql, args).use { cursor ->
-            buildList {
-                while (cursor.moveToNext()) {
-                    add(cursor.toEntry())
+        fun executeSearchTerm(term: String): List<GlobalCatalogEntry> {
+            val escaped = escapeLike(term)
+            val like = "%$escaped%"
+            val prefix = "$escaped%"
+            val args = buildList {
+                add(like)
+                add(like)
+                add(like)
+                if (itemType != null) add(itemType)
+                add(term)
+                add(prefix)
+                add(term)
+                add(prefix)
+                add("%,$escaped%")
+                add(queryLimit.toString())
+            }.toTypedArray()
+            return database.rawQuery(sql, args).use { cursor ->
+                buildList {
+                    while (cursor.moveToNext()) {
+                        add(cursor.toEntry())
+                    }
                 }
             }
         }
+
         val seen = HashSet<Triple<String, String, String>>()
-        buildList {
-            for (entry in rawResults) {
+        val results = mutableListOf<GlobalCatalogEntry>()
+
+        fun appendUnique(entries: List<GlobalCatalogEntry>) {
+            for (entry in entries) {
                 val key = Triple(
                     entry.productName.trim().lowercase(),
                     entry.brand.trim().lowercase(),
                     entry.packSize.trim().lowercase(),
                 )
                 if (seen.add(key)) {
-                    add(entry)
-                    if (size >= limit) break
+                    results.add(entry)
+                    if (results.size >= limit) return
                 }
             }
         }
+
+        appendUnique(executeSearchTerm(q))
+
+        // When direct LIKE hits are sparse, expand Hinglish/regional synonyms via GST 2.0 metadata pack
+        if (results.size < minOf(limit, 5)) {
+            val qLower = q.lowercase()
+            val expandedTerms = gst2Lookup.expandHinglishTokens(q)
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && !it.equals(qLower, ignoreCase = true) }
+                .distinct()
+            val joinedExpanded = expandedTerms.joinToString(" ").trim()
+            val candidates = buildList {
+                if (joinedExpanded.isNotEmpty() && !joinedExpanded.equals(qLower, ignoreCase = true)) {
+                    add(joinedExpanded)
+                }
+                addAll(expandedTerms)
+            }.distinct()
+            for (term in candidates) {
+                if (results.size >= limit) break
+                appendUnique(executeSearchTerm(term))
+            }
+        }
+
+        results
+    }
+
+    /**
+     * Disambiguates barcode-less Indian packs by Brand/Name hint + MRP (±5%) + Net Weight (±10%).
+     */
+    suspend fun matchByTriplet(
+        brandOrNameHint: String,
+        mrpPaise: Long?,
+        netWeightGrams: Double?,
+        limit: Int = 5,
+    ): List<GlobalCatalogEntry> = withContext(Dispatchers.IO) {
+        val hint = brandOrNameHint.trim()
+        if (hint.isEmpty() && mrpPaise == null && netWeightGrams == null) return@withContext emptyList()
+        val database = ensureOpen() ?: return@withContext emptyList()
+
+        val conditions = mutableListOf<String>()
+        val args = mutableListOf<String>()
+
+        val hintTokens = hint.lowercase()
+            .replace(Regex("[^a-z0-9\\s]"), " ")
+            .split(Regex("\\s+"))
+            .filter { it.length >= 2 }
+            .distinct()
+        val expandedHintTokens = gst2Lookup.expandHinglishTokens(hint)
+            .flatMap { it.split(Regex("\\s+")) }
+            .map { it.replace(Regex("[^a-z0-9]"), "") }
+            .filter { it.length >= 2 }
+            .distinct()
+        val matchTokens = (hintTokens + expandedHintTokens).distinct()
+
+        if (matchTokens.isNotEmpty()) {
+            val sqlTokens = matchTokens.take(4)
+            val tokenClauses = sqlTokens.joinToString(" OR ") {
+                "(LOWER(product_name) LIKE ? ESCAPE '\\' OR LOWER(brand) LIKE ? ESCAPE '\\' OR LOWER(search_aliases_en_hi) LIKE ? ESCAPE '\\')"
+            }
+            conditions.add("($tokenClauses)")
+            sqlTokens.forEach { t ->
+                val pattern = "%${escapeLike(t)}%"
+                args.add(pattern)
+                args.add(pattern)
+                args.add(pattern)
+            }
+        }
+
+        if (mrpPaise != null && mrpPaise > 0L) {
+            val minMrp = (mrpPaise * 0.95).toLong().coerceAtLeast(1L)
+            val maxMrp = kotlin.math.ceil(mrpPaise * 1.05).toLong()
+            conditions.add("mrp_paise BETWEEN ? AND ?")
+            args.add(minMrp.toString())
+            args.add(maxMrp.toString())
+        }
+
+        if (conditions.isEmpty()) return@withContext emptyList()
+
+        val orderByClause = if (mrpPaise != null && mrpPaise > 0L) {
+            args.add(mrpPaise.toString())
+            "ABS(COALESCE(mrp_paise, 0) - ?) ASC, CASE WHEN source IN ('KIRANA_CORE_PACKED', 'KIRANA_CORE_LOOSE') THEN 0 ELSE 1 END, product_name COLLATE NOCASE ASC"
+        } else {
+            "CASE WHEN source IN ('KIRANA_CORE_PACKED', 'KIRANA_CORE_LOOSE') THEN 0 ELSE 1 END, CASE WHEN mrp_paise > 0 THEN 0 ELSE 1 END, product_name COLLATE NOCASE ASC"
+        }
+
+        val sql = """
+            SELECT id, barcode, barcode_verified, product_name, brand, category, sub_category,
+                   item_type, pack_size, billing_unit, quick_qty_presets,
+                   mrp_paise, selling_price_paise, estimated_purchase_cost_paise,
+                   is_cost_estimated, gst_slab_pct, hsn_code, search_aliases_en_hi, source
+            FROM global_catalog
+            WHERE ${conditions.joinToString(" AND ")}
+            ORDER BY $orderByClause
+            LIMIT 160
+        """.trimIndent()
+
+        val scored = mutableListOf<Pair<Int, GlobalCatalogEntry>>()
+        database.rawQuery(sql, args.toTypedArray()).use { cursor ->
+            while (cursor.moveToNext()) {
+                val entry = cursor.toEntry()
+                var score = 0
+
+                if (matchTokens.isNotEmpty()) {
+                    val haystack = "${entry.brand} ${entry.productName} ${entry.searchAliasesEnHi}".lowercase()
+                    val matchedCount = matchTokens.count { haystack.contains(it) }
+                    score += matchedCount * 3
+                    if (hint.isNotEmpty() && entry.brand.trim().equals(hint, ignoreCase = true)) {
+                        score += 5
+                    }
+                }
+
+                if (mrpPaise != null && mrpPaise > 0L) {
+                    val rowMrp = entry.mrpPaise ?: continue
+                    val mrpDiffRatio = kotlin.math.abs(rowMrp - mrpPaise).toDouble() / mrpPaise.toDouble()
+                    if (mrpDiffRatio > 0.05) continue
+                    score += ((1.0 - mrpDiffRatio / 0.05) * 6.0).toInt().coerceAtLeast(1)
+                }
+
+                if (netWeightGrams != null && netWeightGrams > 0.0) {
+                    val rowWeight = parsePackWeightGrams(entry.packSize)
+                        ?: parsePackWeightGrams(entry.productName)
+                        ?: continue
+                    val weightDiffRatio = kotlin.math.abs(rowWeight - netWeightGrams) / netWeightGrams
+                    if (weightDiffRatio > 0.10) continue
+                    score += ((1.0 - weightDiffRatio / 0.10) * 6.0).toInt().coerceAtLeast(1)
+                }
+
+                if (score > 0) {
+                    if (entry.source == "KIRANA_CORE_PACKED" || entry.source == "KIRANA_CORE_LOOSE") {
+                        score += 2
+                    }
+                    scored.add(score to entry)
+                }
+            }
+        }
+
+        val seen = HashSet<Triple<String, String, String>>()
+        scored.sortedByDescending { it.first }
+            .map { it.second }
+            .filter { entry ->
+                seen.add(
+                    Triple(
+                        entry.productName.trim().lowercase(),
+                        entry.brand.trim().lowercase(),
+                        entry.packSize.trim().lowercase(),
+                    )
+                )
+            }
+            .take(limit)
     }
 
     suspend fun getLooseStaples(): List<GlobalCatalogEntry> = withContext(Dispatchers.IO) {
@@ -344,55 +500,103 @@ class GlobalCatalogRepository(
     }
 
     /**
-     * Optional online fallback (1.5s timeout, never blocking offline checkout).
+     * Device-IP HTTP fallback waterfall: OFF v3 -> OBF v3 -> OPF v3.
+     * Uses a 30-day local negative cache in SharedPreferences so missing barcodes never stall twice.
      */
     suspend fun fetchFromOpenFoodFacts(barcode: String): GlobalCatalogEntry? = withContext(Dispatchers.IO) {
         val clean = barcode.trim()
         if (!RetailUnits.isValidRetailBarcode(clean)) return@withContext null
-        runCatching {
-            val url = URL("https://world.openfoodfacts.org/api/v2/product/$clean.json?fields=product_name,brands,quantity,categories")
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                connectTimeout = 3500
-                readTimeout = 3500
-                requestMethod = "GET"
-                setRequestProperty("User-Agent", "KiranaTap-Android/3.0")
+
+        val negPrefs = context.applicationContext.getSharedPreferences(NEG_CACHE_PREFS, Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        val cachedMissAt = negPrefs.getLong(clean, 0L)
+        if (cachedMissAt > 0L && (now - cachedMissAt) < NEG_CACHE_TTL_MS) {
+            return@withContext null
+        }
+
+        val endpoints = listOf(
+            "https://world.openfoodfacts.org/api/v3/product/$clean.json?fields=product_name,brands,quantity,categories_tags,image_front_small_url" to "OPEN_FOOD_FACTS_LIVE",
+            "https://world.openbeautyfacts.org/api/v3/product/$clean.json?fields=product_name,brands,quantity,categories_tags,image_front_small_url" to "OPEN_BEAUTY_FACTS_LIVE",
+            "https://world.openproductsfacts.org/api/v3/product/$clean.json?fields=product_name,brands,quantity,categories_tags,image_front_small_url" to "OPEN_PRODUCTS_FACTS_LIVE",
+        )
+
+        var allDefinitive404 = endpoints.isNotEmpty()
+        for ((endpoint, sourceTag) in endpoints) {
+            var endpointWasDefinitive404 = false
+            val hit = runCatching {
+                val url = URL(endpoint)
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 2000
+                    readTimeout = 2000
+                    requestMethod = "GET"
+                    setRequestProperty("User-Agent", "KiranaTap-Android/1.0")
+                }
+                try {
+                    val code = conn.responseCode
+                    if (code == 404) {
+                        endpointWasDefinitive404 = true
+                        return@runCatching null
+                    }
+                    if (code != 200) return@runCatching null
+                    val body = conn.inputStream.bufferedReader().use { it.readText() }
+                    val root = Json.parseToJsonElement(body).jsonObject
+                    val statusStr = root["status"]?.jsonPrimitive?.content.orEmpty()
+                    if (statusStr == "failure" || statusStr == "0") {
+                        endpointWasDefinitive404 = true
+                        return@runCatching null
+                    }
+                    val product = root["product"]?.jsonObject ?: return@runCatching null
+                    val name = product["product_name"]?.jsonPrimitive?.content?.trim().orEmpty()
+                    if (name.isBlank()) return@runCatching null
+                    val brand = product["brands"]?.jsonPrimitive?.content?.split(",")?.firstOrNull()?.trim().orEmpty()
+                    val pack = product["quantity"]?.jsonPrimitive?.content?.trim().orEmpty()
+                    val rawCategory = product["categories_tags"]?.jsonArray
+                        ?.firstOrNull()?.jsonPrimitive?.content
+                        ?.substringAfter(":")
+                        ?.replace("-", " ")
+                        ?.replaceFirstChar { it.titlecase() }
+                        ?.takeIf { it.isNotBlank() }
+                        ?: "General Grocery & Kirana"
+                    val inferredSlab = gst2Lookup.inferGstSlabPct("$name $rawCategory")
+                    GlobalCatalogEntry(
+                        id = -1L,
+                        barcode = clean,
+                        barcodeVerified = true,
+                        productName = name,
+                        brand = brand,
+                        category = rawCategory,
+                        subCategory = "General",
+                        itemType = "PACKED",
+                        packSize = pack,
+                        billingUnit = "pc",
+                        quickQtyPresets = listOf("1", "2", "5"),
+                        mrpPaise = null,
+                        sellingPricePaise = null,
+                        estimatedPurchaseCostPaise = null,
+                        isCostEstimated = false,
+                        gstSlabPct = inferredSlab,
+                        hsnCode = "",
+                        searchAliasesEnHi = "",
+                        source = sourceTag,
+                    )
+                } finally {
+                    conn.disconnect()
+                }
+            }.getOrNull()
+
+            if (hit != null) {
+                negPrefs.edit().remove(clean).apply()
+                return@withContext hit
             }
-            try {
-                if (conn.responseCode != 200) return@runCatching null
-                val body = conn.inputStream.bufferedReader().use { it.readText() }
-                val root = Json.parseToJsonElement(body).jsonObject
-                val status = root["status"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0
-                if (status != 1) return@runCatching null
-                val product = root["product"]?.jsonObject ?: return@runCatching null
-                val name = product["product_name"]?.jsonPrimitive?.content?.trim().orEmpty()
-                if (name.isBlank()) return@runCatching null
-                val brand = product["brands"]?.jsonPrimitive?.content?.split(",")?.firstOrNull()?.trim().orEmpty()
-                val pack = product["quantity"]?.jsonPrimitive?.content?.trim().orEmpty()
-                GlobalCatalogEntry(
-                    id = -1L,
-                    barcode = clean,
-                    barcodeVerified = true,
-                    productName = name,
-                    brand = brand,
-                    category = "General Grocery & Kirana",
-                    subCategory = "General",
-                    itemType = "PACKED",
-                    packSize = pack,
-                    billingUnit = "pc",
-                    quickQtyPresets = listOf("1", "2", "5"),
-                    mrpPaise = null,
-                    sellingPricePaise = null,
-                    estimatedPurchaseCostPaise = null,
-                    isCostEstimated = false,
-                    gstSlabPct = 12,
-                    hsnCode = "2106",
-                    searchAliasesEnHi = "",
-                    source = "OPEN_FOOD_FACTS_LIVE",
-                )
-            } finally {
-                conn.disconnect()
+            if (!endpointWasDefinitive404) {
+                allDefinitive404 = false
             }
-        }.getOrNull()
+        }
+
+        if (allDefinitive404) {
+            negPrefs.edit().putLong(clean, now).apply()
+        }
+        null
     }
 
     private fun android.database.Cursor.toEntry(): GlobalCatalogEntry {
@@ -466,12 +670,41 @@ class GlobalCatalogRepository(
         const val STAMP_FILE_NAME = "global_catalog_v2.stamp"
         const val RAW_ASSET_PATH = "catalog/global_catalog.sqlite"
         const val ASSET_PATH = "catalog/global_catalog.sqlite.gz"
+        private const val NEG_CACHE_PREFS = "global_catalog_neg_cache"
+        private const val NEG_CACHE_TTL_MS = 30L * 24L * 60L * 60L * 1000L
 
         internal fun escapeLike(raw: String): String =
             raw.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
         internal fun positivePriceOrNull(raw: Long?): Long? =
             raw?.takeIf { it > 0L }
+
+        internal fun parsePackWeightGrams(raw: String): Double? {
+            val s = raw.trim().lowercase()
+            if (s.isEmpty()) return null
+            // Support multipacks like "2 x 100 g" or "4x70g"
+            val multiMatch = Regex("(\\d+)\\s*[x*]\\s*(\\d+(?:\\.\\d+)?)\\s*(kg|kgs|g|gm|gms|gram|grams|ml|l|ltr|ltrs|litre|litres)\\b")
+                .find(s)
+            if (multiMatch != null) {
+                val count = multiMatch.groupValues[1].toDoubleOrNull() ?: return null
+                val qty = multiMatch.groupValues[2].toDoubleOrNull() ?: return null
+                val unit = multiMatch.groupValues[3]
+                val factor = when (unit) {
+                    "kg", "kgs", "l", "ltr", "ltrs", "litre", "litres" -> 1000.0
+                    else -> 1.0
+                }
+                return (count * qty * factor).takeIf { it > 0.0 }
+            }
+            val singleMatch = Regex("(\\d+(?:\\.\\d+)?)\\s*(kg|kgs|g|gm|gms|gram|grams|ml|l|ltr|ltrs|litre|litres)\\b")
+                .find(s) ?: return null
+            val qty = singleMatch.groupValues[1].toDoubleOrNull() ?: return null
+            val unit = singleMatch.groupValues[2]
+            val factor = when (unit) {
+                "kg", "kgs", "l", "ltr", "ltrs", "litre", "litres" -> 1000.0
+                else -> 1.0
+            }
+            return (qty * factor).takeIf { it > 0.0 }
+        }
 
         internal fun buildSearchSql(itemType: String?, hasKiranaCoreTier: Boolean): String = buildString {
             append(

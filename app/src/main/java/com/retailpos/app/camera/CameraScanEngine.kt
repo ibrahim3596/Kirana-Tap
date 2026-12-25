@@ -94,12 +94,20 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.retailpos.app.domain.RetailUnits
 import com.retailpos.app.ui.theme.RetailRadii
 import com.retailpos.app.ui.theme.RetailSpacing
+import android.hardware.camera2.CaptureRequest
+import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.vision.barcode.ZoomSuggestionOptions
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 private const val DUPLICATE_SCAN_COOLDOWN_MS = 1_500L
 private const val CONTINUOUS_OCR_INTERVAL_MS = 450L
 private const val AUTO_PAUSE_NO_DETECTION_MS = 45_000L
+private const val INVERTED_RETRY_FRAME_INTERVAL = 4
 
 private data class FrameQuality(
     val meanLuma: Int,
@@ -110,67 +118,128 @@ private data class FrameQuality(
     val hasGlare: Boolean get() = blownOutRatio > 0.25f
 }
 
+private data class YPlaneSnapshot(
+    val bytes: ByteArray,
+    val width: Int,
+    val height: Int,
+    val rowStride: Int,
+    val pixelStride: Int,
+)
+
+private data class DecodedCodeBundle(
+    val barcode: String? = null,
+    val eInvoiceQr: GstEInvoiceQrData? = null,
+    val route: ScannedCodeRoute? = null,
+)
+
+private fun copyYPlaneSnapshot(imageProxy: ImageProxy): YPlaneSnapshot? {
+    val plane = imageProxy.planes.firstOrNull() ?: return null
+    val buffer = plane.buffer
+    val remaining = buffer.remaining()
+    if (remaining <= 0) return null
+    val bytes = ByteArray(remaining)
+    val dup = buffer.duplicate()
+    dup.get(bytes)
+    return YPlaneSnapshot(
+        bytes = bytes,
+        width = imageProxy.width,
+        height = imageProxy.height,
+        rowStride = plane.rowStride,
+        pixelStride = plane.pixelStride.coerceAtLeast(1),
+    )
+}
+
 /**
- * Zero-allocation Y-plane sampler estimating brightness, center glare, and rough edge sharpness.
+ * Zero-allocation glare-aware 4-neighbor Laplacian sharpness estimator operating
+ * directly on CameraX `planes[0].buffer` without copying ~921 KB per frame.
  */
 private fun analyzeLumaAndSharpness(imageProxy: ImageProxy): FrameQuality {
     val plane = imageProxy.planes.firstOrNull() ?: return FrameQuality(128, 0f, 0f)
-    val buffer = plane.buffer
-    val length = buffer.remaining()
-    if (length <= 0) return FrameQuality(128, 0f, 0f)
+    val metrics = CameraFramePreprocessor.computeGlareAwareSharpness(
+        yBuffer = plane.buffer,
+        width = imageProxy.width,
+        height = imageProxy.height,
+        rowStride = plane.rowStride,
+        pixelStride = plane.pixelStride.coerceAtLeast(1),
+    )
+    return FrameQuality(
+        meanLuma = metrics.meanLuma,
+        blownOutRatio = metrics.glareRatio,
+        sharpnessScore = metrics.sharpnessScore,
+    )
+}
 
-    val rowStride = plane.rowStride
-    val width = imageProxy.width
-    val height = imageProxy.height
-    val step = 64
+/**
+ * Subtle glare-safe EV compensation step with dead-band hysteresis:
+ * drops to `-1` when `glareRatio > 0.28f` (`-2` when `> 0.45f`),
+ * restores to `0` when `< 0.18f`, and holds steady in between.
+ */
+private fun applyGlareSafeExposureCompensation(
+    camera: Camera?,
+    glareRatio: Float,
+) {
+    val cam = camera ?: return
+    val exposureState = cam.cameraInfo.exposureState
+    if (!exposureState.isExposureCompensationSupported) return
+    val range = exposureState.exposureCompensationRange
+    val current = exposureState.exposureCompensationIndex
+    val rawTarget = when {
+        glareRatio > 0.45f -> -2
+        glareRatio > 0.28f -> -1
+        glareRatio < 0.18f -> 0
+        else -> current
+    }
+    val target = rawTarget.coerceIn(range.lower, range.upper)
+    if (current != target) {
+        runCatching { cam.cameraControl.setExposureCompensationIndex(target) }
+    }
+}
 
-    var lumaSum = 0L
-    var sampleCount = 0
-    var centerCount = 0
-    var blownOutCount = 0
-    var diffSum = 0L
-    var prevVal = -1
+private fun pickPriorityBarcodeRoute(barcodes: List<Barcode>): DecodedCodeBundle {
+    var firstEInvoice: GstEInvoiceQrData? = null
+    var firstEInvoiceRoute: ScannedCodeRoute.GstEInvoice? = null
+    val retailCandidates = mutableListOf<Pair<String, ScannedCodeRoute>>()
 
-    val centerLeft = width / 4
-    val centerRight = (width * 3) / 4
-    val centerTop = height / 4
-    val centerBottom = (height * 3) / 4
-
-    val basePos = buffer.position()
-    var idx = 0
-    while (idx < length) {
-        val yVal = buffer.get(basePos + idx).toInt() and 0xFF
-        lumaSum += yVal
-        sampleCount += 1
-        if (prevVal >= 0) {
-            diffSum += kotlin.math.abs(yVal - prevVal)
-        }
-        prevVal = yVal
-
-        if (rowStride > 0) {
-            val row = idx / rowStride
-            val col = idx % rowStride
-            if (col in centerLeft..centerRight && row in centerTop..centerBottom) {
-                centerCount += 1
-                if (yVal > 245) blownOutCount += 1
+    for (item in barcodes) {
+        val raw = item.rawValue?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+        when (val route = GstEInvoiceQrParser.classifyScannedCode(raw, item.format)) {
+            is ScannedCodeRoute.GstEInvoice -> {
+                if (firstEInvoice == null) {
+                    firstEInvoice = route.data
+                    firstEInvoiceRoute = route
+                }
             }
+            is ScannedCodeRoute.StandardBarcode -> {
+                retailCandidates.add(route.barcode to route)
+            }
+            is ScannedCodeRoute.WeighingScaleEan -> {
+                retailCandidates.add(route.ean to route)
+            }
+            is ScannedCodeRoute.Gs1Structured -> {
+                val normalized = if (route.gtin.length == 14 && route.gtin.startsWith("0")) {
+                    route.gtin.substring(1)
+                } else {
+                    route.gtin
+                }
+                retailCandidates.add(normalized to route)
+            }
+            is ScannedCodeRoute.UpiPayment,
+            is ScannedCodeRoute.Unknown -> Unit
         }
-        idx += step
     }
 
-    if (sampleCount == 0) return FrameQuality(128, 0f, 0f)
-    val meanLuma = (lumaSum / sampleCount).toInt()
-    val blownOutRatio = if (centerCount > 0) blownOutCount.toFloat() / centerCount else 0f
-    val sharpness = diffSum.toFloat() / sampleCount
-    return FrameQuality(meanLuma, blownOutRatio, sharpness)
+    val chosenRetail = retailCandidates.firstOrNull { it.first.length == 13 || it.first.length == 12 }
+        ?: retailCandidates.firstOrNull()
+
+    return DecodedCodeBundle(
+        barcode = chosenRetail?.first,
+        eInvoiceQr = firstEInvoice,
+        route = chosenRetail?.second ?: firstEInvoiceRoute,
+    )
 }
 
-private fun pickPriorityBarcode(barcodes: List<Barcode>): String? {
-    val valid = barcodes.mapNotNull { item ->
-        item.rawValue?.trim()?.takeIf { RetailUnits.isValidRetailBarcode(it) }
-    }
-    return valid.firstOrNull { it.length == 13 || it.length == 12 } ?: valid.firstOrNull()
-}
+private fun pickPriorityBarcode(barcodes: List<Barcode>): String? =
+    pickPriorityBarcodeRoute(barcodes).barcode
 
 private class BoundCameraHandle {
     @Volatile var provider: ProcessCameraProvider? = null
@@ -281,15 +350,25 @@ fun LiveBarcodeScannerCard(
     val isDisposed = remember { AtomicBoolean(false) }
     val activeTasks = remember { java.util.concurrent.atomic.AtomicInteger(0) }
     val cameraHandle = remember { BoundCameraHandle() }
-    val barcodeClient = remember {
+    val barcodeClient = remember(cameraHandle) {
+        val zoomOptions = ZoomSuggestionOptions.Builder { suggestedZoom ->
+            val camera = cameraHandle.camera ?: return@Builder false
+            val zoomState = camera.cameraInfo.zoomState.value ?: return@Builder false
+            val clamped = suggestedZoom.coerceIn(zoomState.minZoomRatio, zoomState.maxZoomRatio)
+            runCatching { camera.cameraControl.setZoomRatio(clamped) }.isSuccess
+        }
+            .setMaxSupportedZoomRatio(4f)
+            .build()
         val options = BarcodeScannerOptions.Builder()
             .setBarcodeFormats(
                 Barcode.FORMAT_EAN_13,
                 Barcode.FORMAT_EAN_8,
                 Barcode.FORMAT_UPC_A,
                 Barcode.FORMAT_UPC_E,
-                Barcode.FORMAT_CODE_128
+                Barcode.FORMAT_CODE_128,
+                Barcode.FORMAT_QR_CODE,
             )
+            .setZoomSuggestionOptions(zoomOptions)
             .build()
         BarcodeScanning.getClient(options)
     }
@@ -445,6 +524,7 @@ fun LiveProductCaptureCard(
     thumbnailSessionSeq: Int = 0,
     onBarcodeLocked: (String) -> Unit = {},
     onResumeRequested: () -> Unit = {},
+    onEInvoiceQrDetected: (GstEInvoiceQrData) -> Unit = {},
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -456,6 +536,7 @@ fun LiveProductCaptureCard(
     val latestOnThumbnail by rememberUpdatedState(onThumbnailCaptured)
     val latestOnBarcodeLocked by rememberUpdatedState(onBarcodeLocked)
     val latestOnResume by rememberUpdatedState(onResumeRequested)
+    val latestOnEInvoiceQr by rememberUpdatedState(onEInvoiceQrDetected)
     val latestIsScanning by rememberUpdatedState(isScanning)
     val latestScanBarcodeOnly by rememberUpdatedState(scanBarcodeOnly)
 
@@ -480,6 +561,9 @@ fun LiveProductCaptureCard(
     val lastDetectionAtMs = remember { java.util.concurrent.atomic.AtomicLong(SystemClock.elapsedRealtime()) }
     val lastOcrAtMs = remember { java.util.concurrent.atomic.AtomicLong(0L) }
     val thumbnailCapturedForSession = remember(thumbnailSessionSeq) { AtomicBoolean(false) }
+    val hasFrontThumbnailForSession = remember(thumbnailSessionSeq) { AtomicBoolean(false) }
+    val bestFrontSideScoreForSession = remember(thumbnailSessionSeq) { AtomicInteger(0) }
+    val consecutiveEmptyBarcodeFrames = remember(thumbnailSessionSeq) { AtomicInteger(0) }
     val pendingManualCapture = remember { AtomicBoolean(false) }
     var lastHandledSeq by remember { mutableStateOf(captureTriggerSeq) }
 
@@ -564,15 +648,25 @@ fun LiveProductCaptureCard(
     val isDisposed = remember { AtomicBoolean(false) }
     val activeTasks = remember { java.util.concurrent.atomic.AtomicInteger(0) }
     val cameraHandle = remember { BoundCameraHandle() }
-    val barcodeClient = remember {
+    val barcodeClient = remember(cameraHandle) {
+        val zoomOptions = ZoomSuggestionOptions.Builder { suggestedZoom ->
+            val camera = cameraHandle.camera ?: return@Builder false
+            val zoomState = camera.cameraInfo.zoomState.value ?: return@Builder false
+            val clamped = suggestedZoom.coerceIn(zoomState.minZoomRatio, zoomState.maxZoomRatio)
+            runCatching { camera.cameraControl.setZoomRatio(clamped) }.isSuccess
+        }
+            .setMaxSupportedZoomRatio(4f)
+            .build()
         val options = BarcodeScannerOptions.Builder()
             .setBarcodeFormats(
                 Barcode.FORMAT_EAN_13,
                 Barcode.FORMAT_EAN_8,
                 Barcode.FORMAT_UPC_A,
                 Barcode.FORMAT_UPC_E,
-                Barcode.FORMAT_CODE_128
+                Barcode.FORMAT_CODE_128,
+                Barcode.FORMAT_QR_CODE,
             )
+            .setZoomSuggestionOptions(zoomOptions)
             .build()
         BarcodeScanning.getClient(options)
     }
@@ -631,6 +725,7 @@ fun LiveProductCaptureCard(
             mainExecutor.execute {
                 isLowLight = quality.isLowLight
                 hasGlare = quality.hasGlare
+                applyGlareSafeExposureCompensation(cameraHandle.camera, quality.blownOutRatio)
             }
             val now = SystemClock.elapsedRealtime()
             val shouldAttemptOcr = manualForce || (
@@ -645,19 +740,31 @@ fun LiveProductCaptureCard(
             analyzeProductPackFrame(
                 context = context,
                 imageProxy = imageProxy,
+                frameQuality = quality,
                 barcodeClient = barcodeClient,
                 textClient = textClient,
                 executor = executor,
                 isDisposed = isDisposed,
                 runOcr = shouldAttemptOcr,
                 shouldCaptureThumbnail = !thumbnailCapturedForSession.get() && (manualForce || quality.sharpnessScore >= 8f),
+                hasFrontThumbnail = hasFrontThumbnailForSession,
+                bestFrontScore = bestFrontSideScoreForSession,
+                consecutiveEmptyBarcodeFrames = consecutiveEmptyBarcodeFrames,
                 onThumbnailGatePassed = { thumbnailCapturedForSession.set(true) },
                 onBarcodeHit = { code ->
                     lastDetectionAtMs.set(SystemClock.elapsedRealtime())
                     latestOnBarcodeLocked(code)
                 },
+                onEInvoiceQrHit = { qrData ->
+                    lastDetectionAtMs.set(SystemClock.elapsedRealtime())
+                    latestOnEInvoiceQr(qrData)
+                },
                 onResult = { suggestion ->
-                    if (!suggestion.isLowConfidence || suggestion.barcode.isNotBlank() || suggestion.mrpPaise != null) {
+                    if (!suggestion.isLowConfidence ||
+                        suggestion.barcode.isNotBlank() ||
+                        suggestion.mrpPaise != null ||
+                        suggestion.eInvoiceQr != null
+                    ) {
                         lastDetectionAtMs.set(SystemClock.elapsedRealtime())
                     }
                     latestOnResult(suggestion)
@@ -973,6 +1080,7 @@ private fun CameraFallbackCard(
     }
 }
 
+@androidx.annotation.OptIn(ExperimentalCamera2Interop::class)
 private fun bindCameraAnalysis(
     context: Context,
     lifecycleOwner: androidx.lifecycle.LifecycleOwner,
@@ -1007,9 +1115,15 @@ private fun bindCameraAnalysis(
                         )
                     )
                     .build()
-                val analysis = ImageAnalysis.Builder()
+                val analysisBuilder = ImageAnalysis.Builder()
                     .setResolutionSelector(resolutionSelector)
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                // Indian 50 Hz LED/fluorescent tube anti-flicker tuning via Camera2Interop.
+                Camera2Interop.Extender(analysisBuilder).setCaptureRequestOption(
+                    CaptureRequest.CONTROL_AE_ANTIBANDING_MODE,
+                    CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_50HZ,
+                )
+                val analysis = analysisBuilder
                     .build()
                     .also { it.setAnalyzer(executor, analyzer) }
                 val camera = cameraProvider.bindToLifecycle(
@@ -1069,14 +1183,19 @@ private fun analyzeBarcodeFrame(
 private fun analyzeProductPackFrame(
     context: android.content.Context,
     imageProxy: ImageProxy,
+    frameQuality: FrameQuality = FrameQuality(128, 0f, 0f),
     barcodeClient: com.google.mlkit.vision.barcode.BarcodeScanner,
     textClient: com.google.mlkit.vision.text.TextRecognizer,
     executor: java.util.concurrent.Executor,
     isDisposed: AtomicBoolean,
     runOcr: Boolean = true,
     shouldCaptureThumbnail: Boolean = true,
+    hasFrontThumbnail: AtomicBoolean = AtomicBoolean(false),
+    bestFrontScore: AtomicInteger = AtomicInteger(0),
+    consecutiveEmptyBarcodeFrames: AtomicInteger = AtomicInteger(0),
     onThumbnailGatePassed: () -> Unit = {},
     onBarcodeHit: (String) -> Unit = {},
+    onEInvoiceQrHit: (GstEInvoiceQrData) -> Unit = {},
     onResult: (ParsedProductSuggestion) -> Unit,
     onThumbnailCaptured: (String) -> Unit = {},
     onTaskDone: () -> Unit = {},
@@ -1100,93 +1219,174 @@ private fun analyzeProductPackFrame(
     val uprightHeight = (if (rotation == 90 || rotation == 270) imageProxy.width else imageProxy.height)
         .coerceAtLeast(1)
         .toFloat()
+
+    fun finalizeFrame(
+        bundle: DecodedCodeBundle,
+        boxes: List<OcrLineBox>,
+        ocrRan: Boolean,
+    ) {
+        if (isDisposed.get()) {
+            imageProxy.close()
+            onTaskDone()
+            return
+        }
+
+        val barcodeFound = bundle.barcode
+        val eInvoiceFound = bundle.eInvoiceQr
+
+        if (barcodeFound != null) {
+            consecutiveEmptyBarcodeFrames.set(0)
+            mainExecutor.execute {
+                if (!isDisposed.get()) onBarcodeHit(barcodeFound)
+            }
+        }
+        if (eInvoiceFound != null) {
+            consecutiveEmptyBarcodeFrames.set(0)
+            mainExecutor.execute {
+                if (!isDisposed.get()) onEInvoiceQrHit(eInvoiceFound)
+            }
+        }
+
+        // 360° Front-vs-Back thumbnail hysteresis: NEVER overwrite a FRONT thumbnail with a BACK barcode frame
+        // or a blurry/glare-washed FRONT frame.
+        val packSide = ProductOcrParser.classifyPackSide(
+            hasBarcode = barcodeFound != null,
+            lines = boxes,
+        )
+        val isFrameSharpAndClean = frameQuality.sharpnessScore >= 8f && !frameQuality.hasGlare
+        val canCaptureInitial = shouldCaptureThumbnail && !hasFrontThumbnail.get()
+        val isBetterFrontFrame = packSide.side == PackSide.FRONT &&
+            isFrameSharpAndClean &&
+            packSide.frontScore > bestFrontScore.get()
+        val allowThumbnailSave = isBetterFrontFrame || (canCaptureInitial && packSide.side != PackSide.BACK) ||
+            (shouldCaptureThumbnail && !hasFrontThumbnail.get() && barcodeFound != null && boxes.isEmpty())
+
+        if (allowThumbnailSave) {
+            val savedThumb = runCatching {
+                ProductThumbnailHelper.saveSquareThumbnail(context, imageProxy, barcodeFound)
+            }.getOrNull()
+            if (savedThumb != null && !isDisposed.get()) {
+                if (packSide.side == PackSide.FRONT && isFrameSharpAndClean) {
+                    hasFrontThumbnail.set(true)
+                    bestFrontScore.set(packSide.frontScore)
+                }
+                mainExecutor.execute {
+                    if (!isDisposed.get()) {
+                        onThumbnailGatePassed()
+                        onThumbnailCaptured(savedThumb)
+                    }
+                }
+            }
+        }
+
+        if (ocrRan || barcodeFound != null || eInvoiceFound != null) {
+            val parsed = ProductOcrParser.parseBoxes(boxes, barcodeFound).let { base ->
+                if (eInvoiceFound != null) base.copy(eInvoiceQr = eInvoiceFound) else base
+            }
+            mainExecutor.execute {
+                if (!isDisposed.get()) onResult(parsed)
+            }
+        }
+
+        imageProxy.close()
+        onTaskDone()
+    }
+
     try {
         val inputImage = InputImage.fromMediaImage(mediaImage, rotation)
-        val detectedBarcode = java.util.concurrent.atomic.AtomicReference<String?>(null)
-        barcodeClient.process(inputImage)
+        val decodedBundleRef = AtomicReference(DecodedCodeBundle())
+        val ocrBoxesRef = AtomicReference<List<OcrLineBox>>(emptyList())
+
+        val barcodeTask = barcodeClient.process(inputImage)
             .addOnSuccessListener(executor) { barcodes ->
-                detectedBarcode.set(pickPriorityBarcode(barcodes))
+                decodedBundleRef.set(pickPriorityBarcodeRoute(barcodes))
             }
+
+        val tasksToAwait = if (runOcr) {
+            val ocrTask = textClient.process(inputImage)
+                .addOnSuccessListener(executor) { visionText ->
+                    val boxes = visionText.textBlocks.flatMap { block ->
+                        block.lines.map { line ->
+                            val box = line.boundingBox
+                            val heightPx = box?.height() ?: 0
+                            val centerYNorm = if (box != null) {
+                                (box.exactCenterY() / uprightHeight).coerceIn(0f, 1f)
+                            } else 0.5f
+                            OcrLineBox(
+                                text = line.text,
+                                heightPx = heightPx,
+                                centerYNorm = centerYNorm
+                            )
+                        }
+                    }
+                    ocrBoxesRef.set(boxes)
+                }
+            listOf(barcodeTask, ocrTask)
+        } else {
+            listOf(barcodeTask)
+        }
+
+        // Dispatch barcode + OCR concurrently on the same InputImage and wait for all before closing ImageProxy.
+        Tasks.whenAllComplete(tasksToAwait)
             .addOnCompleteListener(executor) {
                 if (isDisposed.get()) {
                     imageProxy.close()
                     onTaskDone()
                     return@addOnCompleteListener
                 }
-                val barcodeFound = detectedBarcode.get()
-                if (barcodeFound != null) {
-                    mainExecutor.execute {
-                        if (!isDisposed.get()) onBarcodeHit(barcodeFound)
-                    }
-                }
-                if (shouldCaptureThumbnail || barcodeFound != null) {
-                    val savedThumb = runCatching {
-                        ProductThumbnailHelper.saveSquareThumbnail(context, imageProxy, barcodeFound)
-                    }.getOrNull()
-                    if (savedThumb != null && !isDisposed.get()) {
-                        mainExecutor.execute {
-                            if (!isDisposed.get()) {
-                                onThumbnailGatePassed()
-                                onThumbnailCaptured(savedThumb)
+
+                val bundle = decodedBundleRef.get()
+                val boxes = ocrBoxesRef.get()
+
+                // Every 4th empty barcode frame, lazily copy Y-plane and retry inverted-luma reticle ROI
+                // while imageProxy is still open.
+                val shouldRetryInverted = bundle.barcode == null &&
+                    bundle.eInvoiceQr == null &&
+                    (consecutiveEmptyBarcodeFrames.incrementAndGet() % INVERTED_RETRY_FRAME_INTERVAL == 0)
+
+                if (shouldRetryInverted) {
+                    val ySnapshot = runCatching { copyYPlaneSnapshot(imageProxy) }.getOrNull()
+                    if (ySnapshot != null) {
+                        val cropRect = CropRect(
+                            left = ySnapshot.width / 4,
+                            top = ySnapshot.height / 4,
+                            right = (ySnapshot.width * 3) / 4,
+                            bottom = (ySnapshot.height * 3) / 4,
+                        )
+                        val invertedBitmap = CameraFramePreprocessor.createInvertedBitmap(
+                            yPlane = ySnapshot.bytes,
+                            width = ySnapshot.width,
+                            height = ySnapshot.height,
+                            rowStride = ySnapshot.rowStride,
+                            pixelStride = ySnapshot.pixelStride,
+                            cropRect = cropRect,
+                        )
+                        if (invertedBitmap != null) {
+                            try {
+                                val invInput = InputImage.fromBitmap(invertedBitmap, rotation)
+                                val invBundleRef = AtomicReference(bundle)
+                                barcodeClient.process(invInput)
+                                    .addOnSuccessListener(executor) { invBarcodes ->
+                                        val invRoute = pickPriorityBarcodeRoute(invBarcodes)
+                                        if (invRoute.barcode != null || invRoute.eInvoiceQr != null) {
+                                            invBundleRef.set(invRoute)
+                                        }
+                                    }
+                                    .addOnCompleteListener(executor) {
+                                        if (!invertedBitmap.isRecycled) invertedBitmap.recycle()
+                                        finalizeFrame(invBundleRef.get(), boxes, runOcr)
+                                    }
+                                return@addOnCompleteListener
+                            } catch (_: Throwable) {
+                                if (!invertedBitmap.isRecycled) invertedBitmap.recycle()
+                                finalizeFrame(bundle, boxes, runOcr)
+                                return@addOnCompleteListener
                             }
                         }
                     }
                 }
-                if (!runOcr || barcodeFound != null) {
-                    imageProxy.close()
-                    if (barcodeFound != null && !isDisposed.get()) {
-                        val parsed = ProductOcrParser.parseBoxes(emptyList(), barcodeFound)
-                        mainExecutor.execute {
-                            if (!isDisposed.get()) onResult(parsed)
-                        }
-                    }
-                    onTaskDone()
-                    return@addOnCompleteListener
-                }
-                try {
-                    textClient.process(inputImage)
-                        .addOnSuccessListener(executor) { visionText ->
-                            if (isDisposed.get()) return@addOnSuccessListener
-                            val boxes = visionText.textBlocks.flatMap { block ->
-                                block.lines.map { line ->
-                                    val box = line.boundingBox
-                                    val heightPx = box?.height() ?: 0
-                                    val centerYNorm = if (box != null) {
-                                        (box.exactCenterY() / uprightHeight).coerceIn(0f, 1f)
-                                    } else 0.5f
-                                    OcrLineBox(
-                                        text = line.text,
-                                        heightPx = heightPx,
-                                        centerYNorm = centerYNorm
-                                    )
-                                }
-                            }
-                            val parsed = ProductOcrParser.parseBoxes(boxes, detectedBarcode.get())
-                            mainExecutor.execute {
-                                if (!isDisposed.get()) onResult(parsed)
-                            }
-                        }
-                        .addOnFailureListener(executor) {
-                            if (isDisposed.get()) return@addOnFailureListener
-                            val fallback = ProductOcrParser.parseBoxes(emptyList(), detectedBarcode.get())
-                            mainExecutor.execute {
-                                if (!isDisposed.get()) onResult(fallback)
-                            }
-                        }
-                        .addOnCompleteListener(executor) {
-                            imageProxy.close()
-                            onTaskDone()
-                        }
-                } catch (_: Throwable) {
-                    imageProxy.close()
-                    if (!isDisposed.get()) {
-                        val fallback = ProductOcrParser.parseBoxes(emptyList(), detectedBarcode.get())
-                        mainExecutor.execute {
-                            if (!isDisposed.get()) onResult(fallback)
-                        }
-                    }
-                    onTaskDone()
-                }
+
+                finalizeFrame(bundle, boxes, runOcr)
             }
     } catch (_: Throwable) {
         imageProxy.close()

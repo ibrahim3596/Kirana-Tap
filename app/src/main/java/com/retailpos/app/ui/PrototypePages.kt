@@ -3353,6 +3353,8 @@ fun CaptureReviewPage(
     val coroutineScope = rememberCoroutineScope()
     val collectiveCatalog = remember(context) { CollectiveCatalogRepository.getInstance(context) }
     val globalCatalog = remember(context) { com.retailpos.app.data.GlobalCatalogRepository.getInstance(context) }
+    val gs1Lookup = remember(context) { com.retailpos.app.data.Gs1PrefixLookup.getInstance(context) }
+    val gst2Lookup = remember(context) { com.retailpos.app.data.Gst2MetadataLookup.getInstance(context) }
     val accumulator = remember { CaptureAccumulator() }
     var mergedSuggestion by remember { mutableStateOf<ParsedProductSuggestion?>(null) }
     var verifiedCatalogHit by remember(barcode) { mutableStateOf(false) }
@@ -3360,6 +3362,8 @@ fun CaptureReviewPage(
     val savedIconPaths = remember { mutableSetOf<String>() }
     var capturedMrpPaise by remember { mutableStateOf<Long?>(null) }
     var capturedCategory by remember { mutableStateOf("") }
+    var inferredGstSlabPct by remember { mutableStateOf<Int?>(null) }
+    var scannedEInvoiceQr by remember { mutableStateOf<com.retailpos.app.camera.GstEInvoiceQrData?>(null) }
     var isScanning by remember { mutableStateOf(!store.isPrototypePreview) }
     var scanBarcodeOnly by remember { mutableStateOf(false) }
     var lockPulseSeq by remember { mutableIntStateOf(0) }
@@ -3405,6 +3409,8 @@ fun CaptureReviewPage(
         capturedIconPath = null
         capturedMrpPaise = null
         capturedCategory = ""
+        inferredGstSlabPct = null
+        scannedEInvoiceQr = null
         name = ""
         brand = ""
         pack = ""
@@ -3440,11 +3446,29 @@ fun CaptureReviewPage(
         val clean = barcode.trim()
         if (isValidRetailBarcode(clean)) {
             delay(300L)
-            val globalHit = globalCatalog.findByBarcode(clean) ?: globalCatalog.fetchFromOpenFoodFacts(clean)
-            val collectiveHit = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                collectiveCatalog.lookupByBarcode(clean)
+            // 1. Check local SQLite global catalog FIRST (0 network wait)
+            val localGlobalHit = globalCatalog.findByBarcode(clean)
+            if (barcode.trim() != clean) return@LaunchedEffect
+
+            // 2. Check local collective catalog SECOND (0 network wait)
+            val collectiveHit = if (localGlobalHit == null) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    collectiveCatalog.lookupByBarcode(clean)
+                }
+            } else {
+                null
             }
             if (barcode.trim() != clean) return@LaunchedEffect
+
+            // 3. Only when BOTH local catalogs miss, run Device-IP v3 waterfall (OFF -> OBF -> OPF + 30d 404 cache)
+            val liveHit = if (localGlobalHit == null && collectiveHit == null) {
+                globalCatalog.fetchFromOpenFoodFacts(clean)
+            } else {
+                null
+            }
+            if (barcode.trim() != clean) return@LaunchedEffect
+
+            val globalHit = localGlobalHit ?: liveHit
             if (globalHit != null) {
                 verifiedCatalogHit = true
                 if ("name" !in userEditedFields && (name.isBlank() || name == "Possible product name" || mergedSuggestion != null)) {
@@ -3459,6 +3483,9 @@ fun CaptureReviewPage(
                     pack = globalHit.packSize
                     fieldSources = fieldSources + ("packVariant" to "Catalog")
                 }
+                if ("unit" !in userEditedFields && globalHit.billingUnit.isNotBlank()) {
+                    unit = globalHit.billingUnit
+                }
                 val pricePaise = globalHit.sellingPricePaise ?: globalHit.mrpPaise
                 if (globalHit.mrpPaise != null && globalHit.mrpPaise > 0L) {
                     capturedMrpPaise = globalHit.mrpPaise
@@ -3470,11 +3497,21 @@ fun CaptureReviewPage(
                     selling = formatRupeesInput(pricePaise)
                     fieldSources = fieldSources + ("mrp" to "Catalog")
                 }
+                val estCost = globalHit.estimatedPurchaseCostPaise
+                if ("cost" !in userEditedFields && cost.isBlank() && estCost != null && estCost > 0L) {
+                    cost = formatRupeesInput(estCost)
+                    fieldSources = fieldSources + ("cost" to "Est.")
+                }
+                inferredGstSlabPct = gst2Lookup.inferGstSlabPct(
+                    "${globalHit.productName} ${globalHit.category}",
+                    globalHit.hsnCode.takeIf { it.isNotBlank() }
+                )
                 fieldSources = fieldSources + ("barcode" to "Catalog")
-                confidence = if (globalHit.source == "OPEN_FOOD_FACTS_LIVE") {
-                    "Matched online (Open Food Facts)"
-                } else {
-                    "Matched in KiranaTap Catalog (Offline)"
+                confidence = when (globalHit.source) {
+                    "OPEN_FOOD_FACTS_LIVE" -> "Matched online (Open Food Facts)"
+                    "OPEN_BEAUTY_FACTS_LIVE" -> "Matched online (Open Beauty Facts)"
+                    "OPEN_PRODUCTS_FACTS_LIVE" -> "Matched online (Open Products Facts)"
+                    else -> "Matched in KiranaTap Catalog (Offline)"
                 }
                 fuzzyMatches = emptyList()
                 lockPulseSeq += 1
@@ -3496,6 +3533,9 @@ fun CaptureReviewPage(
                     pack = collectiveHit.packVariant
                     fieldSources = fieldSources + ("packVariant" to "Catalog")
                 }
+                if ("unit" !in userEditedFields && collectiveHit.unit.isNotBlank()) {
+                    unit = collectiveHit.unit
+                }
                 if (collectiveHit.mrpPaise != null && collectiveHit.mrpPaise > 0L) {
                     capturedMrpPaise = collectiveHit.mrpPaise
                 }
@@ -3506,6 +3546,7 @@ fun CaptureReviewPage(
                     selling = formatRupeesInput(collectiveHit.mrpPaise)
                     fieldSources = fieldSources + ("mrp" to "Catalog")
                 }
+                inferredGstSlabPct = gst2Lookup.inferGstSlabPct("${collectiveHit.name} ${collectiveHit.category}")
                 confidence = "Matched in collective catalog"
                 fuzzyMatches = emptyList()
                 lockPulseSeq += 1
@@ -3513,13 +3554,30 @@ fun CaptureReviewPage(
                 if (name.isNotBlank() && selling.isNotBlank()) {
                     isScanning = false
                 }
+            } else {
+                // 4. Unseen 890 barcode fallback: GS1 prefix brand & category inference
+                val gs1 = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    gs1Lookup.lookup(clean)
+                }
+                if (gs1 != null) {
+                    if ("brand" !in userEditedFields && brand.isBlank()) {
+                        brand = gs1.brand
+                        fieldSources = fieldSources + ("brand" to "GS1")
+                    }
+                    val gs1Cat = gs1.category
+                    if (!gs1Cat.isNullOrBlank() && capturedCategory.isBlank()) {
+                        capturedCategory = gs1Cat
+                    }
+                    inferredGstSlabPct = gst2Lookup.inferGstSlabPct("${gs1.brand} ${gs1Cat.orEmpty()}")
+                    confidence = "GS1 brand hint: ${gs1.brand} · verify details"
+                }
             }
         }
     }
 
-    // Debounced 47K offline OCR fuzzy match
+    // Debounced 47K offline OCR / triplet match (Brand/MRP/Net-Weight -> Top-3 quick-pick chips)
     val currentOcrNameConf = mergedSuggestion?.fieldConfidence?.get("name") ?: 0f
-    LaunchedEffect(name, brand, verifiedCatalogHit, currentOcrNameConf) {
+    LaunchedEffect(name, brand, pack, capturedMrpPaise, verifiedCatalogHit, currentOcrNameConf) {
         if (verifiedCatalogHit || existingBarcodeProduct != null || store.isPrototypePreview) {
             fuzzyMatches = emptyList()
             return@LaunchedEffect
@@ -3528,15 +3586,29 @@ fun CaptureReviewPage(
             .filter { it.isNotBlank() && it != "Possible product name" }
             .joinToString(" ")
             .trim()
-        if (query.length < 4 || currentOcrNameConf < 0.75f || query.equals(lastFuzzyQuery, ignoreCase = true)) {
+        val hasTripletHint = (brand.isNotBlank() || name.isNotBlank()) && (capturedMrpPaise != null || pack.isNotBlank())
+        if ((query.length < 3 && !hasTripletHint) || (!hasTripletHint && currentOcrNameConf < 0.75f)) {
             return@LaunchedEffect
         }
-        delay(500L)
-        lastFuzzyQuery = query
+        val cacheKey = "$query|${capturedMrpPaise ?: ""}|$pack"
+        if (cacheKey.equals(lastFuzzyQuery, ignoreCase = true)) return@LaunchedEffect
+        delay(450L)
+        lastFuzzyQuery = cacheKey
+        val weightGrams = parseNetWeightGrams(pack)
         val matches = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            globalCatalog.search(query, limit = 3)
+            if (barcode.isBlank() && (capturedMrpPaise != null || weightGrams != null)) {
+                val tripletHits = globalCatalog.matchByTriplet(
+                    brandOrNameHint = query,
+                    mrpPaise = capturedMrpPaise,
+                    netWeightGrams = weightGrams,
+                    limit = 3
+                )
+                if (tripletHits.isNotEmpty()) tripletHits else globalCatalog.search(query, limit = 3)
+            } else {
+                globalCatalog.search(query, limit = 3)
+            }
         }
-        fuzzyMatches = matches.take(2)
+        fuzzyMatches = matches.take(3)
     }
 
     val coachingText = accumulator.coachingHint(
@@ -3594,6 +3666,7 @@ fun CaptureReviewPage(
                     val reqSeq = thumbnailSessionSeq
                     val merged = accumulator.accumulate(incoming, userEditedFields)
                     mergedSuggestion = merged
+                    merged.eInvoiceQr?.let { qr -> scannedEInvoiceQr = qr }
                     coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                         val catalogHit = merged.barcode.takeIf { it.isNotBlank() }?.let { collectiveCatalog.lookupByBarcode(it) }
                         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
@@ -3686,6 +3759,28 @@ fun CaptureReviewPage(
                     Text("Reset")
                 }
             }
+            scannedEInvoiceQr?.let { qr ->
+                SurfaceCard {
+                    StatusTag("GST e-Invoice QR detected", TagTone.Success)
+                    Text(
+                        "Seller GSTIN: ${qr.sellerGstin.ifBlank { "—" }}",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    val metaParts = buildList {
+                        if (qr.docNo.isNotBlank()) add("Doc: ${qr.docNo}")
+                        qr.itemCount?.let { add("$it items") }
+                        qr.totalInvoiceValue?.let { add("₹${"%.2f".format(it)}") }
+                    }
+                    if (metaParts.isNotEmpty()) {
+                        Text(
+                            metaParts.joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
             if (fuzzyMatches.isNotEmpty() && !verifiedCatalogHit && existingBarcodeProduct == null) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     fuzzyMatches.forEach { entry ->
@@ -3702,9 +3797,19 @@ fun CaptureReviewPage(
                                 if (entry.brand.isNotBlank()) brand = entry.brand
                                 if (entry.packSize.isNotBlank()) pack = entry.packSize
                                 if (entry.barcode.isNotBlank()) barcode = entry.barcode
+                                if (entry.billingUnit.isNotBlank()) unit = entry.billingUnit
                                 if (entry.category.isNotBlank()) capturedCategory = entry.category
                                 if (entry.mrpPaise != null && entry.mrpPaise > 0L) capturedMrpPaise = entry.mrpPaise
                                 if (p != null && p > 0L) selling = formatRupeesInput(p)
+                                val estCost = entry.estimatedPurchaseCostPaise
+                                if ("cost" !in userEditedFields && cost.isBlank() && estCost != null && estCost > 0L) {
+                                    cost = formatRupeesInput(estCost)
+                                    fieldSources = fieldSources + ("cost" to "Est.")
+                                }
+                                inferredGstSlabPct = gst2Lookup.inferGstSlabPct(
+                                    "${entry.productName} ${entry.category}",
+                                    entry.hsnCode.takeIf { it.isNotBlank() }
+                                )
                                 fieldSources = fieldSources + mapOf("name" to "Catalog", "brand" to "Catalog", "packVariant" to "Catalog", "mrp" to "Catalog")
                                 verifiedCatalogHit = true
                                 isScanning = false
@@ -3715,6 +3820,9 @@ fun CaptureReviewPage(
                         )
                     }
                 }
+            }
+            inferredGstSlabPct?.let { slab ->
+                StatusTag("GST 2.0 est.: $slab%", TagTone.Success)
             }
             if (store.isPrototypePreview) {
                 Text("Try a sample result", style = MaterialTheme.typography.labelLarge)
@@ -3866,6 +3974,24 @@ fun CaptureReviewPage(
                         } else {
                             notice = null
                             capturedIconPath?.let { savedIconPaths.add(it) }
+                            val cleanCode = barcode.trim()
+                            if (cleanCode.isNotBlank()) {
+                                collectiveCatalog.upsertFromScan(
+                                    suggestion = ParsedProductSuggestion(
+                                        name = name.trim(),
+                                        brand = brand.trim(),
+                                        packVariant = pack.trim(),
+                                        barcode = cleanCode,
+                                        mrpPaise = capturedMrpPaise ?: sellingValue,
+                                        unit = unit,
+                                        category = capturedCategory.trim(),
+                                        confidenceLabel = confidence,
+                                        isLowConfidence = false,
+                                        eInvoiceQr = scannedEInvoiceQr
+                                    ),
+                                    iconPath = capturedIconPath
+                                )
+                            }
                         }
                         saved
                     }
@@ -3897,6 +4023,16 @@ fun CaptureReviewPage(
                 }
             }
         }
+    }
+}
+
+private fun parseNetWeightGrams(packSize: String): Double? {
+    val match = Regex("(\\d+(?:\\.\\d+)?)\\s*(kg|g|gm|gms|l|lt|ltr|ml)\\b", RegexOption.IGNORE_CASE)
+        .find(packSize.trim()) ?: return null
+    val value = match.groupValues[1].toDoubleOrNull() ?: return null
+    return when (match.groupValues[2].lowercase()) {
+        "kg", "l", "lt", "ltr" -> value * 1000.0
+        else -> value
     }
 }
 

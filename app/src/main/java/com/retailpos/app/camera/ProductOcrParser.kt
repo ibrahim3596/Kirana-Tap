@@ -9,6 +9,29 @@ data class OcrLineBox(
     val centerYNorm: Float = 0.5f,
 )
 
+enum class PackSide { FRONT, BACK, AMBIGUOUS }
+
+data class PackSideScore(
+    val side: PackSide,
+    val frontScore: Int,
+    val backScore: Int,
+    val delta: Int,
+)
+
+data class WeightedFrameTokens(
+    val text: String,
+    val sharpness: Float,
+    val confidence: Float = 0f,
+)
+
+data class UspCrossCheck(
+    val unitPricePerBaseUnit: Double,
+    val baseUnitLabel: String,
+    val baseQty: Double,
+    val isVerified: Boolean,
+    val bonusWeightExcluded: Boolean,
+)
+
 data class ParsedProductSuggestion(
     val name: String,
     val brand: String,
@@ -22,6 +45,7 @@ data class ParsedProductSuggestion(
     val confidenceLabel: String,
     val isLowConfidence: Boolean,
     val fieldConfidence: Map<String, Float> = emptyMap(),
+    val eInvoiceQr: GstEInvoiceQrData? = null,
 )
 
 /**
@@ -63,6 +87,16 @@ object ProductOcrParser {
         pattern = """(?i)^(?:new!?|free!?|100%\s*veg|veg|vegetarian|no\s+maida|no\s+added\s+sugar|save\s*₹?\d+.*|extra\s+\d+%.*|pack\s+of\s+\d+|combo\s+pack|offer\s+pack|family\s+pack|value\s+pack|estd\.?\s*\d{4}|since\s+\d{4})$"""
     )
     private val currencyTokenRegex = Regex("""(?i)(?:₹|\bRS\.?|\bINR\b)""")
+    private val uspRegex = Regex(
+        pattern = """(?i)(?:U\.?\s*S\.?\s*P\.?\s*[:.\-]?\s*)?(?:₹|RS\.?|INR)\s*(\d{1,4}(?:\.\d{1,3})?)\s*(?:/\s*|per\s+)(\d*)\s*(kg|g|gm|gms|ml|l|ltr|litre|litres)\b"""
+    )
+    private val bonusWeightPackRegex = Regex(
+        pattern = """(?i)\b(\d+(?:\.\d+)?)\s*(kg|g|gm|gms|ml|l|ltr|litre|litres)\s*\+\s*(\d+(?:\.\d+)?)\s*(?:kg|g|gm|gms|ml|l|ltr|litre|litres)(?:\s*(?:free|extra|bonus))?\b"""
+    )
+    private val fssaiRegex = Regex("""\b[12]\d{13}\b""")
+    private val lmpcAnchorRegex = Regex(
+        pattern = """(?i)\b(?:M\.?\s*R\.?\s*P\.?|NET\s*WT\.?|NET\s*WEIGHT|NET\s*QTY\.?|MFD\.?|MFG\.?|BEST\s*BEFORE|USE\s*BY|CUSTOMER\s*CARE)\b"""
+    )
     private val preservedAcronyms = setOf(
         "MDH", "MTR", "ITC", "HUL", "HP", "LG", "TV", "UV", "GST", "MRP", "2X", "5G", "OK"
     )
@@ -254,12 +288,24 @@ object ProductOcrParser {
             keywords.any { kw -> combinedText.contains(kw) }
         }?.first.orEmpty()
 
+        val uspCheck = parseUspCrossCheck(cleanedLines, mrpPaise)
+        val boostedMrpConfidence = if (uspCheck?.isVerified == true && mrpPaise != null) {
+            maxOf(mrpConfidence, 0.98f)
+        } else {
+            mrpConfidence
+        }
+        val boostedPackConfidence = if (uspCheck?.isVerified == true && packVariant.isNotBlank()) {
+            0.97f
+        } else {
+            0.9f
+        }
+
         val fieldConfidence = buildMap {
             if (name.length >= 4) put("name", 0.85f) else if (name.isNotBlank()) put("name", 0.45f)
             if (matchedBrand != null) put("brand", 0.95f) else if (brand.isNotBlank()) put("brand", 0.55f)
-            if (packVariant.isNotBlank()) put("packVariant", 0.9f)
+            if (packVariant.isNotBlank()) put("packVariant", boostedPackConfidence)
             if (validDetectedBarcode != null) put("barcode", 1.0f) else if (resolvedBarcode.isNotBlank()) put("barcode", 0.75f)
-            if (mrpPaise != null) put("mrp", mrpConfidence)
+            if (mrpPaise != null) put("mrp", boostedMrpConfidence)
             if (category.isNotBlank()) put("category", 0.8f)
             if (expiryDate.isNotBlank()) put("expiryDate", 0.85f)
             if (batchNumber.isNotBlank()) put("batchNumber", 0.85f)
@@ -412,9 +458,169 @@ object ProductOcrParser {
                 else -> "Low confidence · manual correction needed"
             },
             isLowConfidence = name.length < 4 || signalCount < 2,
-            fieldConfidence = mergedConfidence
+            fieldConfidence = mergedConfidence,
+            eInvoiceQr = incoming.eInvoiceQr ?: existing.eInvoiceQr
         )
     }
+
+    /**
+     * Indian LMPC Rule 6(11) Unit Sale Price (USP) cross-verification.
+     * Excludes free bonus weight on `"100g + 20g FREE"` / `"500 ml + 50 ml extra"` packs
+     * and checks `round_2dp(MRP / baseQty)` against declared USP within `±0.015`.
+     */
+    fun parseUspCrossCheck(
+        lines: List<String>,
+        mrpPaise: Long?,
+    ): UspCrossCheck? {
+        if (mrpPaise == null || mrpPaise <= 0L) return null
+        val uspMatch = lines.firstNotNullOfOrNull { line -> uspRegex.find(line) } ?: return null
+        val declaredUsp = uspMatch.groupValues[1].toDoubleOrNull()?.takeIf { it > 0.0 } ?: return null
+        val divisorQty = uspMatch.groupValues[2].toDoubleOrNull()?.takeIf { it > 0.0 } ?: 1.0
+        val uspUnitFamily = normalizeUnitFamily(uspMatch.groupValues[3]) ?: return null
+        val uspPerSingleBaseUnit = declaredUsp / (divisorQty * uspUnitFamily.second)
+
+        val nonNutrition = lines.filter { !nutritionLineRegex.containsMatchIn(it) }
+
+        // Prefer bonus-weight pattern so we explicitly strip the FREE/extra portion.
+        val bonusMatch = nonNutrition.firstNotNullOfOrNull { line -> bonusWeightPackRegex.find(line) }
+        val (baseQtyRaw, baseUnitRaw, bonusExcluded) = if (bonusMatch != null) {
+            Triple(
+                bonusMatch.groupValues[1].toDoubleOrNull(),
+                bonusMatch.groupValues[2],
+                true
+            )
+        } else {
+            val stdMatch = nonNutrition.firstNotNullOfOrNull { line ->
+                if (packPriorityRegex.containsMatchIn(line)) packRegex.find(line) else null
+            } ?: nonNutrition.firstNotNullOfOrNull { line -> packRegex.find(line) }
+            Triple(
+                stdMatch?.groupValues?.getOrNull(1)?.toDoubleOrNull(),
+                stdMatch?.groupValues?.getOrNull(2),
+                false
+            )
+        }
+
+        if (baseQtyRaw == null || baseQtyRaw <= 0.0 || baseUnitRaw.isNullOrBlank()) return null
+        val packUnitFamily = normalizeUnitFamily(baseUnitRaw) ?: return null
+        if (packUnitFamily.first != uspUnitFamily.first) return null
+
+        val baseQtyInSingleUnit = baseQtyRaw * packUnitFamily.second
+        if (baseQtyInSingleUnit <= 0.0) return null
+
+        val mrpRupees = mrpPaise / 100.0
+        val computedPerSingle = round2dp(mrpRupees / baseQtyInSingleUnit)
+        val declaredPerSingleRounded = round2dp(uspPerSingleBaseUnit)
+        val diff = kotlin.math.abs(computedPerSingle - declaredPerSingleRounded)
+        val tolerance = 0.015
+
+        return UspCrossCheck(
+            unitPricePerBaseUnit = declaredPerSingleRounded,
+            baseUnitLabel = if (uspUnitFamily.first == "mass") "g" else "ml",
+            baseQty = baseQtyInSingleUnit,
+            isVerified = diff <= tolerance,
+            bonusWeightExcluded = bonusExcluded,
+        )
+    }
+
+    /**
+     * 360° Front-vs-Back pack side classifier for protecting front-of-pack thumbnails
+     * from being overwritten when a barcode hits on the back panel.
+     */
+    fun classifyPackSide(
+        hasBarcode: Boolean,
+        lines: List<OcrLineBox>,
+    ): PackSideScore {
+        val nonEmpty = lines.filter { it.text.isNotBlank() }
+        var backScore = 0
+        var frontScore = 0
+
+        if (hasBarcode) {
+            backScore += 5
+        } else {
+            frontScore += 2
+        }
+
+        val hasFssai = nonEmpty.any { fssaiRegex.containsMatchIn(it.text) }
+        if (hasFssai) backScore += 4
+
+        val hasLmpcAnchor = nonEmpty.any { lmpcAnchorRegex.containsMatchIn(it.text) }
+        if (hasLmpcAnchor) backScore += 2
+
+        if (nonEmpty.size >= 8) {
+            backScore += 3
+        } else if (nonEmpty.size in 1..6) {
+            frontScore += 2
+        }
+
+        val heights = nonEmpty.map { it.heightPx }.filter { it > 0 }.sorted()
+        if (heights.size >= 2) {
+            val median = heights[heights.size / 2].toFloat()
+            val maxH = heights.last().toFloat()
+            if (median > 0f && maxH > median * 2.5f) {
+                frontScore += 3
+            }
+        }
+
+        val side = when {
+            frontScore > backScore -> PackSide.FRONT
+            backScore > frontScore -> PackSide.BACK
+            else -> PackSide.AMBIGUOUS
+        }
+        return PackSideScore(
+            side = side,
+            frontScore = frontScore,
+            backScore = backScore,
+            delta = kotlin.math.abs(frontScore - backScore),
+        )
+    }
+
+    /**
+     * Multi-frame ROVER token consensus weighting each frame by
+     * `frameSharpness * confidenceFallback` (guarding `confidence == 0f` on older Play Services).
+     */
+    fun fuseWeightedTokens(frames: List<WeightedFrameTokens>): String {
+        val tokenized = frames.mapNotNull { frame ->
+            val tokens = frame.text.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+            if (tokens.isEmpty()) return@mapNotNull null
+            val conf = if (frame.confidence > 0f) frame.confidence else 0.5f
+            val weight = (frame.sharpness.coerceAtLeast(0.01f) * conf).toDouble()
+            tokens to weight
+        }
+        if (tokenized.isEmpty()) return ""
+        val maxSlots = tokenized.maxOf { it.first.size }
+        val result = ArrayList<String>(maxSlots)
+
+        for (slot in 0 until maxSlots) {
+            val weightByKey = linkedMapOf<String, Double>()
+            val bestSurfaceByKey = linkedMapOf<String, Pair<String, Double>>()
+            for ((tokens, weight) in tokenized) {
+                if (slot >= tokens.size) continue
+                val tok = tokens[slot]
+                val key = tok.lowercase()
+                weightByKey[key] = (weightByKey[key] ?: 0.0) + weight
+                val prevBest = bestSurfaceByKey[key]
+                if (prevBest == null || weight > prevBest.second) {
+                    bestSurfaceByKey[key] = tok to weight
+                }
+            }
+            val winnerKey = weightByKey.maxByOrNull { it.value }?.key ?: continue
+            val winnerSurface = bestSurfaceByKey[winnerKey]?.first ?: continue
+            result.add(winnerSurface)
+        }
+        return result.joinToString(" ")
+    }
+
+    private fun normalizeUnitFamily(rawUnit: String): Pair<String, Double>? {
+        return when (rawUnit.trim().lowercase()) {
+            "g", "gm", "gms" -> "mass" to 1.0
+            "kg" -> "mass" to 1000.0
+            "ml" -> "volume" to 1.0
+            "l", "ltr", "litre", "litres" -> "volume" to 1000.0
+            else -> null
+        }
+    }
+
+    private fun round2dp(value: Double): Double = kotlin.math.round(value * 100.0) / 100.0
 }
 
 /**
@@ -555,7 +761,8 @@ class CaptureAccumulator {
                 else -> "Low confidence · manual correction needed"
             },
             isLowConfidence = name.length < 4 || signalCount < 2,
-            fieldConfidence = mergedConf
+            fieldConfidence = mergedConf,
+            eInvoiceQr = incoming.eInvoiceQr ?: prev?.eInvoiceQr
         )
         current = updated
         return updated

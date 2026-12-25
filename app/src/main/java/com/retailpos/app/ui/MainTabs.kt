@@ -222,6 +222,7 @@ fun MyShopTab(
     var segment by rememberSaveable { mutableStateOf(ShopSegment.Items) }
     var filter by rememberSaveable { mutableStateOf(ShopFilter.All) }
     var shopSearchQuery by rememberSaveable { mutableStateOf("") }
+    var showShopVoiceSheet by remember { mutableStateOf(false) }
     var showReorderDialog by remember { mutableStateOf(false) }
     var distributorPhone by remember { mutableStateOf(localPrefs.getString("distributor_phone", "").orEmpty()) }
     var globalMatches by remember { mutableStateOf<List<GlobalCatalogEntry>>(emptyList()) }
@@ -467,7 +468,14 @@ fun MyShopTab(
                     value = shopSearchQuery,
                     onValueChange = { shopSearchQuery = it },
                     placeholder = "Search items, Hinglish or barcode",
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    trailingIcon = {
+                        VoiceMicIconButton(
+                            onMicReady = { showShopVoiceSheet = true },
+                            contentDescription = "Voice search or stock in",
+                            onPermissionDenied = { onNotify("Microphone permission is required for voice input") }
+                        )
+                    }
                 )
             }
 
@@ -924,6 +932,40 @@ fun MyShopTab(
             }
         }
     }
+    if (showShopVoiceSheet) {
+        VoiceInputSheet(
+            mode = VoiceSheetMode.INVENTORY,
+            store = store,
+            onDismiss = { showShopVoiceSheet = false },
+            onSearchQuery = { q ->
+                shopSearchQuery = q
+                segment = ShopSegment.Items
+            },
+            onDraftStockIn = { items ->
+                var updated = 0
+                items.forEach { (productId, qty, unitCostPaise) ->
+                    val ok = if (unitCostPaise > 0L) {
+                        store.receiveStock(productId, qty, unitCostPaise)
+                    } else {
+                        val prod = store.product(productId)
+                        val totalCost = if (prod != null && prod.unitCostPaise > 0L) {
+                            RetailMoney.lineTotalPaise(prod.unitCostPaise, qty)
+                        } else {
+                            0L
+                        }
+                        store.receiveStockBatch(productId, qty, totalCost)
+                    }
+                    if (ok) updated += 1
+                }
+                if (updated > 0) {
+                    onNotify("Stock updated for $updated ${if (updated == 1) "item" else "items"}")
+                } else {
+                    onNotify("Could not update stock. Check item quantities.")
+                }
+            },
+            onNotify = onNotify
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -934,6 +976,7 @@ fun MakeBillTab(
     onUnknownBarcode: (String) -> Unit,
     onReceipt: (String) -> Unit,
     onStockLoose: () -> Unit,
+    onNotify: (String) -> Unit = {},
     onNotifyWithAction: (String, String, () -> Unit) -> Unit = { _, _, _ -> },
     onOpenPlans: () -> Unit = {},
 ) {
@@ -966,6 +1009,7 @@ fun MakeBillTab(
 
     var showSearch by remember { mutableStateOf(false) }
     var billSearchQuery by rememberSaveable { mutableStateOf("") }
+    var showBillVoiceSheet by remember { mutableStateOf(false) }
     var showLooseSheet by remember { mutableStateOf(false) }
     var initialLoosePickerProduct by remember { mutableStateOf<DemoProduct?>(null) }
     var showDiscount by remember { mutableStateOf(false) }
@@ -1160,6 +1204,11 @@ fun MakeBillTab(
                             )
                         }
                     }
+                    VoiceMicIconButton(
+                        onMicReady = { showBillVoiceSheet = true },
+                        contentDescription = "Voice billing",
+                        onPermissionDenied = { onNotify("Microphone permission is required for voice billing") }
+                    )
                     IconButton(onClick = {
                         if (showSearch) billSearchQuery = ""
                         showSearch = !showSearch
@@ -1199,8 +1248,83 @@ fun MakeBillTab(
                     value = billSearchQuery,
                     onValueChange = { billSearchQuery = it },
                     placeholder = "Search shop items or barcode",
-                    modifier = Modifier.padding(bottom = 6.dp)
+                    modifier = Modifier.padding(bottom = 6.dp),
+                    trailingIcon = {
+                        VoiceMicIconButton(
+                            onMicReady = { showBillVoiceSheet = true },
+                            contentDescription = "Voice billing search",
+                            onPermissionDenied = { onNotify("Microphone permission is required for voice billing") }
+                        )
+                    }
                 )
+            }
+
+            val quickGridItems = remember(store.products.toList(), billSearchQuery) {
+                if (billSearchQuery.isNotBlank()) emptyList()
+                else {
+                    val active = store.products.filter { !it.archived && !it.pendingSetup }
+                    val fastLooseOrSachet = active.filter { p ->
+                        p.isLoose || p.unit in RetailUnits.looseUnits || p.sellingPricePaise in 100L..1000L
+                    }
+                    val rest = active.filter { it !in fastLooseOrSachet }
+                    (fastLooseOrSachet + rest).take(8)
+                }
+            }
+            if (quickGridItems.isNotEmpty()) {
+                val topRow = quickGridItems.filterIndexed { idx, _ -> idx % 2 == 0 }
+                val bottomRow = quickGridItems.filterIndexed { idx, _ -> idx % 2 == 1 }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(bottom = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(topRow, bottomRow).filter { it.isNotEmpty() }.forEach { rowItems ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            rowItems.forEach { p ->
+                                Surface(
+                                    onClick = {
+                                        if (p.isLoose || p.unit in RetailUnits.looseUnits) {
+                                            initialLoosePickerProduct = p
+                                            showLooseSheet = true
+                                        } else {
+                                            if (store.addToCart(p.id)) {
+                                                onNotify("Added ${p.name}")
+                                            } else {
+                                                onNotify("Could not add ${p.name} (check stock)")
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                    shape = RoundedCornerShape(RetailRadii.field),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            p.name,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            moneyPaise(p.sellingPricePaise),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             LazyColumn(
@@ -2164,6 +2288,77 @@ fun MakeBillTab(
             }
         }
     }
+    if (showBillVoiceSheet) {
+        VoiceInputSheet(
+            mode = VoiceSheetMode.BILL,
+            store = store,
+            onDismiss = { showBillVoiceSheet = false },
+            onSearchQuery = { q ->
+                billSearchQuery = q
+                showSearch = true
+            },
+            onAddItemsToBill = { items ->
+                val prevCart = store.cart.associate { it.productId to it.quantity }
+                var addedCount = 0
+                items.forEach { (productId, qty) ->
+                    val existingQty = store.cart.firstOrNull { it.productId == productId }?.quantity ?: 0.0
+                    val ok = if (existingQty > 0.0) {
+                        store.setCartQuantity(productId, RetailUnits.addLooseQuantity(existingQty, qty))
+                    } else {
+                        if (qty == 1.0) store.addToCart(productId)
+                        else store.setCartQuantity(productId, qty)
+                    }
+                    if (ok) addedCount += 1
+                }
+                if (addedCount > 0) {
+                    onNotifyWithAction("Added $addedCount ${if (addedCount == 1) "item" else "items"} by voice", "Undo") {
+                        items.forEach { (productId, _) ->
+                            val prev = prevCart[productId]
+                            if (prev == null) store.removeFromCart(productId)
+                            else store.setCartQuantity(productId, prev)
+                        }
+                    }
+                }
+            },
+            onApplyCartAdjust = { actions ->
+                val catalog = store.cart.mapNotNull { line ->
+                    val p = store.product(line.productId) ?: return@mapNotNull null
+                    com.retailpos.app.voice.VoiceSkuCandidate(
+                        id = p.id,
+                        name = p.name,
+                        sellingPricePaise = p.sellingPricePaise,
+                        unit = p.unit
+                    )
+                }
+                var adjusted = 0
+                actions.forEach { act ->
+                    val hit = com.retailpos.app.voice.VoiceSkuMatcher.match(act.query, catalog).best?.candidate
+                        ?: return@forEach
+                    val curQty = store.cart.firstOrNull { it.productId == hit.id }?.quantity ?: return@forEach
+                    val delta = act.quantity ?: 1.0
+                    when (act.type) {
+                        com.retailpos.app.voice.CartAdjustType.REMOVE -> {
+                            store.removeFromCart(hit.id)
+                            adjusted += 1
+                        }
+                        com.retailpos.app.voice.CartAdjustType.DECREMENT -> {
+                            val next = RetailUnits.addLooseQuantity(curQty, -delta)
+                            if (next <= 0.0) store.removeFromCart(hit.id)
+                            else store.setCartQuantity(hit.id, next)
+                            adjusted += 1
+                        }
+                        com.retailpos.app.voice.CartAdjustType.INCREMENT -> {
+                            if (store.setCartQuantity(hit.id, RetailUnits.addLooseQuantity(curQty, delta))) {
+                                adjusted += 1
+                            }
+                        }
+                    }
+                }
+                if (adjusted > 0) onNotify("Updated $adjusted cart ${if (adjusted == 1) "item" else "items"}")
+            },
+            onNotify = onNotify
+        )
+    }
 }
 
 @Composable
@@ -2186,6 +2381,7 @@ fun MySalesTab(
     var showBills by rememberSaveable { mutableStateOf(true) }
     var udhaarFilter by rememberSaveable { mutableStateOf("All") }
     var customerSearchQuery by rememberSaveable { mutableStateOf("") }
+    var showUdhaarVoiceSheet by remember { mutableStateOf(false) }
     var reminderCustomer by remember { mutableStateOf<DemoCustomer?>(null) }
     var confirmMarkPaidBill by remember { mutableStateOf<DemoBill?>(null) }
     var pendingCsvKind by rememberSaveable { mutableStateOf<ReportCsvKind?>(null) }
@@ -2634,7 +2830,14 @@ fun MySalesTab(
                             value = customerSearchQuery,
                             onValueChange = { customerSearchQuery = it },
                             placeholder = "Search by name or phone",
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f),
+                            trailingIcon = {
+                                VoiceMicIconButton(
+                                    onMicReady = { showUdhaarVoiceSheet = true },
+                                    contentDescription = "Voice search or Udhaar entry",
+                                    onPermissionDenied = { onNotify("Microphone permission is required for voice input") }
+                                )
+                            }
                         )
                         Button(
                             onClick = onAddCustomer,
@@ -2843,6 +3046,26 @@ fun MySalesTab(
             dismissButton = {
                 TextButton(onClick = { reminderCustomer = null }) { Text("Cancel") }
             }
+        )
+    }
+    if (showUdhaarVoiceSheet) {
+        VoiceInputSheet(
+            mode = VoiceSheetMode.UDHAAR,
+            store = store,
+            onDismiss = { showUdhaarVoiceSheet = false },
+            onSearchQuery = { q -> customerSearchQuery = q },
+            onConfirmUdhaarCredit = { customer, amountPaise ->
+                if (store.collectPayment(customer.id, amountPaise)) {
+                    onNotify("Recorded ${moneyPaise(amountPaise)} received from ${customer.name}")
+                } else {
+                    onNotify("Could not record payment for ${customer.name}")
+                }
+            },
+            onConfirmUdhaarDebit = { customer, amountPaise ->
+                onNotify("Open ${customer.name} to add ${moneyPaise(amountPaise)} Udhaar entry")
+                onCustomer(customer.id)
+            },
+            onNotify = onNotify
         )
     }
 }

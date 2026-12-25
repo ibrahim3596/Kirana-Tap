@@ -472,6 +472,7 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
                             onUnknownBarcode = { pushOverlay(RetailOverlay.UnknownBarcodeSale(it)) },
                             onReceipt = { pushOverlay(RetailOverlay.Receipt(it)) },
                             onStockLoose = { pushOverlay(RetailOverlay.LooseStockEntry) },
+                            onNotify = showSnackbar,
                             onNotifyWithAction = showSnackbarWithAction,
                             onOpenPlans = openPlans,
                         )
