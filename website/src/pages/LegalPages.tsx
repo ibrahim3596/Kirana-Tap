@@ -85,8 +85,8 @@ function PrivacyContent({ onNavigate }: { onNavigate: (path: RoutePath) => void 
           on your phone (SQLite).
         </p>
         <p>
-          If you choose to sign in or enable Family Pro cloud sync, we store the following account
-          and shop records on our cloud database (Supabase) so your authorized devices stay in
+          If you choose to sign in or enable Family Pro multi-phone sync, we process the following account
+          and billing records via our app database (Supabase) so your authorized shop phones stay in
           sync:
         </p>
         <ul className="list-disc space-y-1.5 pl-5 text-ink">
@@ -129,15 +129,15 @@ function PrivacyContent({ onNavigate }: { onNavigate: (path: RoutePath) => void 
         <p>
           We do not sell your shop data, customer khata lists, or contact details to third parties
           or advertisers. Data is processed only by core infrastructure providers required to run
-          the app (Supabase for optional cloud sync and Razorpay for pass payments).
+          the app (Supabase for optional multi-phone billing sync and Razorpay for pass payments).
         </p>
       </section>
 
       <section className="space-y-2.5">
-        <h2 className="text-lg font-extrabold text-ink">5. Backups &amp; account deletion</h2>
+        <h2 className="text-lg font-extrabold text-ink">5. Data exports &amp; account deletion</h2>
         <p>
-          You can export encrypted local backups directly on your phone anytime. You can also
-          permanently delete your cloud account and sole-owner shop records directly inside the app.
+          You can export encrypted on-device files directly on your phone anytime. You can also
+          permanently delete your KiranaTap account and sole-owner synced shop records directly inside the app.
           See full steps on our{' '}
           <a
             href="/delete-account"
@@ -184,7 +184,7 @@ function TermsContent({ onNavigate }: { onNavigate: (path: RoutePath) => void })
         <h2 className="text-lg font-extrabold text-ink">1. Service scope</h2>
         <p>
           KiranaTap provides point-of-sale billing, inventory tracking, customer khata management,
-          receipt printing, and optional multi-device cloud sync for retail shop owners on Android,
+          receipt printing, and optional multi-device team sync for retail shop owners on Android,
           along with online pass management on the KiranaTap website. By installing or using KiranaTap, you
           agree to these terms.
         </p>
@@ -199,12 +199,12 @@ function TermsContent({ onNavigate }: { onNavigate: (path: RoutePath) => void })
           </li>
           <li>
             <strong>7-Day Grace Period (Days 16–22):</strong> Unlimited billing, Smart Scan, and
-            Bluetooth thermal printing remain active while cloud sync, family invites, CSV exports,
+            Bluetooth thermal printing remain active while multi-phone sync, family invites, CSV exports,
             WhatsApp PDF bills, and profit/expense analytics pause.
           </li>
           <li>
             <strong>Free Tier (Day 23+):</strong> Existing bills, stock, customer khata viewing,
-            Udhaar collection, plain-text WhatsApp receipts, encrypted local phone backups, and up
+            Udhaar collection, plain-text WhatsApp receipts, encrypted on-device exports, and up
             to 15 new bills per day (resetting at midnight) remain free forever.
           </li>
         </ul>
@@ -221,7 +221,7 @@ function TermsContent({ onNavigate }: { onNavigate: (path: RoutePath) => void })
             <strong>Solo Pro (1 phone):</strong> ₹99 for 30 days or ₹999 for 365 days.
           </li>
           <li>
-            <strong>Family Pro (Multi-device cloud sync):</strong> ₹199 for 30 days or ₹1,999 for
+            <strong>Family Pro (Multi-phone team sync):</strong> ₹199 for 30 days or ₹1,999 for
             365 days.
           </li>
         </ul>
@@ -246,7 +246,7 @@ function TermsContent({ onNavigate }: { onNavigate: (path: RoutePath) => void })
         <h2 className="text-lg font-extrabold text-ink">4. Shop records &amp; tax compliance</h2>
         <p>
           You own the business records you enter into KiranaTap. You are responsible for verifying
-          item prices, GST/tax compliance applicable to your shop, and maintaining regular backups
+          item prices, GST/tax compliance applicable to your shop, and maintaining regular on-device exports
           of local device data.
         </p>
       </section>
@@ -349,7 +349,7 @@ function DeleteAccountContent() {
 
       <section className="space-y-3">
         <h2 className="text-lg font-extrabold text-ink">1. Delete directly inside KiranaTap</h2>
-        <p>You can permanently delete your cloud account right from the Android app:</p>
+        <p>You can permanently delete your KiranaTap account right from the Android app:</p>
         <ol className="list-decimal space-y-2 pl-5 font-medium text-ink">
           <li>Open KiranaTap and sign in to the account you want to delete.</li>
           <li>
@@ -366,13 +366,13 @@ function DeleteAccountContent() {
         <h2 className="text-lg font-extrabold text-ink">2. What is permanently deleted</h2>
         <p>
           When you confirm deletion, our server immediately executes permanent removal of the
-          following cloud records:
+          following synced account records:
         </p>
         <ul className="list-disc space-y-1.5 pl-5 text-ink">
           <li>Your authentication account and login credentials</li>
           <li>Your shop membership records and invite codes created by your account</li>
           <li>
-            For shops where you are the sole member: the shop record and all associated cloud data
+            For shops where you are the sole member: the shop record and all associated synced billing data
             (products, bills, line items, customer khata, expenses, subscription pass records, and
             payment confirmation logs) are permanently deleted
           </li>
@@ -388,7 +388,7 @@ function DeleteAccountContent() {
         <h2 className="text-lg font-extrabold text-ink">3. Local data on your Android phone</h2>
         <p>
           Because KiranaTap is offline-first, bills and stock saved locally on your phone stay on
-          your device until you clear app storage in Android Settings or uninstall the app.
+          your device until you clear app data in Android Settings or uninstall the app.
         </p>
       </section>
 

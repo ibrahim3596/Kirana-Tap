@@ -9,7 +9,7 @@ interface ContactSectionProps {
 const TOPICS = [
   'Prepaid UPI Pass / Payment',
   '58mm / 80mm Thermal Printer Setup',
-  'Family Pro Cloud Sync',
+  'Family Pro Multi-Phone Sync',
   'Account & General Help',
 ] as const;
 

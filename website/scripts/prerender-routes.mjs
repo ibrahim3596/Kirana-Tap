@@ -16,7 +16,7 @@ const ROUTES = [
         <p>Start with a 15-day full Family Pro free trial (no card or UPI required), followed by a 7-day grace period and a permanent free tier (15 bills/day).</p>
         <ul>
           <li><strong>Solo Pro (1 phone):</strong> ₹99 for 30 days, or ₹999 for 1 year (365 days).</li>
-          <li><strong>Family Pro (multi-phone cloud sync):</strong> ₹199 for 30 days, or ₹1,999 for 1 year (365 days).</li>
+          <li><strong>Family Pro (multi-phone team sync):</strong> ₹199 for 30 days, or ₹1,999 for 1 year (365 days).</li>
         </ul>
         <p>All passes are prepaid one-time UPI payments via Razorpay with zero AutoPay.</p>
       </main>`,
@@ -49,13 +49,13 @@ const ROUTES = [
     slug: 'privacy',
     title: 'Privacy Policy — KiranaTap',
     description:
-      'How KiranaTap handles on-device shop data, optional cloud sync, Razorpay payments, and your deletion rights.',
+      'How KiranaTap handles on-device shop data, optional multi-phone sync, Razorpay payments, and your deletion rights.',
     noscriptHtml: `
       <main style="max-width:760px;margin:40px auto;padding:0 20px;font-family:system-ui,sans-serif;line-height:1.6;color:#14181F">
         <h1>Privacy Policy — KiranaTap (com.retailpos.app)</h1>
-        <p>KiranaTap stores shop catalog, bills, stock, expenses, and customer khata locally on your Android device (SQLite). If you sign in or use Family Pro cloud sync, account identifiers and synced shop records are stored on Supabase.</p>
+        <p>KiranaTap stores shop catalog, bills, stock, expenses, and customer khata locally on your Android device (SQLite). If you sign in or use Family Pro multi-phone sync, account identifiers and synced billing records are processed via Supabase.</p>
         <p>Camera is used solely for on-device Smart Scan barcode/item capture. Bluetooth is used solely for 58mm/80mm thermal receipt printing. Prepaid UPI passes are processed via Razorpay; KiranaTap never stores UPI PINs or bank credentials.</p>
-        <p>We never sell shop or customer data. To delete your cloud account, use KiranaTap &rarr; Settings &rarr; Help &amp; Privacy &rarr; Account &amp; Data Deletion, or visit <a href="/delete-account">/delete-account</a>. Contact: <a href="mailto:support@kiranatap.com">support@kiranatap.com</a> (Hyderabad, Telangana, India).</p>
+        <p>We never sell shop or customer data. To delete your KiranaTap account, use KiranaTap &rarr; Settings &rarr; Help &amp; Privacy &rarr; Account &amp; Data Deletion, or visit <a href="/delete-account">/delete-account</a>. Contact: <a href="mailto:support@kiranatap.com">support@kiranatap.com</a> (Hyderabad, Telangana, India).</p>
       </main>`,
   },
   {
@@ -66,7 +66,7 @@ const ROUTES = [
     noscriptHtml: `
       <main style="max-width:760px;margin:40px auto;padding:0 20px;font-family:system-ui,sans-serif;line-height:1.6;color:#14181F">
         <h1>Terms of Service — KiranaTap (com.retailpos.app)</h1>
-        <p>New shops receive a 15-day full Family Pro free trial with no card required, followed by a 7-day grace period (days 16–22) where unlimited billing, Smart Scan, and thermal printing remain active, and a permanent free tier (day 23+) with 15 bills/day, full khata access, and encrypted local backups.</p>
+        <p>New shops receive a 15-day full Family Pro free trial with no card required, followed by a 7-day grace period (days 16–22) where unlimited billing, Smart Scan, and thermal printing remain active, and a permanent free tier (day 23+) with 15 bills/day, full khata access, and encrypted on-device exports.</p>
         <p>Paid passes are prepaid one-time UPI orders via Razorpay with no AutoPay: Solo Pro (₹99/30 days, ₹999/365 days) and Family Pro (₹199/30 days, ₹1,999/365 days). Early renewals stack days onto your active expiry date. Governed by the laws of India (Hyderabad, Telangana). Contact: <a href="mailto:support@kiranatap.com">support@kiranatap.com</a>.</p>
       </main>`,
   },
@@ -86,12 +86,12 @@ const ROUTES = [
     slug: 'delete-account',
     title: 'Account & Data Deletion — KiranaTap',
     description:
-      'Step-by-step instructions to permanently delete your KiranaTap cloud account and understand what data is removed.',
+      'Step-by-step instructions to permanently delete your KiranaTap account and understand what data is removed.',
     noscriptHtml: `
       <main style="max-width:760px;margin:40px auto;padding:0 20px;font-family:system-ui,sans-serif;line-height:1.6;color:#14181F">
         <h1>Account &amp; Data Deletion — KiranaTap (com.retailpos.app)</h1>
         <p>In-app deletion: Open KiranaTap &rarr; Settings &rarr; Help &amp; Privacy &rarr; Account &amp; Data Deletion &rarr; type DELETE and confirm.</p>
-        <p>This permanently deletes your authentication account, shop memberships, invite codes created by you, and—if you are the sole member—your shop and all synced cloud records (products, bills, khata, expenses, subscription pass records, and payment logs). For shared Family Pro shops, ownership transfers to a remaining member. Local on-device data remains until you clear app storage or uninstall.</p>
+        <p>This permanently deletes your authentication account, shop memberships, invite codes created by you, and—if you are the sole member—your shop and all synced billing records (products, bills, khata, expenses, subscription pass records, and payment logs). For shared Family Pro shops, ownership transfers to a remaining member. Local on-device data remains until you clear app data or uninstall.</p>
         <p>Without app access, email <a href="mailto:support@kiranatap.com">support@kiranatap.com</a> from your registered email address.</p>
       </main>`,
   },

@@ -179,7 +179,7 @@ export function PricingSection({ onNavigate }: PricingSectionProps) {
               <p className="mt-1 text-sm font-extrabold text-ink">Full Family Pro Trial</p>
               <p className="mt-1.5 text-xs leading-relaxed text-muted">
                 Every feature unlocked—unlimited bills, Smart Scan, thermal print, WhatsApp PDF,
-                reports, and multi-phone cloud sync. No card required.
+                reports, and multi-phone team sync. No card required.
               </p>
             </div>
 
@@ -188,7 +188,7 @@ export function PricingSection({ onNavigate }: PricingSectionProps) {
               <p className="mt-1 text-sm font-extrabold text-ink">7-Day Grace Period</p>
               <p className="mt-1.5 text-xs leading-relaxed text-muted">
                 Unlimited billing, Smart Scan, and Bluetooth thermal printing stay active so your
-                counter never stops. Cloud sync, CSV exports, and analytics pause.
+                counter never stops. Multi-phone sync, CSV exports, and analytics pause.
               </p>
             </div>
 
@@ -197,7 +197,7 @@ export function PricingSection({ onNavigate }: PricingSectionProps) {
               <p className="mt-1 text-sm font-extrabold text-ink">Always Free Tier</p>
               <p className="mt-1.5 text-xs leading-relaxed text-muted">
                 Keep 15 bills/day (midnight reset), full access to all past bills and stock, Udhaar
-                khata collection, plain-text WhatsApp receipts, and encrypted local backups.
+                khata collection, plain-text WhatsApp receipts, and encrypted on-device exports.
               </p>
             </div>
           </div>

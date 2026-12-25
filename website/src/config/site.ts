@@ -41,7 +41,7 @@ export const PLAN_CATALOG: PlanCatalogEntry[] = [
     durationDays: 365,
     perDay: '~₹2.75 / day',
     savings: 'Save ₹189',
-    deviceSummary: '1 phone · Local storage',
+    deviceSummary: '1 counter phone · Offline-first',
   },
   {
     code: 'solo_monthly_99',
@@ -53,7 +53,7 @@ export const PLAN_CATALOG: PlanCatalogEntry[] = [
     priceFormatted: '₹99',
     durationDays: 30,
     perDay: '~₹3.30 / day',
-    deviceSummary: '1 phone · Local storage',
+    deviceSummary: '1 counter phone · Offline-first',
   },
   {
     code: 'annual_1999',
@@ -66,7 +66,7 @@ export const PLAN_CATALOG: PlanCatalogEntry[] = [
     durationDays: 365,
     perDay: '~₹5.50 / day',
     savings: 'Save ₹389',
-    deviceSummary: 'Multi-phone cloud sync',
+    deviceSummary: 'Multi-phone team billing',
   },
   {
     code: 'monthly_199',
@@ -78,7 +78,7 @@ export const PLAN_CATALOG: PlanCatalogEntry[] = [
     priceFormatted: '₹199',
     durationDays: 30,
     perDay: '~₹6.65 / day',
-    deviceSummary: 'Multi-phone cloud sync',
+    deviceSummary: 'Multi-phone team billing',
   },
 ];
 
@@ -96,9 +96,9 @@ export const TIER_FEATURES: Record<PlanMode, { subtitle: string; items: string[]
     subtitle: 'For shops where family members or staff bill on multiple phones.',
     items: [
       'Everything in Solo Pro across your shop team',
-      'Live cloud sync for stock, bills, and customer khata',
+      'Live multi-phone sync for stock, bills, and customer khata',
       'Invite family members or counter staff with a code',
-      'Automatic cloud backup plus encrypted local backups',
+      'Real-time counter sync plus encrypted on-device export',
     ],
   },
 };
@@ -107,7 +107,7 @@ export const ALWAYS_FREE_ITEMS = [
   '15 new bills every day (resets at midnight)',
   'Full access to all past bills, stock catalog, and customer khata',
   'Record Udhaar collections and send plain-text WhatsApp receipts',
-  'Encrypted local backup and restore on your Android phone',
+  'Encrypted on-device export and restore on your Android phone',
 ] as const;
 
 export interface FaqItem {
@@ -119,7 +119,7 @@ export const FAQ_ITEMS: FaqItem[] = [
   {
     question: 'Does KiranaTap work when shop internet goes down?',
     answer:
-      'Yes. Billing, stock lookups, Smart Scan, customer khata, and Bluetooth thermal printing run directly on your phone. If you use Family Pro cloud sync, changes made offline sync automatically once internet returns.',
+      'Yes. Billing, stock lookups, Smart Scan, customer khata, and Bluetooth thermal printing run directly on your phone. If you use Family Pro multi-phone sync, changes made offline sync across your shop phones once internet returns.',
   },
   {
     question: 'Will money be auto-debited from my UPI account?',
@@ -129,7 +129,7 @@ export const FAQ_ITEMS: FaqItem[] = [
   {
     question: 'What happens after the 15-day free trial ends?',
     answer:
-      'You start with 15 days of full Family Pro access with no card or UPI required. Days 16 to 22 are a 7-day grace period where unlimited billing, Smart Scan, and thermal printing stay active while cloud sync, exports, and analytics pause. From day 23 onward, your shop moves to the free tier: existing data, khata collection, plain-text WhatsApp receipts, encrypted local backups, and 15 bills per day stay free forever.',
+      'You start with 15 days of full Family Pro access with no card or UPI required. Days 16 to 22 are a 7-day grace period where unlimited billing, Smart Scan, and thermal printing stay active while multi-phone sync, exports, and analytics pause. From day 23 onward, your shop moves to the free tier: existing data, khata collection, plain-text WhatsApp receipts, encrypted on-device exports, and 15 bills per day stay free forever.',
   },
   {
     question: 'Can I upgrade or renew my pass from the website?',
@@ -142,9 +142,9 @@ export const FAQ_ITEMS: FaqItem[] = [
       'Standard 58mm and 80mm Bluetooth thermal receipt printers (ESC/POS compatible) pair directly from Android Bluetooth settings and print itemised receipts with your shop header.',
   },
   {
-    question: 'How do I delete my account and cloud data?',
+    question: 'How do I delete my account and shop data?',
     answer:
-      'Open KiranaTap → Settings → Help & Privacy → Account & Data Deletion, type DELETE, and confirm. Your cloud account and sole-owner shop records are permanently removed right away. Full details are on our Account Deletion page.',
+      'Open KiranaTap → Settings → Help & Privacy → Account & Data Deletion, type DELETE, and confirm. Your KiranaTap account and sole-owner synced shop records are permanently removed right away. Full details are on our Account Deletion page.',
   },
 ];
 
@@ -182,7 +182,7 @@ export const ROUTE_META: Record<RoutePath, { title: string; description: string 
   '/privacy': {
     title: 'Privacy Policy — KiranaTap',
     description:
-      'How KiranaTap handles on-device shop data, optional cloud sync, Razorpay payments, and your deletion rights.',
+      'How KiranaTap handles on-device shop data, optional multi-phone sync, Razorpay payments, and your deletion rights.',
   },
   '/terms': {
     title: 'Terms of Service — KiranaTap',
@@ -197,6 +197,6 @@ export const ROUTE_META: Record<RoutePath, { title: string; description: string 
   '/delete-account': {
     title: 'Account & Data Deletion — KiranaTap',
     description:
-      'Step-by-step instructions to permanently delete your KiranaTap cloud account and understand what data is removed.',
+      'Step-by-step instructions to permanently delete your KiranaTap account and understand what data is removed.',
   },
 };

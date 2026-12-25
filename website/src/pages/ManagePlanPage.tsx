@@ -272,7 +272,7 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
     }
     if (hasActiveFamily && pass.mode === 'solo') {
       setCheckoutError(
-        'Your shop currently has an active Family Pro pass. Wait until it expires before switching to Solo Pro so you do not lose Family cloud sync.'
+        'Your shop currently has an active Family Pro pass. Wait until it expires before switching to Solo Pro so you do not lose Family multi-phone sync.'
       );
       return;
     }
@@ -543,7 +543,7 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
                       aria-hidden="true"
                     />
                     <span>
-                      <strong>Upgrade Solo → Family anytime:</strong> Unlock multi-phone cloud sync
+                      <strong>Upgrade Solo → Family anytime:</strong> Unlock multi-phone team sync
                       immediately on all devices signed into your shop.
                     </span>
                   </li>
@@ -594,7 +594,7 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
               </div>
             ) : shops.length === 0 ? (
               <div className="rounded-card border border-border bg-surface p-6">
-                <h2 className="text-lg font-extrabold text-ink">No cloud shop linked yet</h2>
+                <h2 className="text-lg font-extrabold text-ink">No shop linked yet</h2>
                 <p className="mt-2 text-sm text-muted">
                   Open the KiranaTap Android app, sign in with{' '}
                   <strong className="text-ink">{session.user.email}</strong>, and create or sync
@@ -815,7 +815,7 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
 
                             {blockedDowngrade && (
                               <p className="mt-4 rounded-field bg-marigold-tint px-3 py-2 text-xs font-semibold text-marigold-ink">
-                                Active Family Pro pass detected — renew Family Pro to keep cloud
+                                Active Family Pro pass detected — renew Family Pro to keep multi-phone
                                 sync, or wait until expiry to switch to Solo Pro.
                               </p>
                             )}

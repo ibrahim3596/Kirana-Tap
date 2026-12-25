@@ -1,7 +1,7 @@
 import {
   Bluetooth,
   Camera,
-  Cloud,
+  RefreshCw,
   FileSpreadsheet,
   ShieldCheck,
   Smartphone,
@@ -148,11 +148,11 @@ export function WorkflowShowcase() {
             </div>
           </div>
 
-          {/* Row 3: Offline-first + Multi-phone Family Sync + Profit & Backup */}
+          {/* Row 3: Offline-first + Multi-phone Family Sync + Profit & Reports */}
           <div className="grid gap-6 md:grid-cols-2">
             <div className="rounded-card border border-border bg-surface p-6 shadow-card">
               <div className="flex items-center gap-2.5 text-emerald-deep">
-                <Cloud className="h-5 w-5" aria-hidden="true" />
+                <RefreshCw className="h-5 w-5" aria-hidden="true" />
                 <span className="text-sm font-bold">Offline-first + Family Sync</span>
               </div>
               <h3 className="mt-3 text-xl font-extrabold tracking-tight text-ink">
@@ -169,7 +169,7 @@ export function WorkflowShowcase() {
             <div className="rounded-card border border-border bg-surface p-6 shadow-card">
               <div className="flex items-center gap-2.5 text-emerald-deep">
                 <FileSpreadsheet className="h-5 w-5" aria-hidden="true" />
-                <span className="text-sm font-bold">Daily Reports &amp; Backups</span>
+                <span className="text-sm font-bold">Daily Profit &amp; Expense Reports</span>
               </div>
               <h3 className="mt-3 text-xl font-extrabold tracking-tight text-ink">
                 Know today&apos;s profit, expenses, and cash drawer
@@ -177,12 +177,12 @@ export function WorkflowShowcase() {
               <p className="mt-2.5 text-sm leading-relaxed text-muted">
                 Close the counter with a clear split of Cash, UPI, and Udhaar sales alongside shop
                 expenses. Export clean spreadsheet (CSV) records for your accountant, and keep
-                encrypted local phone backups you can restore anytime.
+                encrypted on-device data exports you can restore anytime.
               </p>
               <div className="mt-4 flex flex-wrap gap-2 text-xs font-semibold text-muted">
                 <span className="inline-flex items-center gap-1 rounded-full bg-well px-3 py-1 text-ink">
                   <Smartphone className="h-3.5 w-3.5 text-emerald-deep" aria-hidden="true" />
-                  Encrypted local backup
+                  Encrypted on-device export
                 </span>
                 <span className="inline-flex items-center gap-1 rounded-full bg-well px-3 py-1 text-ink">
                   CSV exports
