@@ -399,7 +399,7 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
             <button
               type="button"
               onClick={handleSignOut}
-              className="inline-flex min-h-[44px] items-center gap-2 self-start rounded-full border border-[#78716C] bg-surface px-4 text-xs font-bold text-ink hover:border-ink"
+              className="inline-flex min-h-[44px] items-center gap-2 self-start rounded-full border border-outline bg-surface px-4 text-xs font-bold text-ink hover:border-ink"
             >
               <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
               Sign out ({session.user.email})
@@ -490,7 +490,7 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="owner@yourshop.com"
-                    className="mt-1.5 min-h-[44px] w-full rounded-field border border-[#78716C] bg-canvas px-3.5 text-sm text-ink placeholder:text-muted disabled:opacity-60"
+                    className="mt-1.5 min-h-[44px] w-full rounded-field border border-outline bg-canvas px-3.5 text-sm text-ink placeholder:text-muted disabled:opacity-60"
                   />
                 </div>
 
@@ -516,7 +516,7 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Enter your password"
-                      className="mt-1.5 min-h-[44px] w-full rounded-field border border-[#78716C] bg-canvas px-3.5 text-sm text-ink placeholder:text-muted disabled:opacity-60"
+                      className="mt-1.5 min-h-[44px] w-full rounded-field border border-outline bg-canvas px-3.5 text-sm text-ink placeholder:text-muted disabled:opacity-60"
                     />
                   </div>
                 )}
@@ -686,7 +686,7 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
                                 setCheckoutSuccess(null);
                                 setCheckoutError(null);
                               }}
-                              className="mt-0.5 min-h-[40px] rounded-lg border border-[#78716C] bg-canvas px-2.5 text-base font-extrabold text-ink"
+                              className="mt-0.5 min-h-[40px] rounded-lg border border-outline bg-canvas px-2.5 text-base font-extrabold text-ink"
                             >
                               {shops.map((s) => (
                                 <option key={s.id} value={s.id}>
@@ -709,7 +709,7 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
                         <button
                           type="button"
                           onClick={() => void loadOwnedShops(session.user.id, true)}
-                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-[#78716C] px-4 text-xs font-bold text-ink hover:border-ink"
+                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-outline px-4 text-xs font-bold text-ink hover:border-ink"
                         >
                           <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                           Refresh
@@ -790,7 +790,7 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
                     <div
                       role="group"
                       aria-label="Pass duration"
-                      className="inline-flex self-start rounded-full border border-[#78716C] bg-surface p-1"
+                      className="inline-flex self-start rounded-full border border-outline bg-surface p-1"
                     >
                       <button
                         type="button"

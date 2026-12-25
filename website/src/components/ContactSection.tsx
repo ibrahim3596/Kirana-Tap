@@ -116,7 +116,7 @@ export function ContactSection({ onNavigate }: ContactSectionProps) {
                     type="button"
                     onClick={handleCopyEmail}
                     aria-label="Copy support email address"
-                    className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg border border-[#78716C] bg-canvas px-3 text-xs font-bold text-ink hover:border-emerald-deep hover:text-emerald-deep"
+                    className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg border border-outline bg-canvas px-3 text-xs font-bold text-ink hover:border-emerald-deep hover:text-emerald-deep"
                   >
                     {copyEmailState === 'copied' ? (
                       <>
@@ -209,7 +209,7 @@ export function ContactSection({ onNavigate }: ContactSectionProps) {
                     value={shopName}
                     onChange={(e) => setShopName(e.target.value)}
                     placeholder="e.g. Balaji Kirana Store"
-                    className="mt-1.5 min-h-[44px] w-full rounded-field border border-[#78716C] bg-canvas px-3.5 text-sm text-ink placeholder:text-muted"
+                    className="mt-1.5 min-h-[44px] w-full rounded-field border border-outline bg-canvas px-3.5 text-sm text-ink placeholder:text-muted"
                   />
                 </div>
 
@@ -221,7 +221,7 @@ export function ContactSection({ onNavigate }: ContactSectionProps) {
                     id="contact-topic"
                     value={topic}
                     onChange={(e) => setTopic(e.target.value)}
-                    className="mt-1.5 min-h-[44px] w-full rounded-field border border-[#78716C] bg-canvas px-3.5 text-sm font-medium text-ink"
+                    className="mt-1.5 min-h-[44px] w-full rounded-field border border-outline bg-canvas px-3.5 text-sm font-medium text-ink"
                   >
                     {TOPICS.map((t) => (
                       <option key={t} value={t}>
@@ -243,7 +243,7 @@ export function ContactSection({ onNavigate }: ContactSectionProps) {
                     value={paymentRef}
                     onChange={(e) => setPaymentRef(e.target.value)}
                     placeholder="e.g. pay_Q8x... or 4356..."
-                    className="mt-1.5 min-h-[44px] w-full rounded-field border border-[#78716C] bg-canvas px-3.5 font-mono text-sm text-ink placeholder:font-sans placeholder:text-muted"
+                    className="mt-1.5 min-h-[44px] w-full rounded-field border border-outline bg-canvas px-3.5 font-mono text-sm text-ink placeholder:font-sans placeholder:text-muted"
                   />
                 </div>
               )}
@@ -259,7 +259,7 @@ export function ContactSection({ onNavigate }: ContactSectionProps) {
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
                   placeholder="Describe your question, printer model, or pass issue..."
-                  className="mt-1.5 w-full rounded-field border border-[#78716C] bg-canvas p-3.5 text-sm text-ink placeholder:text-muted"
+                  className="mt-1.5 w-full rounded-field border border-outline bg-canvas p-3.5 text-sm text-ink placeholder:text-muted"
                 />
               </div>
 
@@ -270,7 +270,7 @@ export function ContactSection({ onNavigate }: ContactSectionProps) {
                     required
                     checked={consentChecked}
                     onChange={(e) => setConsentChecked(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 shrink-0 rounded border-[#78716C] text-emerald-deep focus:ring-emerald-deep"
+                    className="mt-0.5 h-4 w-4 shrink-0 rounded border-outline text-emerald-deep focus:ring-emerald-deep"
                   />
                   <span>
                     I agree to the{' '}
@@ -303,7 +303,7 @@ export function ContactSection({ onNavigate }: ContactSectionProps) {
               <div className="mt-5 flex flex-wrap items-center gap-3">
                 <button
                   type="submit"
-                  className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-full bg-emerald-deep px-6 text-sm font-bold text-white transition-colors hover:bg-emerald-hover"
+                  className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-full bg-ink px-6 text-sm font-bold text-surface transition-colors hover:bg-[#2A3329]"
                 >
                   <Mail className="h-4 w-4" aria-hidden="true" />
                   Open email draft
@@ -311,7 +311,7 @@ export function ContactSection({ onNavigate }: ContactSectionProps) {
                 <button
                   type="button"
                   onClick={handleCopyMessage}
-                  className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-full border border-[#78716C] bg-canvas px-5 text-sm font-bold text-ink transition-colors hover:border-ink"
+                  className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-full border border-outline bg-canvas px-5 text-sm font-bold text-ink transition-colors hover:border-ink"
                 >
                   {copyMsgState === 'copied' ? (
                     <>

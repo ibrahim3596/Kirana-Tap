@@ -279,7 +279,7 @@ export function CounterPhoneDemo() {
         </div>
 
         {/* Fixed-height Phone Body (prevents layout jump across tabs) */}
-        <div className="h-[468px] overflow-y-auto p-3.5">
+        <div className="h-[468px] overflow-y-auto bg-well p-3.5">
           {activeTab === 'counter' && !lastReceipt && (
             <div className="space-y-2.5">
               {/* Smart Scan action bar */}
@@ -292,7 +292,7 @@ export function CounterPhoneDemo() {
                   <ScanBarcode className="h-4 w-4" aria-hidden="true" />
                   Tap to Smart Scan item
                 </button>
-                <span className="tnum rounded-field bg-well px-2.5 py-2.5 text-xs font-bold text-ink">
+                <span className="tnum rounded-field border border-border bg-surface px-2.5 py-2.5 text-xs font-bold text-ink">
                   {totalItems} {totalItems === 1 ? 'item' : 'items'}
                 </span>
               </div>
@@ -340,7 +340,7 @@ export function CounterPhoneDemo() {
                           type="button"
                           onClick={() => adjustQty(item.id, 1)}
                           aria-label={`Add ${item.name}`}
-                          className="inline-flex min-h-[38px] min-w-[68px] items-center justify-center gap-1 rounded-lg border border-[#78716C] bg-canvas px-2.5 text-xs font-bold text-ink transition-colors hover:border-emerald-deep hover:text-emerald-deep"
+                          className="inline-flex min-h-[38px] min-w-[68px] items-center justify-center gap-1 rounded-lg border border-outline bg-canvas px-2.5 text-xs font-bold text-ink transition-colors hover:border-emerald-deep hover:text-emerald-deep"
                         >
                           <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                           Add
@@ -376,7 +376,7 @@ export function CounterPhoneDemo() {
               {/* Payment mode selector */}
               <div className="pt-0.5">
                 <div
-                  className="grid grid-cols-3 gap-1.5 rounded-field bg-well p-1"
+                  className="grid grid-cols-3 gap-1.5 rounded-field border border-border bg-canvas p-1"
                   role="group"
                   aria-label="Payment method"
                 >
@@ -443,7 +443,7 @@ export function CounterPhoneDemo() {
           {activeTab === 'counter' && lastReceipt && (
             <div className="receipt-animate space-y-3">
               <div className="receipt-paper rounded-t-card border border-border p-4 shadow-card">
-                <div className="flex items-center justify-between border-b border-dashed border-[#78716C] pb-2.5">
+                <div className="flex items-center justify-between border-b border-dashed border-outline pb-2.5">
                   <div className="flex items-center gap-2">
                     <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-emerald-tint text-emerald-deep">
                       <Check className="h-3.5 w-3.5" aria-hidden="true" />
@@ -480,7 +480,7 @@ export function CounterPhoneDemo() {
                   ))}
                 </ul>
 
-                <div className="mt-3 flex items-center justify-between border-t border-dashed border-[#78716C] pt-2.5 font-mono text-xs font-extrabold text-ink">
+                <div className="mt-3 flex items-center justify-between border-t border-dashed border-outline pt-2.5 font-mono text-xs font-extrabold text-ink">
                   <span>TOTAL</span>
                   <span className="tnum text-sm">₹{lastReceipt.total}</span>
                 </div>
@@ -495,7 +495,7 @@ export function CounterPhoneDemo() {
                       `Sample 58mm thermal print queued for Bill #${lastReceipt.billNo}.`
                     )
                   }
-                  className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-field border border-[#78716C] bg-surface text-xs font-bold text-ink transition-colors hover:border-emerald-deep hover:text-emerald-deep"
+                  className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-field border border-outline bg-surface text-xs font-bold text-ink transition-colors hover:border-emerald-deep hover:text-emerald-deep"
                 >
                   <Printer className="h-3.5 w-3.5 text-emerald-deep" aria-hidden="true" />
                   58mm Print
@@ -507,7 +507,7 @@ export function CounterPhoneDemo() {
                       `WhatsApp bill ready: "Bill #${lastReceipt.billNo} · ₹${lastReceipt.total} (${lastReceipt.mode})"`
                     )
                   }
-                  className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-field border border-[#78716C] bg-surface text-xs font-bold text-ink transition-colors hover:border-emerald-deep hover:text-emerald-deep"
+                  className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-field border border-outline bg-surface text-xs font-bold text-ink transition-colors hover:border-emerald-deep hover:text-emerald-deep"
                 >
                   <Share2 className="h-3.5 w-3.5 text-emerald-deep" aria-hidden="true" />
                   WhatsApp Bill

@@ -100,7 +100,7 @@ export function Header({ currentPath, onNavigate }: HeaderProps) {
             href={SITE.playStoreUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex min-h-[44px] items-center justify-center rounded-full bg-emerald-deep px-5 text-sm font-bold text-white transition-colors hover:bg-emerald-hover"
+            className="inline-flex min-h-[44px] items-center justify-center rounded-full bg-ink px-5 text-sm font-bold text-surface transition-colors hover:bg-[#2A3329]"
           >
             Get on Google Play
           </a>
@@ -179,7 +179,7 @@ export function Header({ currentPath, onNavigate }: HeaderProps) {
               target="_blank"
               rel="noopener noreferrer"
               onClick={() => setMenuOpen(false)}
-              className="mt-2 inline-flex min-h-[46px] items-center justify-center rounded-full bg-emerald-deep px-5 text-sm font-bold text-white hover:bg-emerald-hover"
+              className="mt-2 inline-flex min-h-[46px] items-center justify-center rounded-full bg-ink px-5 text-sm font-bold text-surface hover:bg-[#2A3329]"
             >
               Get on Google Play
             </a>

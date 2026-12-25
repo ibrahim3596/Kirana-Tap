@@ -48,7 +48,7 @@ export function LegalPage({ route, onNavigate }: LegalPageProps) {
                 className={`inline-flex min-h-[44px] items-center rounded-full px-4 text-xs font-bold transition-colors ${
                   active
                     ? 'bg-emerald-deep text-white'
-                    : 'border border-[#78716C] bg-surface text-muted hover:text-ink'
+                    : 'border border-outline bg-surface text-muted hover:text-ink'
                 }`}
               >
                 {tab.label}

@@ -37,7 +37,7 @@ export function PricingSection({ onNavigate }: PricingSectionProps) {
           <div
             role="group"
             aria-label="Pass duration"
-            className="inline-flex self-start rounded-full border border-[#78716C] bg-surface p-1 shadow-sm"
+            className="inline-flex self-start rounded-full border border-outline bg-surface p-1 shadow-sm"
           >
             <button
               type="button"
@@ -125,8 +125,8 @@ export function PricingSection({ onNavigate }: PricingSectionProps) {
                   rel="noopener noreferrer"
                   className={`inline-flex min-h-[46px] flex-1 items-center justify-center rounded-full px-5 text-sm font-bold transition-colors ${
                     featured
-                      ? 'bg-emerald-deep text-white hover:bg-emerald-hover'
-                      : 'border border-[#78716C] bg-canvas text-ink hover:border-ink'
+                      ? 'bg-ink text-surface hover:bg-[#2A3329]'
+                      : 'border border-outline bg-canvas text-ink hover:border-ink'
                   }`}
                 >
                   Start 15-day free trial

@@ -11,7 +11,7 @@ export function CounterEditorialBand() {
   const displayCity = cityName.trim() || 'Your City, State';
 
   return (
-    <section className="dark-band bg-[#064E3B] py-20 text-white sm:py-24">
+    <section className="dark-band bg-emerald-deep py-20 text-white sm:py-24">
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         {/* Top half: real counter photography + editorial narrative */}
         <div className="grid items-center gap-10 lg:grid-cols-12 lg:gap-12">

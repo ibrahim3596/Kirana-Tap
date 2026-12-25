@@ -1,8 +1,10 @@
 package com.retailpos.app
 
 import android.content.Intent
+import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import android.util.Log
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.fragment.app.FragmentActivity
@@ -48,9 +50,20 @@ internal fun formatRazorpayErrorMessage(
 }
 
 class MainActivity : FragmentActivity(), PaymentResultWithDataListener {
+    private val sageIvoryArgb = AndroidColor.parseColor("#E5E8CE")
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(
+                scrim = sageIvoryArgb,
+                darkScrim = sageIvoryArgb,
+            ),
+            navigationBarStyle = SystemBarStyle.light(
+                scrim = sageIvoryArgb,
+                darkScrim = sageIvoryArgb,
+            ),
+        )
         if (savedInstanceState == null) {
             emitIfOAuthCallback(intent)
         }

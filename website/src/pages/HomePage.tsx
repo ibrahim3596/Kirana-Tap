@@ -33,7 +33,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
                   href={SITE.playStoreUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full bg-emerald-deep px-6 text-sm font-bold text-white shadow-card transition-colors hover:bg-emerald-hover"
+                  className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full bg-ink px-6 text-sm font-bold text-surface shadow-card transition-colors hover:bg-[#2A3329]"
                 >
                   <Smartphone className="h-4 w-4" aria-hidden="true" />
                   Get KiranaTap on Google Play
@@ -44,7 +44,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
                     e.preventDefault();
                     onNavigate('/', 'pricing');
                   }}
-                  className="inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-full border border-[#78716C] bg-surface px-5 text-sm font-bold text-ink transition-colors hover:border-ink"
+                  className="inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-full border border-outline bg-surface px-5 text-sm font-bold text-ink transition-colors hover:border-ink"
                 >
                   See UPI passes
                   <ArrowDown className="h-4 w-4 text-muted" aria-hidden="true" />

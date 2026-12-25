@@ -19,26 +19,55 @@ import androidx.compose.ui.unit.sp
 import com.retailpos.app.R
 
 /**
- * KiranaTap visual language (Warm Kirana Daylight + Deep Emerald & Marigold Accents).
+ * KiranaTap #2 Hybrid visual language (Sage Ivory & Deep Forest + Marigold/Terracotta).
  *
- * Warm ivory paper surfaces and crisp stone borders keep dense kirana data legible in
- * bright daylight; Deep Emerald (#057A55) marks primary actions and profit, while
- * Warm Marigold (#D97706) highlights loose items and low-stock cues.
+ * Maps 1-to-1 to `website/tailwind.config.js`. Sage Ivory (#E5E8CE) anchors app bars and
+ * system bars, Soft App Canvas (#ECEEE0) forms the screen well behind Bright Ivory cards
+ * (#F8F9F2), Deep Forest (#1F4E3D) is reserved for money cues (Collect / Paid / Active Pass),
+ * Warm Marigold (#B45309 / #78350F on #F6EFE1) handles Trial / Grace / Warning states, and
+ * Warm Terracotta Udhaar (#8C2D19 / #7A2414 on #F4E6DF) marks credit due and errors.
  */
+// Surfaces & Neutrals
+val SageIvory = Color(0xFFE5E8CE)            // canvas: Top bar, Bottom nav, Status/Nav bars
+val SoftAppCanvas = Color(0xFFECEEE0)        // well: Screen background
+val BrightIvoryCard = Color(0xFFF8F9F2)      // surface: Bill/Stock/Khata cards & modals
+val BorderDivider = Color(0xFFCFD5BC)        // border: Hairline dividers & card borders
+val MutedForestSage = Color(0xFF789575)      // outline: Secondary outlines & accents
+val DeepCharcoal = Color(0xFF1C221B)         // ink: Primary ink, brand mark bg, dark buttons
+val MutedInk = Color(0xFF495446)             // muted: Secondary text, captions, inactive nav
+
+// Deep Forest — Money / Collect / Paid / Active Pass
+val DeepForest = Color(0xFF1F4E3D)           // emerald.deep
+val DeepForestHover = Color(0xFF173B2E)      // emerald.hover (pressed state)
+val DeepForestBright = Color(0xFF2B6650)     // emerald.bright (accent step)
+val SoftForestTint = Color(0xFFD6E6D9)       // emerald.tint (Paid / Active Pass / nav indicator)
+val DeepForestInk = Color(0xFF163A2D)        // emerald.ink (on SoftForestTint)
+
+// Warm Marigold — Warning / Trial / Grace (Wave 3 WCAG AA fix preserved)
+val WarmMarigold = Color(0xFFB45309)         // marigold.DEFAULT
+val WarmMarigoldSpark = Color(0xFFD97706)    // marigold.spark (launcher icon rays)
+val MarigoldContainer = Color(0xFFF6EFE1)    // marigold.tint (Warning banner bg)
+val OnMarigoldContainer = Color(0xFF78350F)  // marigold.ink (7.93:1 on #F6EFE1)
+
+// Warm Terracotta Udhaar — Credit Due / Error
+val WarmTerracottaUdhaar = Color(0xFF8C2D19) // udhaar.DEFAULT
+val UdhaarContainer = Color(0xFFF4E6DF)      // udhaar.tint
+val OnUdhaarContainer = Color(0xFF7A2414)    // udhaar.ink (8.24:1 on #F4E6DF)
+
 object RetailPalette {
-    val Emerald = Color(0xFF059669)
-    val EmeraldDeep = Color(0xFF057A55)
-    val Marigold = Color(0xFFD97706)
-    val MarigoldContainer = Color(0xFFFFFBEB)
-    val Warning = Color(0xFFD97706)
-    val Danger = Color(0xFFC81E1E)
-    val DangerContainer = Color(0xFFFEF2F2)
-    val Ink = Color(0xFF14181F)
-    val Muted = Color(0xFF57534E)
-    val Canvas = Color(0xFFF7F6F2)
-    val Surface = Color(0xFFFFFFFF)
-    val SurfaceMuted = Color(0xFFF2EFE9)
-    val Border = Color(0xFFE7E5DF)
+    val Emerald = DeepForestBright
+    val EmeraldDeep = DeepForest
+    val Marigold = WarmMarigold
+    val MarigoldContainer = com.retailpos.app.ui.theme.MarigoldContainer
+    val Warning = WarmMarigold
+    val Danger = WarmTerracottaUdhaar
+    val DangerContainer = UdhaarContainer
+    val Ink = DeepCharcoal
+    val Muted = MutedInk
+    val Canvas = SoftAppCanvas
+    val Surface = BrightIvoryCard
+    val SurfaceMuted = SageIvory
+    val Border = BorderDivider
 }
 
 object RetailSpacing {
@@ -71,27 +100,28 @@ object RetailElevation {
 }
 
 private val LightColors = lightColorScheme(
-    primary = RetailPalette.EmeraldDeep,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFECFDF5),
-    onPrimaryContainer = Color(0xFF065F46),
-    secondary = Color(0xFF44403C),
-    onSecondary = Color.White,
-    secondaryContainer = RetailPalette.SurfaceMuted,
-    onSecondaryContainer = RetailPalette.Ink,
-    tertiary = RetailPalette.EmeraldDeep,
-    onTertiary = Color.White,
-    background = RetailPalette.Canvas,
-    onBackground = RetailPalette.Ink,
-    surface = RetailPalette.Surface,
-    onSurface = RetailPalette.Ink,
-    surfaceVariant = RetailPalette.SurfaceMuted,
-    onSurfaceVariant = RetailPalette.Muted,
-    outline = Color(0xFFD6D3CD),
-    outlineVariant = RetailPalette.Border,
-    error = RetailPalette.Danger,
-    errorContainer = RetailPalette.DangerContainer,
-    onErrorContainer = Color(0xFF991B1B)
+    primary = DeepForest,                   // #1F4E3D — Collect / Paid / Active Pass
+    onPrimary = BrightIvoryCard,            // #F8F9F2 — 8.95:1 on DeepForest
+    primaryContainer = SoftForestTint,      // #D6E6D9 — Active nav indicator & paid pill
+    onPrimaryContainer = DeepForestInk,     // #163A2D — 9.65:1 on SoftForestTint
+    secondary = DeepCharcoal,               // #1C221B — Dark buttons & high-emphasis accents
+    onSecondary = BrightIvoryCard,          // #F8F9F2 — 15.32:1 on DeepCharcoal
+    secondaryContainer = SageIvory,         // #E5E8CE — Brand bar surface
+    onSecondaryContainer = DeepCharcoal,    // #1C221B — 12.96:1 on SageIvory
+    tertiary = DeepForest,
+    onTertiary = BrightIvoryCard,
+    background = SoftAppCanvas,             // #ECEEE0 — Screen body canvas
+    onBackground = DeepCharcoal,            // #1C221B — 13.81:1 on SoftAppCanvas
+    surface = BrightIvoryCard,              // #F8F9F2 — Cards, bottom sheets, modals
+    onSurface = DeepCharcoal,               // #1C221B — 15.32:1 on BrightIvoryCard
+    surfaceVariant = SageIvory,             // #E5E8CE — Top bar & Bottom nav container
+    onSurfaceVariant = MutedInk,            // #495446 — 6.35:1 on #E5E8CE, 7.51:1 on #F8F9F2
+    outline = MutedForestSage,              // #789575 — Secondary borders & outlines
+    outlineVariant = BorderDivider,         // #CFD5BC — Subtle dividers & card borders
+    error = WarmTerracottaUdhaar,           // #8C2D19 — Udhaar / Error primary
+    onError = BrightIvoryCard,              // #F8F9F2 — 7.92:1 on WarmTerracottaUdhaar
+    errorContainer = UdhaarContainer,       // #F4E6DF — Udhaar / Error container
+    onErrorContainer = OnUdhaarContainer    // #7A2414 — 8.24:1 on UdhaarContainer
 )
 
 private val DarkColors = darkColorScheme(
@@ -177,24 +207,24 @@ data class RetailSemanticColors(
 )
 
 private val LightSemanticColors = RetailSemanticColors(
-    marigold = RetailPalette.Marigold,
-    marigoldContainer = RetailPalette.MarigoldContainer,
-    onMarigoldContainer = Color(0xFF92400E),
+    marigold = WarmMarigold,
+    marigoldContainer = MarigoldContainer,
+    onMarigoldContainer = OnMarigoldContainer, // MUST be #78350F for >= 4.5:1 AA (Wave 3 fix)
     info = Color(0xFF0369A1),
     infoContainer = Color(0xFFEFF6FF),
     onInfoContainer = Color(0xFF0C4A6E),
-    udhaar = RetailPalette.Danger,
-    udhaarContainer = RetailPalette.DangerContainer,
-    onUdhaarContainer = Color(0xFF991B1B),
-    success = RetailPalette.EmeraldDeep,
-    successContainer = Color(0xFFECFDF5),
-    onSuccessContainer = Color(0xFF065F46),
-    heroContainer = RetailPalette.EmeraldDeep,
-    onHeroContainer = Color.White,
-    cafeContainer = Color(0xFFF6EFE7),
-    onCafeContainer = Color(0xFF92400E),
-    snackContainer = RetailPalette.SurfaceMuted,
-    onSnackContainer = Color(0xFF44403C)
+    udhaar = WarmTerracottaUdhaar,
+    udhaarContainer = UdhaarContainer,
+    onUdhaarContainer = OnUdhaarContainer,
+    success = DeepForest,
+    successContainer = SoftForestTint,
+    onSuccessContainer = DeepForestInk,
+    heroContainer = DeepForest,
+    onHeroContainer = BrightIvoryCard,
+    cafeContainer = MarigoldContainer,
+    onCafeContainer = OnMarigoldContainer,
+    snackContainer = SageIvory,
+    onSnackContainer = DeepCharcoal
 )
 
 private val DarkSemanticColors = RetailSemanticColors(

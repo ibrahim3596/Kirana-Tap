@@ -1,53 +1,45 @@
-<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-
     <group
-        android:pivotX="54"
-        android:pivotY="54"
-        android:scaleX="0.88"
-        android:scaleY="0.88">
-
-        <!-- Scalloped kirana shop awning centered in 66dp safe zone -->
+        android:translateX="27"
+        android:translateY="27"
+        android:scaleX="2.25"
+        android:scaleY="2.25">
         <path
-            android:fillColor="#FFFFFFFF"
-            android:pathData="M35,29 L73,29 L78,40 Q72,46.5 66,40 Q60,46.5 54,40 Q48,46.5 42,40 Q36,46.5 30,40 Z" />
-
-        <!-- Three radial tap-spark strokes at top-right of awning -->
+            android:fillColor="#000000"
+            android:pathData="M6.5,5.5 L17.5,5.5 L19,8.5 Q17.25,10.5 15.5,8.5 Q13.75,10.5 12,8.5 Q10.25,10.5 8.5,8.5 Q6.75,10.5 5,8.5 Z" />
         <path
-            android:pathData="M75.5,25.5 L77,21.5"
-            android:strokeWidth="2.8"
-            android:strokeColor="#FFFFFFFF"
+            android:pathData="M18.2,4.6 L18.8,3.1"
+            android:strokeColor="#000000"
+            android:strokeWidth="1.1"
             android:strokeLineCap="round" />
         <path
-            android:pathData="M78.5,27.5 L82.5,24"
-            android:strokeWidth="2.8"
-            android:strokeColor="#FFFFFFFF"
+            android:pathData="M19.3,5.4 L20.7,4.2"
+            android:strokeColor="#000000"
+            android:strokeWidth="1.1"
             android:strokeLineCap="round" />
         <path
-            android:pathData="M80,31 L84.5,29.5"
-            android:strokeWidth="2.8"
-            android:strokeColor="#FFFFFFFF"
-            android:strokeLineCap="round" />
-
-        <!-- Bold Indian Rupee symbol (₹) centered below awning -->
-        <path
-            android:pathData="M43,52 L65,52"
-            android:strokeWidth="4.4"
-            android:strokeColor="#FFFFFFFF"
+            android:pathData="M19.8,6.7 L21.3,6.3"
+            android:strokeColor="#000000"
+            android:strokeWidth="1.1"
             android:strokeLineCap="round" />
         <path
-            android:pathData="M43,60 L63,60"
-            android:strokeWidth="4.4"
-            android:strokeColor="#FFFFFFFF"
+            android:pathData="M8.8,12.2 L15.2,12.2"
+            android:strokeColor="#000000"
+            android:strokeWidth="1.45"
             android:strokeLineCap="round" />
         <path
-            android:pathData="M49,52 C56,52 60,55.5 60,60 C60,65 55.5,68.5 46,68.5 L59.5,79.5"
-            android:strokeWidth="4.4"
-            android:strokeColor="#FFFFFFFF"
+            android:pathData="M8.8,14.6 L14.6,14.6"
+            android:strokeColor="#000000"
+            android:strokeWidth="1.45"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M10.6,12.2 C12.8,12.2 14,13.3 14,14.6 C14,16.1 12.6,17.2 9.8,17.2 L13.8,20.2"
+            android:strokeColor="#000000"
+            android:strokeWidth="1.45"
             android:strokeLineCap="round"
             android:strokeLineJoin="round" />
     </group>

@@ -55,7 +55,7 @@ export function CookieNotice({ onNavigate }: CookieNoticeProps) {
       <button
         type="button"
         onClick={handleDismiss}
-        className="mt-3 inline-flex min-h-[40px] shrink-0 items-center justify-center rounded-full bg-emerald-deep px-5 text-xs font-bold text-white transition-colors hover:bg-emerald-hover sm:mt-0"
+        className="mt-3 inline-flex min-h-[40px] shrink-0 items-center justify-center rounded-full bg-ink px-5 text-xs font-bold text-surface transition-colors hover:bg-[#2A3329] sm:mt-0"
       >
         Got it
       </button>

@@ -45,12 +45,12 @@
 @layer base {
   :root {
     color-scheme: light;
-    caret-color: #057a55;
+    caret-color: #1F4E3D;
   }
 
   html {
-    background-color: #f7f6f2;
-    color: #14181f;
+    background-color: #E5E8CE;
+    color: #1C221B;
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
     scroll-behavior: smooth;
     scroll-padding-top: 4.5rem;
@@ -59,19 +59,19 @@
   }
 
   body {
-    background-color: #f7f6f2;
-    color: #14181f;
+    background-color: #E5E8CE;
+    color: #1C221B;
     min-height: 100vh;
     overflow-x: clip;
   }
 
   ::selection {
-    background-color: #ecfdf5;
-    color: #065f46;
+    background-color: #D6E6D9;
+    color: #163A2D;
   }
 
   :focus-visible {
-    outline: 2px solid #057a55;
+    outline: 2px solid #1F4E3D;
     outline-offset: 2px;
     border-radius: 6px;
   }
@@ -89,8 +89,8 @@
 }
 
 .counter-surface {
-  background-color: #f7f6f2;
-  background-image: radial-gradient(rgba(20, 24, 31, 0.055) 1px, transparent 1px);
+  background-color: #E5E8CE;
+  background-image: radial-gradient(rgba(28, 34, 27, 0.055) 1px, transparent 1px);
   background-size: 24px 24px;
 }
 
@@ -129,7 +129,7 @@
 
 @keyframes scanFlash {
   0% {
-    background-color: #ecfdf5;
+    background-color: #D6E6D9;
   }
   100% {
     background-color: #ffffff;

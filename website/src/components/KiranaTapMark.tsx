@@ -15,37 +15,37 @@ export function KiranaTapMark({ size = 32, className }: KiranaTapMarkProps) {
       focusable="false"
     >
       <path
-        fill="#057A55"
+        fill="#1C221B"
         d="M5,0 L19,0 Q24,0 24,5 L24,19 Q24,24 19,24 L5,24 Q0,24 0,19 L0,5 Q0,0 5,0 Z"
       />
       <path
-        fill="#FFFFFF"
+        fill="#F8F9F2"
         d="M6.5,5.5 L17.5,5.5 L19,8.5 Q17.25,10.5 15.5,8.5 Q13.75,10.5 12,8.5 Q10.25,10.5 8.5,8.5 Q6.75,10.5 5,8.5 Z"
       />
       <path
         fill="none"
-        stroke="#F59E0B"
+        stroke="#D97706"
         strokeWidth="1.1"
         strokeLinecap="round"
         d="M18.2,4.6 L18.8,3.1"
       />
       <path
         fill="none"
-        stroke="#F59E0B"
+        stroke="#D97706"
         strokeWidth="1.1"
         strokeLinecap="round"
         d="M19.3,5.4 L20.7,4.2"
       />
       <path
         fill="none"
-        stroke="#F59E0B"
+        stroke="#D97706"
         strokeWidth="1.1"
         strokeLinecap="round"
         d="M19.8,6.7 L21.3,6.3"
       />
       <path
         fill="none"
-        stroke="#FFFFFF"
+        stroke="#F8F9F2"
         strokeWidth="1.45"
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -53,7 +53,7 @@ export function KiranaTapMark({ size = 32, className }: KiranaTapMarkProps) {
       />
       <path
         fill="none"
-        stroke="#FFFFFF"
+        stroke="#F8F9F2"
         strokeWidth="1.45"
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -61,7 +61,7 @@ export function KiranaTapMark({ size = 32, className }: KiranaTapMarkProps) {
       />
       <path
         fill="none"
-        stroke="#FFFFFF"
+        stroke="#F8F9F2"
         strokeWidth="1.45"
         strokeLinecap="round"
         strokeLinejoin="round"

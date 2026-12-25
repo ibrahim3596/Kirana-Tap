@@ -1039,7 +1039,7 @@ fun SettingsPage(
                                             put("currency", checkout.currency.ifBlank { "INR" })
                                             put("name", "KiranaTap")
                                             put("description", "${planMeta.label} (${planMeta.intervalLabel}) · Prepaid")
-                                            put("theme.color", "#057A55")
+                                            put("theme.color", "#1F4E3D")
                                             val prefill = org.json.JSONObject().apply {
                                                 if (cloudState.session.email.isNotBlank()) put("email", cloudState.session.email)
                                                 if (cloudState.session.phone.isNotBlank()) put("contact", cloudState.session.phone)
@@ -1059,7 +1059,7 @@ fun SettingsPage(
                                             put("subscription_id", checkout.subscriptionId)
                                             put("name", "KiranaTap")
                                             put("description", "${planMeta.label} (${planMeta.intervalLabel})")
-                                            put("theme.color", "#057A55")
+                                            put("theme.color", "#1F4E3D")
                                             val prefill = org.json.JSONObject().apply {
                                                 if (cloudState.session.email.isNotBlank()) put("email", cloudState.session.email)
                                                 if (cloudState.session.phone.isNotBlank()) put("contact", cloudState.session.phone)
