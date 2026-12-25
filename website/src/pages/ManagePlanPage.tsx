@@ -421,6 +421,34 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
           </div>
         )}
 
+        {/* Auth loading skeleton */}
+        {authLoading && (
+          <div
+            aria-busy="true"
+            aria-label="Checking sign-in status"
+            className="mt-8 grid gap-8 lg:grid-cols-12"
+          >
+            <div className="animate-pulse rounded-card border border-border bg-surface p-6 shadow-card lg:col-span-6 sm:p-8">
+              <div className="h-6 w-52 rounded-md bg-well" />
+              <div className="mt-3 h-4 w-72 rounded-md bg-well" />
+              <div className="mt-6 h-12 w-full rounded-full bg-well" />
+              <div className="mt-6 space-y-4">
+                <div className="h-11 w-full rounded-field bg-well" />
+                <div className="h-11 w-full rounded-field bg-well" />
+                <div className="h-12 w-full rounded-full bg-well" />
+              </div>
+            </div>
+            <div className="animate-pulse rounded-card border border-border bg-well/60 p-6 lg:col-span-6 sm:p-8">
+              <div className="h-5 w-48 rounded-md bg-border/60" />
+              <div className="mt-4 space-y-3">
+                <div className="h-4 w-full rounded-md bg-border/60" />
+                <div className="h-4 w-5/6 rounded-md bg-border/60" />
+                <div className="h-4 w-4/6 rounded-md bg-border/60" />
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Auth Card (when signed out) */}
         {!authLoading && !session && (
           <div className="mt-8 grid gap-8 lg:grid-cols-12">
@@ -588,9 +616,37 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
         {session && (
           <div className="mt-8 space-y-6">
             {shopsLoading ? (
-              <div className="flex items-center gap-3 rounded-card border border-border bg-surface p-6 text-sm font-semibold text-muted">
-                <Loader2 className="h-4 w-4 animate-spin text-emerald-deep" aria-hidden="true" />
-                Loading your shop pass status...
+              <div
+                aria-busy="true"
+                aria-label="Loading shop pass status"
+                className="space-y-6"
+              >
+                <div className="animate-pulse rounded-card border border-border bg-surface p-6 shadow-card">
+                  <div className="flex items-center justify-between gap-4">
+                    <div className="flex items-center gap-3">
+                      <div className="h-11 w-11 rounded-field bg-well" />
+                      <div className="space-y-2">
+                        <div className="h-3 w-24 rounded bg-well" />
+                        <div className="h-5 w-40 rounded bg-well" />
+                      </div>
+                    </div>
+                    <div className="h-8 w-24 rounded-full bg-well" />
+                  </div>
+                  <div className="mt-6 grid gap-4 border-t border-border pt-5 sm:grid-cols-2">
+                    <div className="space-y-2">
+                      <div className="h-3 w-24 rounded bg-well" />
+                      <div className="h-5 w-44 rounded bg-well" />
+                    </div>
+                    <div className="space-y-2">
+                      <div className="h-3 w-20 rounded bg-well" />
+                      <div className="h-5 w-36 rounded bg-well" />
+                    </div>
+                  </div>
+                </div>
+                <div className="grid gap-5 md:grid-cols-2">
+                  <div className="h-72 animate-pulse rounded-card border border-border bg-surface p-6" />
+                  <div className="h-72 animate-pulse rounded-card border border-border bg-surface p-6" />
+                </div>
               </div>
             ) : shops.length === 0 ? (
               <div className="rounded-card border border-border bg-surface p-6">

@@ -1,4 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { CookieNotice } from './components/CookieNotice';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { ROUTE_META, SITE, type RoutePath } from './config/site';
@@ -13,6 +14,7 @@ const ManagePlanPage = lazy(() =>
 
 const VALID_ROUTES = new Set<RoutePath>([
   '/',
+  '/about',
   '/pricing',
   '/contact',
   '/manage-plan',
@@ -136,8 +138,15 @@ export function App() {
         ) : (
           <Suspense
             fallback={
-              <div className="mx-auto max-w-5xl px-4 py-20 text-center text-sm font-semibold text-muted">
-                Loading…
+              <div
+                aria-busy="true"
+                aria-label="Loading page"
+                className="mx-auto max-w-5xl animate-pulse space-y-4 px-4 py-14 sm:px-6 lg:px-8"
+              >
+                <div className="h-4 w-32 rounded bg-well" />
+                <div className="h-9 w-72 rounded-md bg-well" />
+                <div className="h-4 w-96 max-w-full rounded bg-well" />
+                <div className="mt-6 h-64 rounded-card border border-border bg-surface" />
               </div>
             }
           >
@@ -151,6 +160,7 @@ export function App() {
       </main>
 
       <Footer onNavigate={navigate} />
+      <CookieNotice onNavigate={navigate} />
     </div>
   );
 }

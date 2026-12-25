@@ -1,7 +1,7 @@
 import { ArrowLeft } from 'lucide-react';
 import { SITE, type RoutePath } from '../config/site';
 
-type LegalRoute = '/privacy' | '/terms' | '/refund' | '/delete-account';
+type LegalRoute = '/about' | '/privacy' | '/terms' | '/refund' | '/delete-account';
 
 interface LegalPageProps {
   route: LegalRoute;
@@ -9,6 +9,7 @@ interface LegalPageProps {
 }
 
 const LEGAL_TABS: { path: LegalRoute; label: string }[] = [
+  { path: '/about', label: 'About KiranaTap' },
   { path: '/privacy', label: 'Privacy Policy' },
   { path: '/terms', label: 'Terms of Service' },
   { path: '/refund', label: 'Refund & Cancellation' },
@@ -57,6 +58,7 @@ export function LegalPage({ route, onNavigate }: LegalPageProps) {
         </nav>
 
         <div className="mt-8 rounded-card border border-border bg-surface p-6 shadow-card sm:p-10">
+          {route === '/about' && <AboutContent onNavigate={onNavigate} />}
           {route === '/privacy' && <PrivacyContent onNavigate={onNavigate} />}
           {route === '/terms' && <TermsContent onNavigate={onNavigate} />}
           {route === '/refund' && <RefundContent />}
@@ -64,6 +66,101 @@ export function LegalPage({ route, onNavigate }: LegalPageProps) {
         </div>
       </div>
     </article>
+  );
+}
+
+
+function AboutContent({ onNavigate }: { onNavigate: (path: RoutePath) => void }) {
+  return (
+    <div className="space-y-6 text-sm leading-relaxed text-muted">
+      <header className="border-b border-border pb-5">
+        <h1 className="text-3xl font-extrabold tracking-tight text-ink">About KiranaTap</h1>
+        <p className="mt-2 text-xs font-semibold text-muted">
+          Android App ID: {SITE.packageId} · Based in {SITE.location}
+        </p>
+      </header>
+
+      <section className="space-y-2.5">
+        <h2 className="text-lg font-extrabold text-ink">Built for Indian kirana counters</h2>
+        <p>
+          KiranaTap is an offline-first Android point-of-sale (POS), stock, and customer Udhaar
+          khata application built specifically for neighbourhood kirana and retail shops across
+          India. Shopkeepers can bill packaged and loose items in seconds even when shop internet
+          drops, scan product barcodes with their phone camera, track customer credit balances, and
+          print crisp 58mm or 80mm Bluetooth thermal receipts.
+        </p>
+      </section>
+
+      <section className="space-y-2.5">
+        <h2 className="text-lg font-extrabold text-ink">What KiranaTap provides</h2>
+        <ul className="list-disc space-y-1.5 pl-5">
+          <li>
+            <strong className="text-ink">Offline-first Android billing:</strong> Cash, UPI, and
+            Udhaar bills are recorded directly on your counter phone with zero internet dependency.
+          </li>
+          <li>
+            <strong className="text-ink">On-device camera Smart Scan:</strong> Rapid barcode and
+            pack scanning built for busy morning and evening rushes.
+          </li>
+          <li>
+            <strong className="text-ink">Thermal receipt printing &amp; WhatsApp bills:</strong>{' '}
+            Standard 58mm/80mm ESC/POS Bluetooth thermal printers plus PDF/text WhatsApp receipts.
+          </li>
+          <li>
+            <strong className="text-ink">Optional Family Pro multi-phone sync:</strong> Keep
+            inventory, bills, and customer khata synchronized across family or counter staff phones.
+          </li>
+        </ul>
+      </section>
+
+      <section className="space-y-2.5">
+        <h2 className="text-lg font-extrabold text-ink">Simple prepaid pricing, zero AutoPay</h2>
+        <p>
+          Every new shop starts with a 15-day full Family Pro free trial (no card or UPI required),
+          followed by a 7-day grace period and a permanent free tier of 15 bills per day. When you
+          want unlimited billing or multi-phone team sync, you can purchase a prepaid one-time UPI
+          pass via Razorpay (Solo Pro or Family Pro, 30-day or 1-year)—with zero recurring AutoPay
+          mandates.{' '}
+          <a
+            href="/pricing"
+            onClick={(e) => {
+              e.preventDefault();
+              onNavigate('/pricing');
+            }}
+            className="font-bold text-emerald-deep hover:underline"
+          >
+            View full pricing
+          </a>
+          .
+        </p>
+      </section>
+
+      <section className="space-y-2.5">
+        <h2 className="text-lg font-extrabold text-ink">Contact &amp; support</h2>
+        <p>
+          KiranaTap is developed and operated from {SITE.location}. For setup assistance, thermal
+          printer compatibility, or billing support, email{' '}
+          <a
+            href={`mailto:${SITE.supportEmail}`}
+            className="font-bold text-emerald-deep hover:underline"
+          >
+            {SITE.supportEmail}
+          </a>{' '}
+          or visit our{' '}
+          <a
+            href="/contact"
+            onClick={(e) => {
+              e.preventDefault();
+              onNavigate('/contact');
+            }}
+            className="font-bold text-emerald-deep hover:underline"
+          >
+            Contact page
+          </a>
+          .
+        </p>
+      </section>
+    </div>
   );
 }
 
@@ -154,17 +251,78 @@ function PrivacyContent({ onNavigate }: { onNavigate: (path: RoutePath) => void 
       </section>
 
       <section className="space-y-2.5">
-        <h2 className="text-lg font-extrabold text-ink">6. Contact</h2>
+        <h2 className="text-lg font-extrabold text-ink">6. Cookies &amp; essential session data</h2>
         <p>
-          For privacy questions or data requests, email{' '}
+          KiranaTap does not run third-party advertising pixels, cross-site trackers, or marketing
+          analytics cookies. This website uses only strictly essential session data required to
+          keep you signed in on Manage Plan, remember that you dismissed the cookie notice, and
+          complete Razorpay UPI checkout.
+        </p>
+      </section>
+
+      <section className="space-y-2.5">
+        <h2 className="text-lg font-extrabold text-ink">
+          7. Indian law compliance (DPDP Act, 2023 &amp; IT Act, 2000)
+        </h2>
+        <p>
+          We follow data minimization under India&apos;s Digital Personal Data Protection Act, 2023
+          (DPDP Act) and Information Technology Act, 2000: we collect only the minimum account,
+          shop-billing, and payment reference details needed to provide KiranaTap. You have the
+          right to access, correct, export, or permanently erase your account data at any time via
+          the app or our{' '}
           <a
-            href={`mailto:${SITE.supportEmail}`}
+            href="/delete-account"
+            onClick={(e) => {
+              e.preventDefault();
+              onNavigate('/delete-account');
+            }}
             className="font-bold text-emerald-deep hover:underline"
           >
-            {SITE.supportEmail}
+            Account &amp; Data Deletion page
           </a>
-          . Location: {SITE.location}.
+          .
         </p>
+      </section>
+
+      <section className="space-y-2.5">
+        <h2 className="text-lg font-extrabold text-ink">8. Grievance Officer &amp; contact</h2>
+        <p>
+          In accordance with the Information Technology Act, 2000 and applicable Indian rules, you
+          may contact our Grievance Desk for any privacy, billing, or data-protection concern:
+        </p>
+        <div className="rounded-field border border-border bg-canvas p-4 text-xs text-ink">
+          <dl className="grid gap-2 sm:grid-cols-2">
+            <div>
+              <dt className="font-bold text-muted">Grievance Officer</dt>
+              <dd className="mt-0.5 font-semibold">{SITE.grievanceOfficer}</dd>
+            </div>
+            <div>
+              <dt className="font-bold text-muted">Email</dt>
+              <dd className="mt-0.5">
+                <a
+                  href={`mailto:${SITE.supportEmail}`}
+                  className="font-bold text-emerald-deep hover:underline"
+                >
+                  {SITE.supportEmail}
+                </a>
+              </dd>
+            </div>
+            <div>
+              <dt className="font-bold text-muted">Phone</dt>
+              <dd className="mt-0.5 font-semibold">{SITE.supportPhone}</dd>
+            </div>
+            <div>
+              <dt className="font-bold text-muted">Location &amp; hours</dt>
+              <dd className="mt-0.5 font-semibold">
+                {SITE.location} · {SITE.supportHours}
+              </dd>
+            </div>
+          </dl>
+          <p className="mt-3 text-muted">
+            Response window: {SITE.responseWindow} (and within statutory timelines under Indian IT
+            Rules).
+          </p>
+        </div>
       </section>
     </div>
   );

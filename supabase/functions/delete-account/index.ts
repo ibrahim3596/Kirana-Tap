@@ -6,6 +6,9 @@ const corsHeaders = {
 };
 
 Deno.serve(async (req: Request) => {
+  const __startedAt = Date.now();
+  const __reqId = crypto.randomUUID().slice(0, 8);
+  const __res = await (async (): Promise<Response> => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
@@ -196,6 +199,23 @@ Deno.serve(async (req: Request) => {
     console.error("delete-account error", err);
     return json({ error: "Unexpected error" }, 500);
   }
+  })();
+  if (req.method !== "OPTIONS") {
+    const __level = __res.status >= 500 ? "error" : __res.status >= 400 ? "warn" : "info";
+    const __line = JSON.stringify({
+      level: __level,
+      fn: "delete-account",
+      request_id: __reqId,
+      method: req.method,
+      status: __res.status,
+      duration_ms: Date.now() - __startedAt,
+      ts: new Date().toISOString(),
+    });
+    if (__level === "error") console.error(__line);
+    else if (__level === "warn") console.warn(__line);
+    else console.log(__line);
+  }
+  return __res;
 });
 
 function json(data: unknown, status = 200): Response {

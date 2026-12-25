@@ -38,6 +38,11 @@ export function Footer({ onNavigate }: FooterProps) {
             <h2 className="text-xs font-bold uppercase tracking-wider text-ink">Product</h2>
             <ul className="mt-3 space-y-2.5 text-sm text-muted">
               <li>
+                <a href="/about" onClick={handleRoute('/about')} className="hover:text-ink">
+                  About KiranaTap
+                </a>
+              </li>
+              <li>
                 <a href="/#features" onClick={handleRoute('/', 'features')} className="hover:text-ink">
                   How it works
                 </a>

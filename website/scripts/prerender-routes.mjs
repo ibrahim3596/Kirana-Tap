@@ -6,6 +6,18 @@ const baseHtml = fs.readFileSync(path.join(distDir, 'index.html'), 'utf-8');
 
 const ROUTES = [
   {
+    slug: 'about',
+    title: 'About KiranaTap — Offline-First POS & Khata for Indian Kirana Shops',
+    description:
+      'Learn how KiranaTap helps Indian neighbourhood kirana shops bill faster offline, scan barcodes, print Bluetooth thermal receipts, and manage customer Udhaar khata.',
+    noscriptHtml: `
+      <main style="max-width:760px;margin:40px auto;padding:0 20px;font-family:system-ui,sans-serif;line-height:1.6;color:#14181F">
+        <h1>About KiranaTap (com.retailpos.app)</h1>
+        <p>KiranaTap is an offline-first Android billing, stock, camera Smart Scan, Bluetooth thermal printing, and customer Udhaar khata application built for Indian kirana shops.</p>
+        <p>Start with a 15-day free trial, followed by optional prepaid one-time UPI passes via Razorpay with zero AutoPay. Operated from Hyderabad, Telangana, India. Support: <a href="mailto:support@kiranatap.com">support@kiranatap.com</a>.</p>
+      </main>`,
+  },
+  {
     slug: 'pricing',
     title: 'Pricing & Prepaid UPI Passes — KiranaTap',
     description:

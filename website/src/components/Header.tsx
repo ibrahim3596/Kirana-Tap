@@ -64,6 +64,21 @@ export function Header({ currentPath, onNavigate }: HeaderProps) {
             </a>
           ))}
           <a
+            href="/about"
+            onClick={(e) => {
+              e.preventDefault();
+              onNavigate('/about');
+            }}
+            aria-current={currentPath === '/about' ? 'page' : undefined}
+            className={`inline-flex min-h-[44px] items-center rounded-field px-3.5 text-sm font-semibold transition-colors ${
+              currentPath === '/about'
+                ? 'bg-well text-ink'
+                : 'text-muted hover:bg-well hover:text-ink'
+            }`}
+          >
+            About
+          </a>
+          <a
             href="/manage-plan"
             onClick={(e) => {
               e.preventDefault();
@@ -135,6 +150,18 @@ export function Header({ currentPath, onNavigate }: HeaderProps) {
                 {item.label}
               </a>
             ))}
+            <a
+              href="/about"
+              aria-current={currentPath === '/about' ? 'page' : undefined}
+              onClick={(e) => {
+                e.preventDefault();
+                setMenuOpen(false);
+                onNavigate('/about');
+              }}
+              className="flex min-h-[44px] items-center rounded-field px-3 text-[15px] font-semibold text-ink hover:bg-well"
+            >
+              About
+            </a>
             <a
               href="/manage-plan"
               aria-current={currentPath === '/manage-plan' ? 'page' : undefined}

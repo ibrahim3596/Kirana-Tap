@@ -20,6 +20,7 @@ export function ContactSection({ onNavigate }: ContactSectionProps) {
   const [topic, setTopic] = useState<string>(TOPICS[0]);
   const [paymentRef, setPaymentRef] = useState('');
   const [message, setMessage] = useState('');
+  const [consentChecked, setConsentChecked] = useState(false);
   const [draftNotice, setDraftNotice] = useState<string | null>(null);
   const emailTimerRef = useRef<number | null>(null);
   const msgTimerRef = useRef<number | null>(null);
@@ -260,6 +261,43 @@ export function ContactSection({ onNavigate }: ContactSectionProps) {
                   placeholder="Describe your question, printer model, or pass issue..."
                   className="mt-1.5 w-full rounded-field border border-[#78716C] bg-canvas p-3.5 text-sm text-ink placeholder:text-muted"
                 />
+              </div>
+
+              <div className="mt-4">
+                <label className="flex cursor-pointer items-start gap-2.5 text-xs leading-relaxed text-muted">
+                  <input
+                    type="checkbox"
+                    required
+                    checked={consentChecked}
+                    onChange={(e) => setConsentChecked(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 shrink-0 rounded border-[#78716C] text-emerald-deep focus:ring-emerald-deep"
+                  />
+                  <span>
+                    I agree to the{' '}
+                    <a
+                      href="/privacy"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        onNavigate('/privacy');
+                      }}
+                      className="font-bold text-emerald-deep hover:underline"
+                    >
+                      Privacy Policy
+                    </a>{' '}
+                    and{' '}
+                    <a
+                      href="/terms"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        onNavigate('/terms');
+                      }}
+                      className="font-bold text-emerald-deep hover:underline"
+                    >
+                      Terms of Service
+                    </a>
+                    , and consent to KiranaTap using this enquiry to assist me.
+                  </span>
+                </label>
               </div>
 
               <div className="mt-5 flex flex-wrap items-center gap-3">

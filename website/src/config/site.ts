@@ -6,6 +6,9 @@ export const SITE = {
   tagline: 'Fast billing, stock, and customer khata for Indian kirana shops.',
   playStoreUrl: 'https://play.google.com/store/apps/details?id=com.retailpos.app',
   supportEmail: 'support@kiranatap.com',
+  supportPhone: '+91 81259 95037',
+  grievanceOfficer: 'KiranaTap Support (Grievance Desk)',
+  supportHours: 'Mon–Sat, 10:00 AM – 6:00 PM IST',
   location: 'Hyderabad, Telangana, India',
   responseWindow: 'Within 24 to 48 business hours',
   effectiveDate: 'December 2026',
@@ -150,6 +153,7 @@ export const FAQ_ITEMS: FaqItem[] = [
 
 export type RoutePath =
   | '/'
+  | '/about'
   | '/pricing'
   | '/contact'
   | '/manage-plan'
@@ -163,6 +167,11 @@ export const ROUTE_META: Record<RoutePath, { title: string; description: string 
     title: 'KiranaTap — Fast Billing, Stock & Khata for Indian Kirana Shops',
     description:
       'Offline-first Android billing, camera Smart Scan, customer Udhaar khata, 58mm/80mm Bluetooth thermal printing, and prepaid UPI passes with zero AutoPay.',
+  },
+  '/about': {
+    title: 'About KiranaTap — Offline-First POS & Khata for Indian Kirana Shops',
+    description:
+      'Learn how KiranaTap helps Indian neighbourhood kirana shops bill faster offline, scan barcodes, print Bluetooth thermal receipts, and manage customer Udhaar khata.',
   },
   '/pricing': {
     title: 'Pricing & Prepaid UPI Passes — KiranaTap',

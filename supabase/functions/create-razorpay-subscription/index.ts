@@ -6,6 +6,7 @@ const corsHeaders = {
 };
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const FN_NAME = "create-razorpay-subscription";
 
 const PLAN_CATALOG: Record<string, { amountPaise: number; durationDays: number; label: string; tier: "solo" | "family" }> = {
   solo_monthly_99: { amountPaise: 9900, durationDays: 30, label: "Solo Pro (30 Days)", tier: "solo" },
@@ -18,23 +19,31 @@ Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
+  const startedAt = Date.now();
+  const requestId = crypto.randomUUID().slice(0, 8);
+
   if (req.method !== "POST") {
-    return json({ error: "Method not allowed" }, 405);
+    return respond({ error: "Method not allowed" }, 405, { requestId, startedAt, event: "method_not_allowed" });
   }
 
   try {
     const authHeader = req.headers.get("Authorization") ?? "";
     if (!authHeader.startsWith("Bearer ")) {
-      return json({ error: "Missing Bearer token" }, 401);
+      return respond({ error: "Missing Bearer token" }, 401, { requestId, startedAt, event: "missing_bearer" });
     }
 
     const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
     const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
+    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
     const rzpKeyId = Deno.env.get("RAZORPAY_KEY_ID") ?? "";
     const rzpKeySecret = Deno.env.get("RAZORPAY_KEY_SECRET") ?? "";
 
-    if (!supabaseUrl || !supabaseAnonKey || !rzpKeyId || !rzpKeySecret) {
-      return json({ error: "Server billing configuration incomplete" }, 500);
+    if (!supabaseUrl || !supabaseAnonKey || !serviceRoleKey || !rzpKeyId || !rzpKeySecret) {
+      return respond({ error: "Server billing configuration incomplete" }, 500, {
+        requestId,
+        startedAt,
+        event: "config_incomplete",
+      });
     }
 
     const userClient = createClient(supabaseUrl, supabaseAnonKey, {
@@ -42,27 +51,58 @@ Deno.serve(async (req: Request) => {
     });
     const { data: userData, error: userErr } = await userClient.auth.getUser();
     if (userErr || !userData?.user) {
-      return json({ error: "Unauthorized" }, 401);
+      return respond({ error: "Unauthorized" }, 401, { requestId, startedAt, event: "unauthorized" });
     }
+    const userId = userData.user.id;
 
     let body: Record<string, unknown>;
     try {
       body = await req.json();
     } catch {
-      return json({ error: "Invalid JSON payload" }, 400);
+      return respond({ error: "Invalid JSON payload" }, 400, { requestId, startedAt, event: "invalid_json" });
     }
     const shopId = String(body?.shop_id ?? "").trim();
     const planCode = String(body?.plan_code ?? "").trim();
     const plan = PLAN_CATALOG[planCode];
     if (!UUID_REGEX.test(shopId) || !plan) {
-      return json({ error: "Invalid shop_id or plan_code" }, 400);
+      return respond({ error: "Invalid shop_id or plan_code" }, 400, {
+        requestId,
+        startedAt,
+        shopId,
+        planCode,
+        event: "invalid_params",
+      });
     }
 
     const { data: isOwner, error: ownerErr } = await userClient.rpc("is_shop_owner", {
       p_shop_id: shopId,
     });
     if (ownerErr || !isOwner) {
-      return json({ error: "Only the shop owner can manage subscriptions" }, 403);
+      return respond({ error: "Only the shop owner can manage subscriptions" }, 403, {
+        requestId,
+        startedAt,
+        shopId,
+        planCode,
+        event: "not_owner",
+      });
+    }
+
+    // Rate limit: max 6 checkout orders per 10 minutes per user.
+    const admin = createClient(supabaseUrl, serviceRoleKey);
+    const { data: allowed, error: rlErr } = await admin.rpc("check_and_record_checkout_rate_limit", {
+      p_user_id: userId,
+      p_shop_id: shopId,
+      p_max_requests: 6,
+      p_window_seconds: 600,
+    });
+    if (rlErr) {
+      log("warn", { request_id: requestId, shop_id: shopId, event: "rate_limit_check_error", detail: rlErr.message });
+    } else if (allowed === false) {
+      return respond(
+        { error: "Too many checkout attempts. Please wait a few minutes and try again." },
+        429,
+        { requestId, startedAt, shopId, planCode, event: "rate_limited" },
+      );
     }
 
     // Prevent accidental Solo Pro purchase while an active Family Pro pass still has remaining days.
@@ -74,8 +114,13 @@ Deno.serve(async (req: Request) => {
         .maybeSingle();
 
       if (subErr) {
-        console.error("Failed to check current subscription tier", subErr);
-        return json({ error: "Unable to verify current subscription tier" }, 500);
+        return respond({ error: "Unable to verify current subscription tier" }, 500, {
+          requestId,
+          startedAt,
+          shopId,
+          planCode,
+          event: "tier_check_failed",
+        });
       }
 
       const existingPlan = PLAN_CATALOG[String(existingSub?.plan_code ?? "")];
@@ -86,18 +131,17 @@ Deno.serve(async (req: Request) => {
         Number.isFinite(periodEndMs) &&
         periodEndMs > Date.now()
       ) {
-        return json(
+        return respond(
           {
             error:
               "This shop has an active Family Pro pass. Renew Family Pro now or wait until it expires to switch to Solo Pro.",
           },
           409,
+          { requestId, startedAt, shopId, planCode, event: "blocked_family_downgrade" },
         );
       }
     }
 
-    // Create prepaid one-time Razorpay Order (no AutoPay mandate, no plan_id needed).
-    // Early renewal and Solo -> Family upgrades are allowed even when status === "active".
     const epochSec = Math.floor(Date.now() / 1000);
     const receipt = `kt_${shopId.slice(0, 8)}_${epochSec}`;
     const basicAuth = btoa(`${rzpKeyId}:${rzpKeySecret}`);
@@ -121,26 +165,68 @@ Deno.serve(async (req: Request) => {
 
     const order = await rzpRes.json();
     if (!rzpRes.ok || !order?.id) {
-      console.error("Razorpay order creation failed", rzpRes.status, order?.error?.code ?? "");
-      return json({ error: "Razorpay order creation failed" }, 502);
+      return respond({ error: "Razorpay order creation failed" }, 502, {
+        requestId,
+        startedAt,
+        shopId,
+        planCode,
+        event: "razorpay_order_failed",
+        extra: { rzp_status: rzpRes.status, rzp_code: order?.error?.code ?? "" },
+      });
     }
 
-    return json({
-      order_id: String(order.id),
-      amount_paise: plan.amountPaise,
-      currency: "INR",
-      plan_code: planCode,
-      key_id: rzpKeyId,
-      subscription_id: "",
-      short_url: "",
-    });
+    return respond(
+      {
+        order_id: String(order.id),
+        amount_paise: plan.amountPaise,
+        currency: "INR",
+        plan_code: planCode,
+        key_id: rzpKeyId,
+        subscription_id: "",
+        short_url: "",
+      },
+      200,
+      { requestId, startedAt, shopId, planCode, event: "order_created", extra: { order_id: String(order.id) } },
+    );
   } catch (err) {
-    console.error("create-razorpay-subscription error", err);
-    return json({ error: "Unexpected error" }, 500);
+    return respond({ error: "Unexpected error" }, 500, {
+      requestId,
+      startedAt,
+      event: "unexpected_error",
+      extra: { message: err instanceof Error ? err.message : String(err) },
+    });
   }
 });
 
-function json(data: unknown, status = 200): Response {
+function log(level: "info" | "warn" | "error", fields: Record<string, unknown>) {
+  const line = JSON.stringify({ level, fn: FN_NAME, ts: new Date().toISOString(), ...fields });
+  if (level === "error") console.error(line);
+  else if (level === "warn") console.warn(line);
+  else console.log(line);
+}
+
+function respond(
+  data: unknown,
+  status: number,
+  meta: {
+    requestId: string;
+    startedAt: number;
+    event: string;
+    shopId?: string;
+    planCode?: string;
+    extra?: Record<string, unknown>;
+  },
+): Response {
+  const level = status >= 500 ? "error" : status >= 400 ? "warn" : "info";
+  log(level, {
+    request_id: meta.requestId,
+    event: meta.event,
+    status,
+    duration_ms: Date.now() - meta.startedAt,
+    ...(meta.shopId ? { shop_id: meta.shopId } : {}),
+    ...(meta.planCode ? { plan_code: meta.planCode } : {}),
+    ...(meta.extra ?? {}),
+  });
   return new Response(JSON.stringify(data), {
     status,
     headers: { ...corsHeaders, "Content-Type": "application/json" },
