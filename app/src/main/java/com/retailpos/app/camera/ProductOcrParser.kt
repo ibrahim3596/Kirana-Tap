@@ -109,8 +109,11 @@ object ProductOcrParser {
     fun normalizeProductTitle(raw: String, packVariant: String = ""): String {
         var title = raw.trim().replace(Regex("\\s+"), " ")
         if (packVariant.isNotBlank()) {
+            val escapedPack = packVariant.trim()
+                .split(Regex("\\s+"))
+                .joinToString("\\s*") { Regex.escape(it) }
             val packPattern = Regex(
-                """(?i)[\s\-·,]*\b${Regex.escape(packVariant.trim()).replace("\\ ", "\\s*")}\s*$"""
+                """(?i)[\s\-·,]*\b$escapedPack\s*$"""
             )
             val stripped = title.replace(packPattern, "").trim()
             if (stripped.length >= 3) title = stripped

@@ -28,10 +28,6 @@ export function Footer({ onNavigate }: FooterProps) {
               {SITE.tagline} Built for Android counters that stay fast even when shop internet
               drops.
             </p>
-            <p className="mt-4 text-xs font-medium text-muted">
-              Android app ID:{' '}
-              <code className="rounded bg-well px-1.5 py-0.5 text-ink">{SITE.packageId}</code>
-            </p>
           </div>
 
           <div className="md:col-span-2">
@@ -121,6 +117,7 @@ export function Footer({ onNavigate }: FooterProps) {
                 </a>
               </li>
               <li>{SITE.location}</li>
+              <li>{SITE.supportHours}</li>
               <li>{SITE.responseWindow}</li>
             </ul>
           </div>
@@ -130,7 +127,7 @@ export function Footer({ onNavigate }: FooterProps) {
           <p>
             © {new Date().getFullYear()} {SITE.name}. All rights reserved.
           </p>
-          <p>Prepaid UPI passes processed via Razorpay. Zero AutoPay mandates.</p>
+          <p>One-time prepaid plans. No AutoPay.</p>
         </div>
       </div>
     </footer>

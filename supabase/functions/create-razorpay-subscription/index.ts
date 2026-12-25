@@ -87,25 +87,8 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    // Rate limit: max 6 checkout orders per 10 minutes per user.
-    const admin = createClient(supabaseUrl, serviceRoleKey);
-    const { data: allowed, error: rlErr } = await admin.rpc("check_and_record_checkout_rate_limit", {
-      p_user_id: userId,
-      p_shop_id: shopId,
-      p_max_requests: 6,
-      p_window_seconds: 600,
-    });
-    if (rlErr) {
-      log("warn", { request_id: requestId, shop_id: shopId, event: "rate_limit_check_error", detail: rlErr.message });
-    } else if (allowed === false) {
-      return respond(
-        { error: "Too many checkout attempts. Please wait a few minutes and try again." },
-        429,
-        { requestId, startedAt, shopId, planCode, event: "rate_limited" },
-      );
-    }
-
     // Prevent accidental Solo Pro purchase while an active Family Pro pass still has remaining days.
+    // Checked before the rate limiter so blocked Solo attempts do not burn quota.
     if (plan.tier === "solo") {
       const { data: existingSub, error: subErr } = await userClient
         .from("shop_subscriptions")
@@ -140,6 +123,29 @@ Deno.serve(async (req: Request) => {
           { requestId, startedAt, shopId, planCode, event: "blocked_family_downgrade" },
         );
       }
+    }
+
+    // Rate limit: max 6 checkout orders per 10 minutes per user (fail-closed on RPC error).
+    const admin = createClient(supabaseUrl, serviceRoleKey);
+    const { data: allowed, error: rlErr } = await admin.rpc("check_and_record_checkout_rate_limit", {
+      p_user_id: userId,
+      p_shop_id: shopId,
+      p_max_requests: 6,
+      p_window_seconds: 600,
+    });
+    if (rlErr) {
+      return respond(
+        { error: "Billing rate limiter temporarily unavailable. Please try again shortly." },
+        503,
+        { requestId, startedAt, shopId, planCode, event: "rate_limit_check_error", extra: { detail: rlErr.message } },
+      );
+    }
+    if (allowed === false) {
+      return respond(
+        { error: "Too many checkout attempts. Please wait a few minutes and try again." },
+        429,
+        { requestId, startedAt, shopId, planCode, event: "rate_limited" },
+      );
     }
 
     const epochSec = Math.floor(Date.now() / 1000);

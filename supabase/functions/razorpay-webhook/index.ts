@@ -56,26 +56,66 @@ Deno.serve(async (req: Request) => {
 
     const paymentId = String(paymentEntity?.id ?? "").trim();
     const orderId = String(orderEntity?.id ?? paymentEntity?.order_id ?? "").trim();
-    const notes =
-      (orderEntity?.notes as Record<string, unknown> | undefined) ??
-      (paymentEntity?.notes as Record<string, unknown> | undefined);
+    const notes: Record<string, unknown> = {
+      ...((paymentEntity?.notes as Record<string, unknown> | undefined) ?? {}),
+      ...((orderEntity?.notes as Record<string, unknown> | undefined) ?? {}),
+    };
 
     const shopId = String(notes?.shop_id ?? "").trim();
     const resolvedPlan = String(notes?.plan_code ?? "").trim();
     const planSpec = PLAN_CATALOG[resolvedPlan];
 
     if (!paymentId || !orderId || !UUID_REGEX.test(shopId) || !planSpec) {
+      console.warn(JSON.stringify({
+        level: "warn",
+        fn: "razorpay-webhook",
+        request_id: __reqId,
+        event: "ignored",
+        reason: "missing_prepaid_order_metadata",
+        webhook_event: eventType,
+        payment_id: paymentId,
+        order_id: orderId,
+        shop_id: shopId,
+        plan_code: resolvedPlan,
+        ts: new Date().toISOString(),
+      }));
       return json({ ok: true, ignored: "missing_prepaid_order_metadata" });
     }
 
     const currency = String(paymentEntity?.currency ?? orderEntity?.currency ?? "").trim().toUpperCase();
     if (currency !== "INR") {
+      console.warn(JSON.stringify({
+        level: "warn",
+        fn: "razorpay-webhook",
+        request_id: __reqId,
+        event: "ignored",
+        reason: "unsupported_currency",
+        webhook_event: eventType,
+        payment_id: paymentId,
+        order_id: orderId,
+        shop_id: shopId,
+        currency,
+        ts: new Date().toISOString(),
+      }));
       return json({ ok: true, ignored: "unsupported_currency" });
     }
 
     const paidAmount = Number(paymentEntity?.amount ?? orderEntity?.amount_paid ?? orderEntity?.amount);
     if (!Number.isFinite(paidAmount) || paidAmount !== planSpec.amountPaise) {
-      console.error("Webhook prepaid amount mismatch", { paymentId, orderId, paidAmount, expected: planSpec.amountPaise });
+      console.warn(JSON.stringify({
+        level: "warn",
+        fn: "razorpay-webhook",
+        request_id: __reqId,
+        event: "ignored",
+        reason: "amount_mismatch",
+        webhook_event: eventType,
+        payment_id: paymentId,
+        order_id: orderId,
+        shop_id: shopId,
+        paid_amount: paidAmount,
+        expected_amount: planSpec.amountPaise,
+        ts: new Date().toISOString(),
+      }));
       return json({ ok: true, ignored: "amount_mismatch" });
     }
 
@@ -227,8 +267,9 @@ Deno.serve(async (req: Request) => {
     toIsoOrNull(entity?.charge_at) ??
     existing?.current_period_end ??
     (isActiveEvent ? new Date(Date.now() + fallbackDays * DAY_MS).toISOString() : null);
-  const periodEndMs = periodEndIso ? Date.parse(periodEndIso) : Date.now();
-  const graceIso = new Date(periodEndMs + GRACE_MS).toISOString();
+  const graceIso = periodEndIso
+    ? new Date(Date.parse(periodEndIso) + GRACE_MS).toISOString()
+    : null;
 
   const patch: Record<string, unknown> = {
     razorpay_subscription_id: subId,
@@ -238,7 +279,7 @@ Deno.serve(async (req: Request) => {
     updated_at: new Date().toISOString(),
   };
 
-  if (hasValidNotePlan) {
+  if (hasValidNotePlan || !existing) {
     patch.plan_code = resolvedPlan;
   }
 
@@ -248,15 +289,15 @@ Deno.serve(async (req: Request) => {
     case "subscription.charged":
       patch.status = "active";
       if (periodEndIso) patch.current_period_end = periodEndIso;
-      patch.grace_until = graceIso;
+      if (graceIso) patch.grace_until = graceIso;
       break;
     case "subscription.pending":
       patch.status = "pending";
-      patch.grace_until = graceIso;
+      if (graceIso) patch.grace_until = graceIso;
       break;
     case "subscription.halted":
       patch.status = "halted";
-      patch.grace_until = graceIso;
+      if (graceIso) patch.grace_until = graceIso;
       break;
     case "subscription.cancelled":
       patch.status = "cancelled";

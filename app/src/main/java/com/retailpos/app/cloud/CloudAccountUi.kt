@@ -151,13 +151,18 @@ fun CloudAccountSyncCard(
             SectionTitle("Multi-device sync & login")
         }
         if (!state.isConfigured) {
-            InfoBanner("Supabase keys are not set in local.properties yet. Add SUPABASE_URL and SUPABASE_ANON_KEY to enable live Phone/WhatsApp OTP, Gmail login, and family shop sync.")
+            val configMsg = if (com.retailpos.app.BuildConfig.DEBUG) {
+                "Supabase keys are not set in local.properties yet. Add SUPABASE_URL and SUPABASE_ANON_KEY to enable live Phone/WhatsApp OTP, Google login, and family shop sync."
+            } else {
+                "Cloud sign-in is temporarily unavailable on this device. Your shop continues to work offline."
+            }
+            InfoBanner(configMsg)
         }
 
         val session = state.session
         if (session == null) {
             Text(
-                "Sign in with Phone OTP (SMS or WhatsApp) or Google (Gmail) to sync this shop across family phones with equal access.",
+                "Sign in with Phone OTP (SMS or WhatsApp) or Google to sync this shop across family phones with equal access.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -223,7 +228,11 @@ fun CloudAccountSyncCard(
                 onClick = {
                     val oauthUrl = coordinator.googleOAuthUrl()
                     if (oauthUrl == null) {
-                        localNotice = "Add SUPABASE_URL and SUPABASE_ANON_KEY in local.properties first."
+                        localNotice = if (com.retailpos.app.BuildConfig.DEBUG) {
+                            "Add SUPABASE_URL and SUPABASE_ANON_KEY in local.properties first."
+                        } else {
+                            "Google sign-in is temporarily unavailable. Please try again later."
+                        }
                     } else {
                         try {
                             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(oauthUrl)))
@@ -244,7 +253,7 @@ fun CloudAccountSyncCard(
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )
-                    Text("Continue with Google (Gmail)")
+                    Text("Continue with Google")
                 }
             }
         } else {
@@ -408,33 +417,43 @@ fun CloudAccountSyncCard(
                 }
 
                 if (!embeddedInSheet) {
-                    var sheetSyncing by remember { mutableStateOf(false) }
-                    Button(
-                        onClick = {
-                            if (sheetSyncing || state.isBusy) return@Button
-                            sheetSyncing = true
-                            scope.launch {
-                                try {
-                                    val res = coordinator.syncNow()
-                                    if (res is CloudResult.Success) onSyncApplied?.invoke()
-                                } finally {
-                                    sheetSyncing = false
+                    val eval = state.entitlement()
+                    if (!eval.canUseCloudSync && eval.state == com.retailpos.app.domain.EntitlementState.Active) {
+                        StatusTag("Solo Pro · Local only", TagTone.Neutral)
+                        Text(
+                            "Multi-phone cloud sync is included with Family Pro. Your shop data remains saved safely on this phone.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        var sheetSyncing by remember { mutableStateOf(false) }
+                        Button(
+                            onClick = {
+                                if (sheetSyncing || state.isBusy) return@Button
+                                sheetSyncing = true
+                                scope.launch {
+                                    try {
+                                        val res = coordinator.syncNow()
+                                        if (res is CloudResult.Success) onSyncApplied?.invoke()
+                                    } finally {
+                                        sheetSyncing = false
+                                    }
                                 }
+                            },
+                            enabled = !sheetSyncing && !state.isBusy,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            if (sheetSyncing || state.isBusy) {
+                                androidx.compose.material3.CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                )
+                                androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
+                                Text("Syncing…")
+                            } else {
+                                Text("Sync now")
                             }
-                        },
-                        enabled = !sheetSyncing && !state.isBusy,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        if (sheetSyncing || state.isBusy) {
-                            androidx.compose.material3.CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimary,
-                            )
-                            androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
-                            Text("Syncing…")
-                        } else {
-                            Text("Sync now")
                         }
                     }
                 }

@@ -55,8 +55,17 @@ class HttpSupabaseTransport(
                     continue
                 }
             }
+            val upperMethod = method.uppercase()
+            val isIdempotent = upperMethod == "GET" ||
+                upperMethod == "HEAD" ||
+                upperMethod == "PUT" ||
+                upperMethod == "DELETE" ||
+                headers.any { (k, v) ->
+                    k.equals("Prefer", ignoreCase = true) && v.contains("resolution=merge-duplicates", ignoreCase = true)
+                } ||
+                url.contains("on_conflict=", ignoreCase = true)
             val isTransient = response.statusCode == 0 || response.statusCode in 500..599
-            if (!isTransient || attempt >= maxRetries) {
+            if (!isTransient || !isIdempotent || attempt >= maxRetries) {
                 return@withContext response
             }
             val backoffMs = 250L * (1L shl attempt)

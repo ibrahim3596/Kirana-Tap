@@ -65,7 +65,7 @@ function formatPlanLabel(code: string | null): string {
   const match = PLAN_CATALOG.find((p) => p.code === code);
   if (match) return `${match.tierName} (${match.label})`;
   if (!code) return 'Free / Trial';
-  return code;
+  return 'Active pass';
 }
 
 function isActiveFamilyPlan(sub: ShopSubscriptionRow | null): boolean {
@@ -81,7 +81,8 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [authMode, setAuthMode] = useState<'password' | 'magic'>('password');
-  const [authBusy, setAuthBusy] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const [emailBusy, setEmailBusy] = useState(false);
   const [authMessage, setAuthMessage] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
 
@@ -95,15 +96,26 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
 
   const lastLoadedUserRef = useRef<string | null>(null);
+  const checkoutInFlightRef = useRef(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const loadOwnedShops = useCallback(async (userId: string, force = false) => {
     if (!supabase) return;
     if (!force && lastLoadedUserRef.current === userId) return;
     lastLoadedUserRef.current = userId;
 
-    setShopsLoading(true);
-    setSubscriptionLoadError(null);
-    setCheckoutError(null);
+    if (mountedRef.current) {
+      setShopsLoading(true);
+      setSubscriptionLoadError(null);
+      setCheckoutError(null);
+    }
 
     try {
       const { data: memberships, error: memErr } = await supabase
@@ -131,9 +143,11 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
           .in('shop_id', shopIds);
 
         if (subErr) {
-          setSubscriptionLoadError(
-            'Could not verify your current pass status. Please tap Refresh before purchasing to avoid duplicate passes.'
-          );
+          if (mountedRef.current) {
+            setSubscriptionLoadError(
+              'Could not verify your current pass status. Please tap Refresh before purchasing to avoid duplicate passes.'
+            );
+          }
         } else {
           for (const sub of (subs ?? []) as ShopSubscriptionRow[]) {
             subMap.set(sub.shop_id, sub);
@@ -151,17 +165,23 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
         };
       });
 
-      setShops(mapped);
-      setSelectedShopId((prev) =>
-        mapped.some((s) => s.id === prev) ? prev : (mapped[0]?.id ?? '')
-      );
+      if (mountedRef.current) {
+        setShops(mapped);
+        setSelectedShopId((prev) =>
+          mapped.some((s) => s.id === prev) ? prev : (mapped[0]?.id ?? '')
+        );
+      }
     } catch (err) {
       lastLoadedUserRef.current = null;
-      setCheckoutError(
-        err instanceof Error ? err.message : 'Unable to load your shop subscription right now.'
-      );
+      if (mountedRef.current) {
+        setCheckoutError(
+          err instanceof Error ? err.message : 'Unable to load your shop subscription right now.'
+        );
+      }
     } finally {
-      setShopsLoading(false);
+      if (mountedRef.current) {
+        setShopsLoading(false);
+      }
     }
   }, []);
 
@@ -184,13 +204,17 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
     const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       if (!mounted) return;
       setSession(nextSession);
-      setAuthBusy(false);
+      setGoogleBusy(false);
+      setEmailBusy(false);
       if (nextSession?.user?.id) {
         void loadOwnedShops(nextSession.user.id);
       } else {
         lastLoadedUserRef.current = null;
         setShops([]);
         setSelectedShopId('');
+        setCheckoutSuccess(null);
+        setCheckoutError(null);
+        setSubscriptionLoadError(null);
       }
     });
 
@@ -202,7 +226,7 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
 
   const handleGoogleSignIn = async () => {
     if (!supabase) return;
-    setAuthBusy(true);
+    setGoogleBusy(true);
     setAuthError(null);
     setAuthMessage(null);
     const { error } = await supabase.auth.signInWithOAuth({
@@ -211,16 +235,16 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
         redirectTo: `${window.location.origin}/manage-plan`,
       },
     });
-    if (error) {
+    if (error && mountedRef.current) {
       setAuthError(error.message);
-      setAuthBusy(false);
+      setGoogleBusy(false);
     }
   };
 
   const handleEmailSignIn = async (e: FormEvent) => {
     e.preventDefault();
     if (!supabase) return;
-    setAuthBusy(true);
+    setEmailBusy(true);
     setAuthError(null);
     setAuthMessage(null);
 
@@ -231,7 +255,9 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
           options: { emailRedirectTo: `${window.location.origin}/manage-plan` },
         });
         if (error) throw error;
-        setAuthMessage(`Sign-in link sent to ${email.trim()}. Check your inbox to continue.`);
+        if (mountedRef.current) {
+          setAuthMessage(`Sign-in link sent to ${email.trim()}. Check your inbox to continue.`);
+        }
       } else {
         const { error } = await supabase.auth.signInWithPassword({
           email: email.trim(),
@@ -240,9 +266,13 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
         if (error) throw error;
       }
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Sign-in failed. Please try again.');
+      if (mountedRef.current) {
+        setAuthError(err instanceof Error ? err.message : 'Sign-in failed. Please try again.');
+      }
     } finally {
-      setAuthBusy(false);
+      if (mountedRef.current) {
+        setEmailBusy(false);
+      }
     }
   };
 
@@ -250,9 +280,17 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
     if (!supabase) return;
     await supabase.auth.signOut();
     lastLoadedUserRef.current = null;
-    setCheckoutSuccess(null);
-    setCheckoutError(null);
-    setSubscriptionLoadError(null);
+    if (mountedRef.current) {
+      setCheckoutSuccess(null);
+      setCheckoutError(null);
+      setSubscriptionLoadError(null);
+    }
+  };
+
+  const toggleAuthMode = (nextMode: 'password' | 'magic') => {
+    setAuthMode(nextMode);
+    setAuthError(null);
+    setAuthMessage(null);
   };
 
   const selectedShop = shops.find((s) => s.id === selectedShopId) ?? null;
@@ -277,11 +315,32 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
       return;
     }
 
+    if (checkoutInFlightRef.current) return;
+    checkoutInFlightRef.current = true;
     setCheckoutBusyCode(pass.code);
     setCheckoutError(null);
     setCheckoutSuccess(null);
 
+    const releaseLock = () => {
+      checkoutInFlightRef.current = false;
+      if (mountedRef.current) {
+        setCheckoutBusyCode(null);
+      }
+    };
+
     try {
+      // Preflight refresh if the access token is expired or about to expire
+      const expiresAtMs = (session.expires_at ?? 0) * 1000;
+      if (!expiresAtMs || expiresAtMs - Date.now() < 60_000) {
+        const { data: refreshed, error: refreshErr } = await client.auth.refreshSession();
+        if (refreshErr || !refreshed.session) {
+          throw new Error('Your sign-in session expired. Please sign out and sign in again.');
+        }
+        if (mountedRef.current) {
+          setSession(refreshed.session);
+        }
+      }
+
       const { data: orderData, error: createErr } = await client.functions.invoke(
         'create-razorpay-subscription',
         {
@@ -294,13 +353,13 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
 
       if (createErr || !orderData?.order_id || !orderData?.key_id) {
         throw new Error(
-          orderData?.error || createErr?.message || 'Could not start Razorpay checkout.'
+          orderData?.error || createErr?.message || 'Could not start online checkout.'
         );
       }
 
       const loaded = await loadRazorpayCheckout();
       if (!loaded || !window.Razorpay) {
-        throw new Error('Could not load Razorpay Checkout. Please check your internet connection.');
+        throw new Error('Could not load secure checkout. Please check your internet connection.');
       }
 
       const rzp = new window.Razorpay({
@@ -314,7 +373,7 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
           email: session.user.email ?? undefined,
         },
         theme: {
-          color: '#057A55',
+          color: '#1F4E3D',
         },
         handler: async (response) => {
           const paymentRef = response.razorpay_payment_id;
@@ -340,34 +399,52 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
             }
 
             const newEnd = verifyData?.subscription?.current_period_end ?? null;
-            setCheckoutSuccess(
-              `${pass.tierName} (${pass.label}) is now active for ${selectedShop.name} until ${formatDate(
-                newEnd
-              )}. Open KiranaTap on your phone to sync automatically.`
-            );
+            if (mountedRef.current) {
+              setCheckoutSuccess(
+                `${pass.tierName} (${pass.label}) is now active for ${selectedShop.name} until ${formatDate(
+                  newEnd
+                )}. Open KiranaTap on your phone to sync automatically.`
+              );
+            }
             await loadOwnedShops(session.user.id, true);
           } catch (vErr) {
             const msg = vErr instanceof Error ? vErr.message : 'Payment verification failed.';
-            setCheckoutError(
-              msg.includes(paymentRef)
-                ? msg
-                : `${msg} (Payment ID: ${paymentRef} — email ${SITE.supportEmail} if your pass does not activate.)`
-            );
+            if (mountedRef.current) {
+              setCheckoutError(
+                msg.includes(paymentRef)
+                  ? msg
+                  : `${msg} (Payment ID: ${paymentRef} — email ${SITE.supportEmail} if your plan does not activate.)`
+              );
+            }
           } finally {
-            setCheckoutBusyCode(null);
+            releaseLock();
           }
         },
         modal: {
           ondismiss: () => {
-            setCheckoutBusyCode(null);
+            releaseLock();
           },
         },
       });
 
+      rzp.on('payment.failed', (failedResp) => {
+        const desc = failedResp?.error?.description;
+        if (mountedRef.current) {
+          setCheckoutError(
+            desc
+              ? `Payment did not complete: ${desc}`
+              : 'Payment did not complete. No plan was activated—please try again.'
+          );
+        }
+        releaseLock();
+      });
+
       rzp.open();
     } catch (err) {
-      setCheckoutError(err instanceof Error ? err.message : 'Checkout could not be started.');
-      setCheckoutBusyCode(null);
+      if (mountedRef.current) {
+        setCheckoutError(err instanceof Error ? err.message : 'Checkout could not be started.');
+      }
+      releaseLock();
     }
   };
 
@@ -392,7 +469,7 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
             </h1>
             <p className="mt-2 max-w-2xl text-base text-muted">
               Sign in with your KiranaTap shop owner account to check your expiry date, upgrade
-              from Solo Pro to Family Pro, or renew early via Razorpay UPI.
+              from Solo Pro to Family Pro, or renew early online.
             </p>
           </div>
           {session && (
@@ -460,11 +537,11 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
 
               <button
                 type="button"
-                disabled={!isSupabaseConfigured || authBusy}
+                disabled={!isSupabaseConfigured || googleBusy}
                 onClick={handleGoogleSignIn}
                 className="mt-6 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full bg-emerald-deep px-5 text-sm font-bold text-white transition-colors hover:bg-emerald-hover disabled:cursor-not-allowed disabled:opacity-55"
               >
-                {authBusy ? (
+                {googleBusy ? (
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                 ) : (
                   <span>Continue with Google</span>
@@ -502,7 +579,7 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
                       </label>
                       <button
                         type="button"
-                        onClick={() => setAuthMode('magic')}
+                        onClick={() => toggleAuthMode('magic')}
                         className="text-xs font-bold text-emerald-deep hover:underline"
                       >
                         Forgot password? Use email link
@@ -524,16 +601,19 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <button
                     type="submit"
-                    disabled={!isSupabaseConfigured || authBusy}
-                    className="inline-flex min-h-[46px] items-center justify-center rounded-full border border-ink bg-ink px-6 text-sm font-bold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                    disabled={!isSupabaseConfigured || emailBusy}
+                    className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-full border border-ink bg-ink px-6 text-sm font-bold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                   >
+                    {emailBusy ? (
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    ) : null}
                     {authMode === 'magic' ? 'Send one-click sign-in link' : 'Sign in'}
                   </button>
 
                   {authMode === 'magic' && (
                     <button
                       type="button"
-                      onClick={() => setAuthMode('password')}
+                      onClick={() => toggleAuthMode('password')}
                       className="min-h-[44px] text-xs font-bold text-emerald-deep hover:underline"
                     >
                       Sign in with password instead
@@ -591,8 +671,8 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
                       aria-hidden="true"
                     />
                     <span>
-                      <strong>Instant Android sync:</strong> Payment is verified server-side via
-                      Razorpay and updates your Android app on its next sync.
+                      <strong>Instant Android sync:</strong> Payment is verified automatically and
+                      updates your Android app on its next sync.
                     </span>
                   </li>
                 </ul>
@@ -604,8 +684,7 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
                   aria-hidden="true"
                 />
                 <span>
-                  One-time prepaid UPI checkout via Razorpay. Zero automatic bank debits (no
-                  AutoPay).
+                  Secure one-time checkout. No automatic bank debits (no AutoPay).
                 </span>
               </div>
             </div>
@@ -685,6 +764,7 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
                                 setSelectedShopId(e.target.value);
                                 setCheckoutSuccess(null);
                                 setCheckoutError(null);
+                                setSubscriptionLoadError(null);
                               }}
                               className="mt-0.5 min-h-[40px] rounded-lg border border-outline bg-canvas px-2.5 text-base font-extrabold text-ink"
                             >
@@ -891,12 +971,12 @@ export function ManagePlanPage({ onNavigate }: ManagePlanPageProps) {
                             {busy ? (
                               <>
                                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                                Opening Razorpay...
+                                Opening payment...
                               </>
                             ) : blockedDowngrade ? (
                               <span>Available after Family Pro expires</span>
                             ) : (
-                              <span>Pay {pass.priceFormatted} via Razorpay UPI</span>
+                              <span>Pay {pass.priceFormatted}</span>
                             )}
                           </button>
                         </div>

@@ -914,54 +914,107 @@ def normalize_pack(p: str) -> str:
     return re.sub(r"\s+", "", p)
 
 
+STOP_WORDS = {"the", "and", "with", "of", "for", "pack", "in"}
+
+FLAVOR_VARIANT_WORDS = {
+    "chocolate", "choco", "vanilla", "strawberry", "mango", "orange", "lemon", "lime",
+    "mint", "pudina", "masala", "salted", "unsalted", "spicy", "hot", "sweet", "sour",
+    "cheese", "butter", "cream", "creamy", "garlic", "onion", "tomato", "chilli", "chili",
+    "pepper", "ginger", "elaichi", "cardamom", "kesar", "saffron", "badam", "almond",
+    "cashew", "kaju", "pista", "pistachio", "honey", "caramel", "coffee", "tea", "rose",
+    "coconut", "pineapple", "apple", "grape", "berry", "blueberry", "raspberry", "banana",
+    "peach", "cola", "jeera", "cumin", "curry", "tangy", "classic", "original", "gold",
+    "lite", "light", "diet", "zero", "sugarfree", "dark", "milk", "white", "black",
+    "red", "green", "yellow", "pink", "brown", "blue", "herbal", "neem", "aloe", "tulsi",
+    "turmeric", "haldi", "sandal", "jasmine", "lavender", "charcoal", "fresh", "cool",
+    "active", "advance", "advanced", "pro", "plus", "extra", "super", "premium", "royal",
+    "special", "veg", "nonveg", "chicken", "mutton", "egg", "fish", "prawn", "beef",
+    "schezwan", "tandoori", "biryani", "pav", "bhaji", "sambar", "rasam", "chana", "rajma",
+    "multigrain", "brown", "whole", "roasted", "fried", "baked", "crunchy", "crispy",
+    "puff", "puffed", "instant", "ready", "raw", "organic", "natural", "pure",
+    "kashmiri", "punjabi", "south", "indian", "desi", "spicy", "mild", "strong",
+}
+
+
 def load_barcode_index(conn: sqlite3.Connection) -> dict:
     """Build a lookup index of verified barcodes from existing Tier-2 DB."""
     cur = conn.cursor()
     rows = cur.execute(
         """
-        SELECT barcode, barcode_verified, brand, product_name, pack_size
+        SELECT id, barcode, barcode_verified, brand, product_name, pack_size
         FROM global_catalog
-        WHERE barcode IS NOT NULL AND barcode != '' AND length(barcode) IN (8, 12, 13)
+        WHERE barcode IS NOT NULL AND TRIM(barcode) != '' AND length(TRIM(barcode)) IN (8, 12, 13)
         ORDER BY barcode_verified DESC, id ASC
         """
     ).fetchall()
     by_brand = {}
-    for bc, bc_ver, brand, pname, psize in rows:
+    for row_id, bc, bc_ver, brand, pname, psize in rows:
         bkey = normalize_token_str(brand)
         if not bkey:
             continue
-        by_brand.setdefault(bkey, []).append((bc, bc_ver, normalize_token_str(pname), normalize_pack(psize)))
+        by_brand.setdefault(bkey, []).append(
+            (row_id, bc.strip(), bc_ver, normalize_token_str(pname), normalize_pack(psize))
+        )
     return by_brand
 
 
-def find_matching_barcode(by_brand: dict, brand: str, product_name: str, pack_size: str):
+def find_matching_barcode(
+    by_brand: dict,
+    brand: str,
+    product_name: str,
+    pack_size: str,
+    excluded_barcodes: set | None = None,
+):
     bkey = normalize_token_str(brand)
     candidates = by_brand.get(bkey)
     if not candidates:
-        return None, 0
-    target_tokens = set(normalize_token_str(product_name).split()) - {"the", "and", "with", "of", "for", "pack", "in"}
+        return None, 0, None
+
+    target_tokens = set(normalize_token_str(product_name).split()) - STOP_WORDS
     target_pack = normalize_pack(pack_size)
+    if not target_tokens or not target_pack:
+        return None, 0, None
+
+    target_variants = target_tokens & FLAVOR_VARIANT_WORDS
     best = None
-    best_score = 0
-    for bc, bc_ver, cname, cpack in candidates:
-        ctokens = set(cname.split())
-        overlap = len(target_tokens & ctokens)
-        if overlap < 2:
+    best_score = -1.0
+
+    for row_id, bc, bc_ver, cname, cpack in candidates:
+        if excluded_barcodes and bc in excluded_barcodes:
             continue
-        pack_match = target_pack and (cpack == target_pack or (len(target_pack) >= 3 and target_pack in cname.replace(" ", "")))
-        if not pack_match:
+        # Require exact normalized pack size
+        if not cpack or cpack != target_pack:
             continue
-        score = overlap * 10 + (5 if bc_ver else 0) + (8 if cpack == target_pack else 0)
+
+        ctokens = set(cname.split()) - STOP_WORDS
+        if not ctokens:
+            continue
+
+        # Require zero conflicting flavor/variant words
+        cvariants = ctokens & FLAVOR_VARIANT_WORDS
+        if (target_variants ^ cvariants):
+            continue
+
+        union = target_tokens | ctokens
+        if not union:
+            continue
+        jaccard = len(target_tokens & ctokens) / len(union)
+        if jaccard < 0.85:
+            continue
+
+        score = jaccard * 100.0 + (5.0 if bc_ver else 0.0)
         if score > best_score:
             best_score = score
-            best = (bc, bc_ver)
-    return best if best else (None, 0)
+            best = (bc, bc_ver, row_id)
+
+    return best if best else (None, 0, None)
 
 
-def generate_curated_rows(by_brand: dict):
+def generate_curated_rows(by_brand: dict, existing_barcodes: set | None = None):
     rows = []
     seen_keys = set()
     linked_barcodes = set()
+    superseded_tier2_ids = set()
     barcode_matches = 0
 
     for family in PACKED_FAMILIES + EXTRA_PACKED:
@@ -978,10 +1031,17 @@ def generate_curated_rows(by_brand: dict):
             mrp_paise = int(round(mrp_rs * 100))
             cost_paise = int(round(mrp_paise * (1.0 - margin_pct / 100.0)))
 
-            bc, bc_ver = find_matching_barcode(by_brand, brand, base_name, pack_size)
+            bc, bc_ver, tier2_id = find_matching_barcode(
+                by_brand, brand, base_name, pack_size, excluded_barcodes=linked_barcodes
+            )
             if bc and bc not in linked_barcodes:
-                linked_barcodes.add(bc)
-                barcode_matches += 1
+                if existing_barcodes and bc in existing_barcodes and tier2_id is None:
+                    bc, bc_ver = None, 0
+                else:
+                    linked_barcodes.add(bc)
+                    if tier2_id is not None:
+                        superseded_tier2_ids.add(tier2_id)
+                    barcode_matches += 1
             else:
                 bc, bc_ver = None, 0
 
@@ -1038,7 +1098,7 @@ def generate_curated_rows(by_brand: dict):
             "KIRANA_CORE_LOOSE",
         ))
 
-    return rows, barcode_matches
+    return rows, barcode_matches, superseded_tier2_ids
 
 
 def main():
@@ -1053,9 +1113,27 @@ def main():
     conn = sqlite3.connect(WORK_DB)
     cur = conn.cursor()
 
+    # Standardize empty barcodes to NULL before indexing
+    cur.execute("UPDATE global_catalog SET barcode = NULL WHERE barcode IS NOT NULL AND TRIM(barcode) = ''")
+
+    existing_barcodes = {
+        r[0].strip()
+        for r in cur.execute("SELECT barcode FROM global_catalog WHERE barcode IS NOT NULL")
+        if r[0] and r[0].strip()
+    }
+
     # Build barcode index from existing Tier-2 rows
     by_brand = load_barcode_index(conn)
-    curated_rows, barcode_matches = generate_curated_rows(by_brand)
+    curated_rows, barcode_matches, superseded_tier2_ids = generate_curated_rows(
+        by_brand, existing_barcodes=existing_barcodes
+    )
+
+    # Clear barcodes on superseded Tier-2 rows so no duplicate barcode remains
+    if superseded_tier2_ids:
+        cur.executemany(
+            "UPDATE global_catalog SET barcode = NULL, barcode_verified = 0 WHERE id = ?",
+            [(tid,) for tid in superseded_tier2_ids],
+        )
 
     # Remove old loose & any previous KIRANA_CORE_* rows (keep all Tier-2 barcode rows intact!)
     cur.execute(
@@ -1077,13 +1155,20 @@ def main():
         curated_rows,
     )
 
-    # Ensure helpful indexes exist for fast Tier-1 search & barcode lookup
+    # Ensure helpful non-duplicate indexes exist for fast Tier-1 search & barcode lookup
+    cur.execute("DROP INDEX IF EXISTS idx_gc_barcode")
+    cur.execute("DROP INDEX IF EXISTS idx_gc_item_type")
+    cur.execute("DROP INDEX IF EXISTS idx_global_catalog_barcode")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_gc_source ON global_catalog (source)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_gc_barcode ON global_catalog (barcode)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_gc_item_type ON global_catalog (item_type)")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_global_catalog_item_type ON global_catalog (item_type)")
+    cur.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_global_catalog_barcode_unique "
+        "ON global_catalog (barcode) WHERE barcode IS NOT NULL"
+    )
 
     conn.commit()
     cur.execute("VACUUM")
+    cur.execute("ANALYZE")
     conn.close()
 
     # Validate the rebuilt DB
@@ -1095,15 +1180,22 @@ def main():
     tier2 = total - packed_core - loose_core
     bad_pack = vcur.execute("SELECT COUNT(*) FROM global_catalog WHERE source = 'KIRANA_CORE_PACKED' AND (pack_size IS NULL OR pack_size = '' OR mrp_paise IS NULL OR mrp_paise <= 0)").fetchone()[0]
     bad_loose = vcur.execute("SELECT COUNT(*) FROM global_catalog WHERE source = 'KIRANA_CORE_LOOSE' AND (mrp_paise IS NOT NULL OR selling_price_paise IS NOT NULL)").fetchone()[0]
+    dup_barcodes = vcur.execute(
+        "SELECT COUNT(*) FROM (SELECT barcode FROM global_catalog WHERE barcode IS NOT NULL GROUP BY barcode HAVING COUNT(*) > 1)"
+    ).fetchone()[0]
     cats = vcur.execute("SELECT category, COUNT(*) FROM global_catalog WHERE source LIKE 'KIRANA_CORE_%' GROUP BY category ORDER BY COUNT(*) DESC").fetchall()
     vconn.close()
 
     assert bad_pack == 0, f"Found {bad_pack} invalid packed core rows!"
     assert bad_loose == 0, f"Found {bad_loose} loose core rows with non-null prices!"
+    assert dup_barcodes == 0, f"Found {dup_barcodes} duplicate barcodes!"
 
-    # Write gzipped asset
-    with open(WORK_DB, "rb") as f_in, gzip.open(ASSET_GZ, "wb", compresslevel=9) as f_out:
-        shutil.copyfileobj(f_in, f_out)
+    # Write deterministic gzipped asset
+    tmp_gz = str(ASSET_GZ) + ".tmp"
+    with open(WORK_DB, "rb") as f_in, open(tmp_gz, "wb") as fout:
+        with gzip.GzipFile(filename="", mode="wb", fileobj=fout, mtime=0, compresslevel=9) as f_out:
+            shutil.copyfileobj(f_in, f_out)
+    os.replace(tmp_gz, ASSET_GZ)
 
     print(f"Built Kirana Catalog V2 -> {ASSET_GZ} ({ASSET_GZ.stat().st_size / 1024 / 1024:.2f} MB)")
     print(f"  Total rows:         {total}")

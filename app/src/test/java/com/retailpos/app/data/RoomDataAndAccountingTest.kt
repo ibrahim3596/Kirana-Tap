@@ -335,7 +335,7 @@ class RoomDataAndAccountingTest {
         assertEquals("merchant@upi", db.syncStateMap["shop_upi_vpa"])
         assertEquals("dev-uuid-123", db.syncStateMap[SyncOutboxWriter.STATE_DEVICE_ID])
         assertEquals("shop-uuid-456", db.syncStateMap[SyncOutboxWriter.STATE_LINKED_SHOP_ID])
-        assertEquals(null, db.syncStateMap["last_pull_products"])
+        assertEquals("99999", db.syncStateMap["last_pull_products"])
 
         // When the backup itself carries a shopUpiVpa, restore it instead of keeping the old value.
         val withBackupVpa = snapshot.copy(

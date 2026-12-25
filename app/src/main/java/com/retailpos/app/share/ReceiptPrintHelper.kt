@@ -212,13 +212,12 @@ object ReceiptPrintHelper {
             extras: Bundle?,
         ) {
             pdfDocument?.close()
-            pdfDocument = PrintedPdfDocument(context, newAttributes)
+            pdfDocument = null
             if (cancellationSignal?.isCanceled == true) {
-                pdfDocument?.close()
-                pdfDocument = null
                 callback.onLayoutCancelled()
                 return
             }
+            pdfDocument = PrintedPdfDocument(context, newAttributes)
             val pageWidthPt = ((newAttributes.mediaSize?.widthMils ?: 8267) * 72f) / 1000f
             val pageHeightPt = ((newAttributes.mediaSize?.heightMils ?: 11692) * 72f) / 1000f
             paginatedPages = buildPaginatedOps(pageWidthPt, pageHeightPt)
@@ -227,6 +226,13 @@ object ReceiptPrintHelper {
                 .setPageCount(paginatedPages.size)
                 .build()
             callback.onLayoutFinished(info, true)
+        }
+
+        private fun isPageInRange(pageIndex: Int, ranges: Array<out PageRange>): Boolean {
+            if (ranges.isEmpty()) return true
+            return ranges.any { range ->
+                range == PageRange.ALL_PAGES || (pageIndex >= range.start && pageIndex <= range.end)
+            }
         }
 
         override fun onWrite(
@@ -239,29 +245,40 @@ object ReceiptPrintHelper {
                 callback.onWriteFailed("Print document unavailable")
                 return
             }
-            for (pageIndex in paginatedPages.indices) {
-                if (cancellationSignal?.isCanceled == true) {
-                    doc.close()
-                    pdfDocument = null
-                    callback.onWriteCancelled()
-                    return
-                }
-                val page = doc.startPage(pageIndex)
-                drawReceiptPage(page, pageIndex)
-                doc.finishPage(page)
-            }
-
             try {
+                val writtenRanges = mutableListOf<PageRange>()
+                for (pageIndex in paginatedPages.indices) {
+                    if (!isPageInRange(pageIndex, pages)) continue
+                    if (cancellationSignal?.isCanceled == true) {
+                        callback.onWriteCancelled()
+                        return
+                    }
+                    val page = doc.startPage(pageIndex)
+                    drawReceiptPage(page, pageIndex)
+                    doc.finishPage(page)
+                    writtenRanges += PageRange(pageIndex, pageIndex)
+                }
+
                 FileOutputStream(destination.fileDescriptor).use { out ->
                     doc.writeTo(out)
                 }
-                callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
+                callback.onWriteFinished(
+                    if (writtenRanges.isEmpty()) arrayOf(PageRange.ALL_PAGES) else writtenRanges.toTypedArray()
+                )
             } catch (e: IOException) {
                 callback.onWriteFailed(e.message ?: "Failed to write PDF receipt")
+            } catch (e: RuntimeException) {
+                callback.onWriteFailed(e.message ?: "Failed to render PDF receipt")
             } finally {
                 doc.close()
                 pdfDocument = null
             }
+        }
+
+        override fun onFinish() {
+            pdfDocument?.close()
+            pdfDocument = null
+            super.onFinish()
         }
 
         private fun drawReceiptPage(page: PdfDocument.Page, pageIndex: Int) {

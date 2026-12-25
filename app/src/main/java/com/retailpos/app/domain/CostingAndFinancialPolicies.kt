@@ -107,7 +107,7 @@ object RetailCosting {
         returnedQuantity: Double,
         refundPaise: Long
     ): Long {
-        if (originalLine == null || !originalLine.costKnown) return 0L
+        if (originalLine == null || !originalLine.costKnown || !returnedQuantity.isFinite() || returnedQuantity <= 0.0) return 0L
         return refundPaise - RetailMoney.lineTotalPaise(originalLine.unitCostPaise, returnedQuantity)
     }
 }

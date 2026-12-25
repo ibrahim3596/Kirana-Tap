@@ -69,7 +69,7 @@ class TrialReminderWorker(
         )
 
         val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle(milestone.title)
             .setContentText(milestone.body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(milestone.body))
@@ -79,8 +79,11 @@ class TrialReminderWorker(
             .build()
 
         runCatching {
-            NotificationManagerCompat.from(applicationContext).notify(NOTIFICATION_ID, notification)
-            prefs.edit().putBoolean(milestone.prefKey, true).apply()
+            val nm = NotificationManagerCompat.from(applicationContext)
+            if (nm.areNotificationsEnabled()) {
+                nm.notify(NOTIFICATION_ID, notification)
+                prefs.edit().putBoolean(milestone.prefKey, true).apply()
+            }
         }
         return Result.success()
     }
@@ -98,18 +101,18 @@ class TrialReminderWorker(
         softExpiredFirstMs: Long,
     ): ReminderMilestone? = when (eval.state) {
         EntitlementState.Active -> null
-        EntitlementState.Trial -> when (eval.trialDayNumber) {
-            12 -> ReminderMilestone(
-                key = "trial_day_12",
-                prefKey = "notified_trial_day_12",
-                title = "3 days left in trial",
-                body = "Activate Solo Pro (₹99/30d) or Family Pro (₹199/30d) to keep exports and cloud sync active. No auto-debit.",
-            )
-            15 -> ReminderMilestone(
+        EntitlementState.Trial -> when {
+            eval.daysRemaining <= 0 || (eval.trialDayNumber ?: 0) >= 15 -> ReminderMilestone(
                 key = "trial_day_15",
                 prefKey = "notified_trial_day_15",
                 title = "Trial ends today",
                 body = "Your 15-day KiranaTap free trial ends today. Choose a prepaid UPI pass anytime with no auto-debit.",
+            )
+            eval.daysRemaining <= 3 || (eval.trialDayNumber ?: 0) >= 12 -> ReminderMilestone(
+                key = "trial_day_12",
+                prefKey = "notified_trial_day_12",
+                title = "3 days left in trial",
+                body = "Activate Solo Pro (₹99/30d) or Family Pro (₹199/30d) to keep exports and cloud sync active. No auto-debit.",
             )
             else -> null
         }

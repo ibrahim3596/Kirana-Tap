@@ -30,7 +30,7 @@ data class BackupShopProfile(
     val selectedLanguage: String,
     val joiningCode: String? = null,
     val joinedShopCode: String? = null,
-    val trialDaysRemaining: Int = 30,
+    val trialDaysRemaining: Int = 15,
     val nextBillSeq: Long = 1001L,
     val lastReceiptId: String? = null,
     val shopUpiVpa: String = ""
@@ -215,9 +215,12 @@ object BackupCryptoCodec {
         val iv = ByteArray(IV_BYTES).also { random.nextBytes(it) }
         val key = deriveAesKey(passphrase, salt, testIterationsOverride ?: PBKDF2_ITERATIONS_V2)
         val payloadBytes = json.encodeToString(BackupSnapshot.serializer(), snapshot).encodeToByteArray()
+        val header = buildHeader(magicV2, snapshot.schemaVersion, salt, iv)
+        require(header.size + payloadBytes.size + (GCM_TAG_BITS / 8) <= MAX_BACKUP_BYTES) {
+            "Backup file is too large to export safely."
+        }
 
         val cipher = Cipher.getInstance(CIPHER_ALGORITHM)
-        val header = buildHeader(magicV2, snapshot.schemaVersion, salt, iv)
         cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
         cipher.updateAAD(header)
         val ciphertext = cipher.doFinal(payloadBytes)
@@ -281,8 +284,22 @@ object BackupCryptoCodec {
         val productIds = snapshot.products.mapTo(HashSet()) { it.id }
         val customerIds = snapshot.customers.mapTo(HashSet()) { it.id }
         val billIds = snapshot.bills.mapTo(HashSet()) { it.id }
-        if (snapshot.products.any { !it.stock.isFinite() || it.stock < 0.0 || it.sellingPricePaise < 0L }) {
+        if (snapshot.products.any {
+                !it.stock.isFinite() || (!it.isLoose && it.stock < 0.0) ||
+                    it.sellingPricePaise < 0L || it.unitCostPaise < 0L ||
+                    (it.mrpPaise != null && it.mrpPaise < 0L)
+            }
+        ) {
             throw BackupFormatException("Backup contains invalid negative or non-finite product values.")
+        }
+        if (snapshot.bills.any { it.discountPaise < 0L }) {
+            throw BackupFormatException("Backup bills contain negative discounts.")
+        }
+        if (snapshot.expenses.any { it.amountPaise < 0L }) {
+            throw BackupFormatException("Backup expenses contain negative amounts.")
+        }
+        if (snapshot.cartDiscountPaise < 0L) {
+            throw BackupFormatException("Backup cart discount cannot be negative.")
         }
         if (snapshot.barcodes.any { it.productId !in productIds }) {
             throw BackupFormatException("Backup barcode index references missing products.")
@@ -335,10 +352,12 @@ object BackupCryptoCodec {
 
     private fun deriveAesKey(passphrase: String, salt: ByteArray, iterations: Int): SecretKeySpec {
         val spec = PBEKeySpec(passphrase.toCharArray(), salt, iterations, AES_KEY_BITS)
+        var encoded: ByteArray? = null
         return try {
-            val encoded = SecretKeyFactory.getInstance(KDF_ALGORITHM).generateSecret(spec).encoded
+            encoded = SecretKeyFactory.getInstance(KDF_ALGORITHM).generateSecret(spec).encoded
             SecretKeySpec(encoded, "AES")
         } finally {
+            encoded?.fill(0)
             spec.clearPassword()
         }
     }

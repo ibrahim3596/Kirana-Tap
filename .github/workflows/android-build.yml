@@ -46,6 +46,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Assemble debug APK
+        if: matrix.screen == 'standard'
         run: ./gradlew --no-daemon :app:assembleDebug
 
       - name: Assemble release APK (R8 smoke check)
@@ -53,9 +54,11 @@ jobs:
         run: ./gradlew --no-daemon :app:assembleRelease -PallowEmptySupabase=true
 
       - name: Run JVM unit tests
+        if: matrix.screen == 'standard'
         run: ./gradlew --no-daemon :app:testDebugUnitTest
 
       - name: Run lint
+        if: matrix.screen == 'standard'
         run: ./gradlew --no-daemon :app:lintDebug
 
       - name: Compile Compose UI test sources
@@ -102,3 +105,27 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
+
+  website-check:
+    name: Website build check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: website
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build website
+        run: npm run build

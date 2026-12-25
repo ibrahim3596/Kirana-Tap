@@ -41,10 +41,19 @@ export interface RazorpayOptions {
   };
 }
 
+export interface RazorpayFailedResponse {
+  error?: {
+    code?: string;
+    description?: string;
+    reason?: string;
+  };
+}
+
 declare global {
   interface Window {
     Razorpay?: new (options: RazorpayOptions) => {
       open: () => void;
+      on: (event: 'payment.failed', handler: (response: RazorpayFailedResponse) => void) => void;
     };
   }
 }

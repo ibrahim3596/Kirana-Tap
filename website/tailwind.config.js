@@ -14,7 +14,6 @@ export default {
         emerald: {
           deep: '#1F4E3D',
           hover: '#173B2E',
-          bright: '#2B6650',
           tint: '#D6E6D9',
           ink: '#163A2D',
         },

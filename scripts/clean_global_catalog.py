@@ -9,6 +9,7 @@ Idempotent: safe to re-run directly on the existing .sqlite.gz asset.
 from __future__ import annotations
 
 import gzip
+import html
 import os
 import re
 import sqlite3
@@ -31,6 +32,11 @@ SMALL_WORDS = {"of", "and", "in", "for", "with", "to", "by", "on", "at", "a", "a
 
 IMPERIAL_PACK_RE = re.compile(r"(?:\bfl\.?[\s_]*oz\b|\boz\b|\blbs?\b|\bpounds?\b)", re.I)
 IMPERIAL_NAME_RE = re.compile(r"\b\d+(?:\.\d+)?\s*(?:fl\.?\s*oz|oz|lbs?)\b", re.I)
+OCR_BOILERPLATE_RE = re.compile(
+    r"use by|best before|toll free|fssai|mrp rs|exp\.?\s*date|\[removed\]", re.I
+)
+DUMMY_BARCODE_RE = re.compile(r"^123456789")
+MAX_PRODUCT_NAME_LEN = 100
 BOGUS_PACK_SET = {
     "0", "0 g", "0g", "0 ml", "0ml", "0 kg", "0kg", "0 l", "0l", "0 pc", "0 pcs",
     "unknown", "n/a", "na", "none", "null", "-", "--", ".", "?",
@@ -222,7 +228,7 @@ def is_erratic_or_lower(name: str) -> bool:
 def clean_product_name(raw: str | None) -> str:
     if not raw:
         return ""
-    name = raw.strip()
+    name = html.unescape(raw).strip()
     name = TRAILING_PAREN_COUNT_RE.sub("", name)
     name = WHITESPACE_RE.sub(" ", name).strip()
     if is_erratic_or_lower(name):
@@ -310,6 +316,7 @@ def main() -> None:
         print(f"Input rows: {len(orig_rows)} (gz size: {orig_size:,} bytes)")
 
         removed_imperial = 0
+        removed_junk = 0
         cleared_bogus_pack = 0
         cleaned_names = 0
         reclassified = 0
@@ -330,7 +337,13 @@ def main() -> None:
                 continue
 
             pack_str = (raw_pack or "").strip()
-            name_str = (raw_name or "").strip()
+            name_str = html.unescape((raw_name or "")).strip()
+            barcode_clean = (barcode or "").strip() or None
+
+            # Filter dummy test barcodes (123456789*)
+            if barcode_clean and DUMMY_BARCODE_RE.match(barcode_clean):
+                removed_junk += 1
+                continue
 
             # Remove foreign imperial pack rows
             if (pack_str and IMPERIAL_PACK_RE.search(pack_str)) or (
@@ -347,15 +360,28 @@ def main() -> None:
             if pack_str and not pack_clean:
                 cleared_bogus_pack += 1
 
-            # Clean product name
+            # Clean product name (also runs html.unescape)
             name_clean = clean_product_name(name_str)
             if not name_clean:
+                removed_junk += 1
                 continue
+
+            # Filter junk product names
+            name_trimmed = name_clean.strip()
+            if (
+                name_trimmed.isdigit()
+                or len(name_trimmed) <= 2
+                or len(name_trimmed) > MAX_PRODUCT_NAME_LEN
+                or OCR_BOILERPLATE_RE.search(name_trimmed)
+            ):
+                removed_junk += 1
+                continue
+
             if name_clean != name_str:
                 cleaned_names += 1
 
-            # Clean brand whitespace
-            brand_clean = WHITESPACE_RE.sub(" ", (brand or "")).strip()
+            # Clean brand HTML entities & whitespace
+            brand_clean = WHITESPACE_RE.sub(" ", html.unescape((brand or ""))).strip()
 
             # Fix blatant category misclassifications
             cat_clean = fix_category(name_clean, category or "General Grocery & Kirana")
@@ -363,7 +389,7 @@ def main() -> None:
                 reclassified += 1
 
             cleaned_row = (
-                (barcode or "").strip(),
+                barcode_clean,
                 1 if barcode_verified else 0,
                 name_clean,
                 brand_clean,
@@ -398,7 +424,7 @@ def main() -> None:
             pack_label = f"Loose / {unit}"
             est_cost = int(round(mrp_paise * 0.85))
             loose_rows.append((
-                "",
+                None,
                 0,
                 name,
                 "Loose / Local",
@@ -460,7 +486,7 @@ def main() -> None:
             """,
             final_rows,
         )
-        dcur.execute("CREATE INDEX idx_global_catalog_barcode ON global_catalog(barcode) WHERE barcode != ''")
+        dcur.execute("CREATE INDEX idx_global_catalog_barcode ON global_catalog(barcode) WHERE barcode IS NOT NULL")
         dcur.execute("CREATE INDEX idx_global_catalog_name ON global_catalog(product_name)")
         dcur.execute("CREATE INDEX idx_global_catalog_brand ON global_catalog(brand)")
         dcur.execute("CREATE INDEX idx_global_catalog_category ON global_catalog(category)")
@@ -473,6 +499,7 @@ def main() -> None:
 
         # Quick sanity preview for "chana"
         print(f"Removed imperial rows:  {removed_imperial}")
+        print(f"Removed junk/OCR rows:  {removed_junk}")
         print(f"Cleared bogus pack:     {cleared_bogus_pack}")
         print(f"Cleaned product names:  {cleaned_names}")
         print(f"Reclassified rows:      {reclassified}")

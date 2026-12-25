@@ -22,9 +22,9 @@ import java.util.UUID
 class SyncOutboxWriter(
     private val db: RetailPosDatabase,
 ) {
-    fun deviceId(): String {
+    fun deviceId(): String = synchronized(DEVICE_ID_LOCK) {
         val syncDao = db.syncDao()
-        return syncDao.getState(STATE_DEVICE_ID) ?: UUID.randomUUID().toString().also { id ->
+        syncDao.getState(STATE_DEVICE_ID) ?: UUID.randomUUID().toString().also { id ->
             syncDao.putState(SyncStateEntity(STATE_DEVICE_ID, id))
         }
     }
@@ -103,7 +103,8 @@ class SyncOutboxWriter(
                 createdAtEpochMs = updatedAtMs,
             )
         )
-        if (product.barcode.isNotBlank()) {
+        db.syncDao().putState(SyncStateEntity("lww_products_${product.id}", updatedAtMs.toString()))
+        if (!product.archived && product.barcode.isNotBlank()) {
             enqueueProductBarcode(product.barcode, product.id, updatedAtMs)
         }
     }
@@ -123,7 +124,7 @@ class SyncOutboxWriter(
         }.toString()
         db.syncDao().enqueue(
             SyncOutboxEntity(
-                id = "pb_${barcode}_$productId",
+                id = "pb_$barcode",
                 entityType = "product_barcodes",
                 entityId = barcode,
                 operation = "UPSERT",
@@ -148,7 +149,7 @@ class SyncOutboxWriter(
         }.toString()
         db.syncDao().enqueue(
             SyncOutboxEntity(
-                id = "pb_del_${barcode}_$productId",
+                id = "pb_$barcode",
                 entityType = "product_barcodes",
                 entityId = barcode,
                 operation = "DELETE",
@@ -180,6 +181,7 @@ class SyncOutboxWriter(
                 createdAtEpochMs = updatedAtMs,
             )
         )
+        db.syncDao().putState(SyncStateEntity("lww_customers_${customer.id}", updatedAtMs.toString()))
     }
 
     fun enqueueSaleBill(
@@ -216,6 +218,7 @@ class SyncOutboxWriter(
                 createdAtEpochMs = updatedAtMs,
             )
         )
+        db.syncDao().putState(SyncStateEntity("lww_sale_bills_${bill.id}", updatedAtMs.toString()))
     }
 
     fun enqueueSaleBillLine(
@@ -379,8 +382,8 @@ class SyncOutboxWriter(
         db.productDao().getAllBarcodes().forEach { enqueueProductBarcode(it.barcode, it.productId, now) }
         db.customerDao().getAllCustomers().forEach { enqueueCustomer(it, now) }
         db.saleDao().getAllSalesWithLines().forEach { swl ->
-            enqueueSaleBill(swl.bill)
-            swl.lines.forEach { enqueueSaleBillLine(it, swl.bill.createdAtEpochMs) }
+            enqueueSaleBill(swl.bill, updatedAtMs = swl.bill.createdAtEpochMs)
+            swl.lines.forEach { enqueueSaleBillLine(it, swl.bill.createdAtEpochMs, updatedAtMs = swl.bill.createdAtEpochMs) }
         }
         db.productDao().getAllMovements().forEach { movement ->
             enqueueStockMovement(movement, costByProductId[movement.productId] ?: 0L)
@@ -397,6 +400,7 @@ class SyncOutboxWriter(
         SimpleDateFormat("hh:mm a", Locale.US).format(Date(epochMs))
 
     companion object {
+        private val DEVICE_ID_LOCK = Any()
         const val STATE_LINKED_SHOP_ID = "linked_shop_id"
         const val STATE_DEVICE_ID = "device_id"
         const val STATE_USER_ID = "signed_in_user_id"

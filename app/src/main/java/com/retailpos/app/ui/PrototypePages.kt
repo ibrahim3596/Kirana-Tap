@@ -101,6 +101,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.retailpos.app.camera.CaptureAccumulator
 import com.retailpos.app.camera.LiveBarcodeScannerCard
@@ -306,7 +307,11 @@ fun WelcomeAuthPage(
         if (!cloudConfigured && !store.isPrototypePreview) {
             Spacer(Modifier.height(6.dp))
             Text(
-                "Cloud sign-in is unavailable without Supabase keys; use Continue offline below.",
+                if (com.retailpos.app.BuildConfig.DEBUG) {
+                    "Cloud sign-in is unavailable without Supabase keys; use Continue offline below."
+                } else {
+                    "Cloud sign-in is currently unavailable; use Continue offline below."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -773,7 +778,7 @@ private fun rupeesToPaise(value: String): Long? =
 
 internal object SupportConfig {
     const val WHATSAPP_NUMBER = ""
-    const val SUPPORT_EMAIL = ""
+    const val SUPPORT_EMAIL = "support@kiranatap.com"
     const val PRIVACY_POLICY_URL = "https://kiranatap.com/privacy"
     const val TERMS_OF_SERVICE_URL = "https://kiranatap.com/terms"
 }
@@ -1014,7 +1019,11 @@ fun SettingsPage(
             }
             coordinator == null || cloudState == null || !cloudState.isConfigured -> {
                 noticeTitle = "Cloud not configured"
-                notice = "Configure Supabase URL and anon key to enable Razorpay subscription checkout."
+                notice = if (com.retailpos.app.BuildConfig.DEBUG) {
+                    "Configure Supabase URL and anon key to enable payment checkout."
+                } else {
+                    "Online checkout is currently unavailable. Please try again later."
+                }
             }
             cloudState.session == null || cloudState.linkedShop == null -> {
                 cloudBannerMessage = "Sign in and link your shop to activate your plan."
@@ -1081,11 +1090,11 @@ fun SettingsPage(
                                         )
                                     }.onFailure {
                                         noticeTitle = "Checkout link ready"
-                                        notice = "Open this Razorpay link to complete your subscription: ${checkout.shortUrl}"
+                                        notice = "Open this payment link to complete your pass: ${checkout.shortUrl}"
                                     }
                                 } else {
                                     noticeTitle = "Subscription checkout"
-                                    notice = "Unable to open Razorpay checkout on this device."
+                                    notice = "Unable to open checkout on this device."
                                 }
                             }
                             is com.retailpos.app.cloud.CloudResult.Error -> {
@@ -1162,7 +1171,7 @@ fun SettingsPage(
         isSignedIn && isLinked -> {
             val pending = cloudState?.pendingOutboxCount ?: 0
             val base = "Synced · $cloudIdentity"
-            if (pending > 0) "$base · $pending pending" else base
+            if (pending > 0) "$base · $pending changes waiting to sync" else base
         }
         isSignedIn -> "Signed in · Tap Cloud Sync to link shop"
         else -> "Offline mode · Sign in for family sync & backup"
@@ -1202,41 +1211,51 @@ fun SettingsPage(
             ) {
                 SecondaryAction("Edit shop", Modifier.weight(1f), onClick = onShopProfile)
                 if (isSignedIn && isLinked && coordinator != null) {
-                    Button(
-                        onClick = {
-                            if (isSyncing) return@Button
-                            isSyncing = true
-                            coroutineScope.launch {
-                                try {
-                                    when (val res = coordinator.syncNow()) {
-                                        is com.retailpos.app.cloud.CloudResult.Success -> {
-                                            store.refreshFromStore()
-                                            onNotify(res.value)
+                    if (!evaluation.canUseCloudSync && evaluation.state == com.retailpos.app.domain.EntitlementState.Active) {
+                        OutlinedButton(
+                            onClick = { activeSheet = SettingsSheet.Plan },
+                            modifier = Modifier.weight(1f).heightIn(min = RetailSpacing.actionHeight),
+                            shape = RoundedCornerShape(RetailRadii.field),
+                        ) {
+                            Text("Solo Pro · Local only", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                        }
+                    } else {
+                        Button(
+                            onClick = {
+                                if (isSyncing) return@Button
+                                isSyncing = true
+                                coroutineScope.launch {
+                                    try {
+                                        when (val res = coordinator.syncNow()) {
+                                            is com.retailpos.app.cloud.CloudResult.Success -> {
+                                                store.refreshFromStore()
+                                                onNotify(res.value)
+                                            }
+                                            is com.retailpos.app.cloud.CloudResult.Error -> {
+                                                noticeTitle = "Cloud sync"
+                                                notice = res.message
+                                            }
                                         }
-                                        is com.retailpos.app.cloud.CloudResult.Error -> {
-                                            noticeTitle = "Cloud sync"
-                                            notice = res.message
-                                        }
+                                    } finally {
+                                        isSyncing = false
                                     }
-                                } finally {
-                                    isSyncing = false
                                 }
+                            },
+                            enabled = !isSyncing,
+                            modifier = Modifier.weight(1f).heightIn(min = RetailSpacing.actionHeight),
+                            shape = RoundedCornerShape(RetailRadii.field),
+                        ) {
+                            if (isSyncing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text("Syncing…", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                            } else {
+                                Text("Sync now", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                             }
-                        },
-                        enabled = !isSyncing,
-                        modifier = Modifier.weight(1f).heightIn(min = RetailSpacing.actionHeight),
-                        shape = RoundedCornerShape(RetailRadii.field),
-                    ) {
-                        if (isSyncing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimary,
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text("Syncing…", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
-                        } else {
-                            Text("Sync now", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                         }
                     }
                 } else {
@@ -1603,7 +1622,7 @@ fun SettingsPage(
                                         CircularProgressIndicator(
                                             modifier = Modifier
                                                 .size(16.dp)
-                                                .semantics { contentDescription = "Opening Razorpay checkout" },
+                                                .semantics { contentDescription = "Opening payment checkout" },
                                             strokeWidth = 2.dp,
                                             color = MaterialTheme.colorScheme.onPrimary,
                                         )
@@ -1671,7 +1690,7 @@ fun SettingsPage(
                                         CircularProgressIndicator(
                                             modifier = Modifier
                                                 .size(16.dp)
-                                                .semantics { contentDescription = "Opening Razorpay checkout" },
+                                                .semantics { contentDescription = "Opening payment checkout" },
                                             strokeWidth = 2.dp,
                                         )
                                         Spacer(Modifier.width(8.dp))
@@ -1854,17 +1873,20 @@ fun SettingsPage(
                             onClick = {
                                 printerBusy = true
                                 coroutineScope.launch {
-                                    val payload = EscPosReceiptEncoder.encodeTestPrint(store.shopName, printerConfig.paperWidth)
-                                    val result = BluetoothThermalPrinterHelper.printBytes(context, printerConfig.address, payload)
-                                    printerBusy = false
-                                    noticeTitle = if (result.isSuccess) "Test print sent" else "Print failed"
-                                    notice = result.fold(
-                                        onSuccess = { "Test receipt sent to ${printerConfig.name}." },
-                                        onFailure = { err ->
-                                            android.util.Log.w("KiranaTap", "Thermal test print failed", err)
-                                            "Unable to print right now. Check the Bluetooth printer connection and try again."
-                                        },
-                                    )
+                                    try {
+                                        val payload = EscPosReceiptEncoder.encodeTestPrint(store.shopName, printerConfig.paperWidth)
+                                        val result = BluetoothThermalPrinterHelper.printBytes(context, printerConfig.address, payload)
+                                        noticeTitle = if (result.isSuccess) "Test print sent" else "Print failed"
+                                        notice = result.fold(
+                                            onSuccess = { "Test receipt sent to ${printerConfig.name}." },
+                                            onFailure = { err ->
+                                                android.util.Log.w("KiranaTap", "Thermal test print failed", err)
+                                                "Unable to print right now. Check the Bluetooth printer connection and try again."
+                                            },
+                                        )
+                                    } finally {
+                                        printerBusy = false
+                                    }
                                 }
                             },
                             enabled = printerConfig.isConfigured && !printerBusy,
@@ -2014,13 +2036,13 @@ fun SettingsPage(
 
                         SectionTitle("Contact Support")
                         SettingsGroupCard {
-                            SettingsMenuRow(
-                                icon = Icons.AutoMirrored.Rounded.Chat,
-                                iconTint = emeraldAccent,
-                                title = "WhatsApp Support",
-                                subtitle = if (SupportConfig.WHATSAPP_NUMBER.isNotBlank()) "Chat with our team" else "Coming soon",
-                                onClick = {
-                                    if (SupportConfig.WHATSAPP_NUMBER.isNotBlank()) {
+                            if (SupportConfig.WHATSAPP_NUMBER.isNotBlank()) {
+                                SettingsMenuRow(
+                                    icon = Icons.AutoMirrored.Rounded.Chat,
+                                    iconTint = emeraldAccent,
+                                    title = "WhatsApp Support",
+                                    subtitle = "Chat with our team",
+                                    onClick = {
                                         runCatching {
                                             context.startActivity(
                                                 android.content.Intent(
@@ -2031,31 +2053,26 @@ fun SettingsPage(
                                         }.onFailure {
                                             onNotify("Unable to open WhatsApp on this device.")
                                         }
-                                    } else {
-                                        onNotify("WhatsApp support contact will be added soon.")
-                                    }
-                                },
-                            )
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    },
+                                )
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            }
                             SettingsMenuRow(
                                 icon = Icons.Rounded.Email,
                                 iconTint = slateAccent,
                                 title = "Email Support",
-                                subtitle = if (SupportConfig.SUPPORT_EMAIL.isNotBlank()) SupportConfig.SUPPORT_EMAIL else "Coming soon",
+                                subtitle = SupportConfig.SUPPORT_EMAIL.ifBlank { "support@kiranatap.com" },
                                 onClick = {
-                                    if (SupportConfig.SUPPORT_EMAIL.isNotBlank()) {
-                                        runCatching {
-                                            context.startActivity(
-                                                android.content.Intent(
-                                                    android.content.Intent.ACTION_SENDTO,
-                                                    Uri.parse("mailto:${SupportConfig.SUPPORT_EMAIL}")
-                                                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                            )
-                                        }.onFailure {
-                                            onNotify("No email app found on this device.")
-                                        }
-                                    } else {
-                                        onNotify("Email support address will be added soon.")
+                                    val email = SupportConfig.SUPPORT_EMAIL.ifBlank { "support@kiranatap.com" }
+                                    runCatching {
+                                        context.startActivity(
+                                            android.content.Intent(
+                                                android.content.Intent.ACTION_SENDTO,
+                                                Uri.parse("mailto:$email")
+                                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    }.onFailure {
+                                        onNotify("No email app found on this device.")
                                     }
                                 },
                             )
@@ -2100,8 +2117,8 @@ fun SettingsPage(
                                     }
                                 },
                             )
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             if (cloudState?.session != null) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -2946,22 +2963,26 @@ fun BarcodeStockEntryPage(
                 val qty = quantity.toDoubleOrNull()
                 val batchCost = rupeesToPaise(totalCost)
                 val selling = rupeesToPaise(sellingPrice)
+                val activeUnit = existing?.unit ?: catalogUnit
                 when {
                     barcode.isBlank() -> error = "Scan or enter the barcode."
                     !isValidRetailBarcode(barcode) -> error = "Use an 8, 12, 13 or 14 digit retail barcode. QR/payment payloads are not product barcodes."
                     name.isBlank() -> error = "Enter the product name."
-                    qty == null || !qty.isFinite() || qty <= 0.0 || !hasValidUnitPrecision("pc", qty) || batchCost == null || selling == null || selling <= 0L ->
-                        error = "Enter valid purchase total, a whole-number piece count and selling price."
+                    qty == null || !qty.isFinite() || qty <= 0.0 || !hasValidUnitPrecision(activeUnit, qty) || batchCost == null || selling == null || selling <= 0L ->
+                        error = "Enter valid purchase total, quantity ($activeUnit) and selling price."
                     existing != null -> {
                         val received = store.receiveStockBatch(existing.id, qty, batchCost)
-                        if (received) {
-                            store.updateProductSellingPrice(existing.id, selling)
+                        if (!received) {
+                            error = "Stock could not be updated."
+                        } else if (!store.updateProductSellingPrice(existing.id, selling)) {
+                            error = "Stock was added, but the selling price could not be updated. Edit the product price directly."
+                        } else {
                             onSaved()
-                        } else error = "Stock could not be updated."
+                        }
                     }
                     else -> {
                         val resolvedEmoji = emojiForCategory(catalogCategory)
-                        val resolvedMrp = catalogMrpPaise ?: selling
+                        val resolvedMrp = catalogMrpPaise
                         val saved = store.saveProduct(
                             id = null,
                             name = name,
@@ -3009,7 +3030,6 @@ fun BarcodeStockEntryPage(
 fun LooseStockEntryPage(store: RetailStoreContract, onBack: () -> Unit, onSaved: () -> Unit) {
     val context = LocalContext.current
     val globalCatalog = remember(context) { com.retailpos.app.data.GlobalCatalogRepository.getInstance(context) }
-    val scope = rememberCoroutineScope()
     val sellingPriceFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     var name by remember { mutableStateOf("") }
     var unit by remember { mutableStateOf("kg") }
@@ -3346,7 +3366,6 @@ fun CaptureReviewPage(
     var thumbnailSessionSeq by remember { mutableIntStateOf(0) }
     var recognitionRunning by remember { mutableStateOf(false) }
     var recognitionReady by remember { mutableStateOf(false) }
-    var captureTriggerSeq by remember { mutableIntStateOf(0) }
     var notice by remember { mutableStateOf<String?>(null) }
     val userEditedFields = remember { mutableSetOf<String>() }
     var fieldSources by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -3420,10 +3439,12 @@ fun CaptureReviewPage(
     LaunchedEffect(barcode) {
         val clean = barcode.trim()
         if (isValidRetailBarcode(clean)) {
+            delay(300L)
             val globalHit = globalCatalog.findByBarcode(clean) ?: globalCatalog.fetchFromOpenFoodFacts(clean)
             val collectiveHit = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 collectiveCatalog.lookupByBarcode(clean)
             }
+            if (barcode.trim() != clean) return@LaunchedEffect
             if (globalHit != null) {
                 verifiedCatalogHit = true
                 if ("name" !in userEditedFields && (name.isBlank() || name == "Possible product name" || mergedSuggestion != null)) {
@@ -3548,7 +3569,6 @@ fun CaptureReviewPage(
             LiveProductCaptureCard(
                 title = "Smart Pack Camera",
                 subtitle = "Point at a product pack or barcode.",
-                captureTriggerSeq = captureTriggerSeq,
                 accumulatedSuggestion = mergedSuggestion,
                 isScanning = isScanning,
                 scanBarcodeOnly = scanBarcodeOnly,
@@ -3563,17 +3583,21 @@ fun CaptureReviewPage(
                     }
                 },
                 onResumeRequested = { isScanning = true },
-                onThumbnailCaptured = { path -> capturedIconPath = path },
+                onThumbnailCaptured = { path ->
+                    val previous = capturedIconPath
+                    if (previous != null && previous != path && previous !in savedIconPaths) {
+                        com.retailpos.app.camera.ProductThumbnailHelper.deleteIfProductIcon(previous)
+                    }
+                    capturedIconPath = path
+                },
                 onResult = { incoming ->
+                    val reqSeq = thumbnailSessionSeq
                     val merged = accumulator.accumulate(incoming, userEditedFields)
                     mergedSuggestion = merged
                     coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                         val catalogHit = merged.barcode.takeIf { it.isNotBlank() }?.let { collectiveCatalog.lookupByBarcode(it) }
-                        val iconForUpsert = capturedIconPath ?: catalogHit?.iconPath
-                        if (!merged.isLowConfidence || merged.barcode.isNotBlank()) {
-                            collectiveCatalog.upsertFromScan(merged, iconForUpsert)
-                        }
                         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                            if (reqSeq != thumbnailSessionSeq) return@withContext
                             if (merged.barcode.isNotBlank() && (barcode.isBlank() || !verifiedCatalogHit) && "barcode" !in userEditedFields) {
                                 barcode = merged.barcode
                             }
@@ -3748,7 +3772,14 @@ fun CaptureReviewPage(
                 FormField("Pack / variant", pack, { pack = it; userEditedFields.add("packVariant"); fieldSources = fieldSources + ("packVariant" to "You") })
             }
             Box(modifier = Modifier.onFocusChanged { if (it.isFocused) isScanning = false }) {
-                FormField("Barcode", barcode, { barcode = it; userEditedFields.add("barcode"); fieldSources = fieldSources + ("barcode" to "You") }, "Optional")
+                FormField("Barcode", barcode, {
+                    barcode = it
+                    verifiedCatalogHit = false
+                    capturedMrpPaise = null
+                    capturedCategory = ""
+                    userEditedFields.add("barcode")
+                    fieldSources = fieldSources + ("barcode" to "You")
+                }, "Optional")
             }
             Text("Selling unit", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -3892,7 +3923,6 @@ fun ReceiptPage(
     val canUseThermalPrinter = receiptEval?.canUseThermalPrinter ?: true
     var receiptUpgradePrompt by remember { mutableStateOf<ProLockPrompt?>(null) }
     var printerBusy by remember { mutableStateOf(false) }
-    var shareConfirmText by remember { mutableStateOf<String?>(null) }
 
     val btPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -3903,26 +3933,29 @@ fun ReceiptPage(
                 val linkedCustomer = bill.customerId?.let { store.customer(it) }
                 printerBusy = true
                 coroutineScope.launch {
-                    val payload = EscPosReceiptEncoder.encodeReceipt(
-                        shopName = store.shopName,
-                        shopPhone = store.shopPhone,
-                        receiptHeader = store.receiptHeader,
-                        receiptFooter = store.receiptFooter,
-                        bill = bill,
-                        customer = linkedCustomer,
-                        paperWidth = activeConfig.paperWidth,
-                    )
-                    val result = BluetoothThermalPrinterHelper.printBytes(context, activeConfig.address, payload)
-                    printerBusy = false
-                    onNotify(
-                        result.fold(
-                            onSuccess = { "Receipt sent to ${activeConfig.name}." },
-                            onFailure = { err ->
-                                android.util.Log.w("KiranaTap", "Thermal receipt print failed", err)
-                                "Unable to print receipt. Check the Bluetooth printer connection and try again."
-                            },
+                    try {
+                        val payload = EscPosReceiptEncoder.encodeReceipt(
+                            shopName = store.shopName,
+                            shopPhone = store.shopPhone,
+                            receiptHeader = store.receiptHeader,
+                            receiptFooter = store.receiptFooter,
+                            bill = bill,
+                            customer = linkedCustomer,
+                            paperWidth = activeConfig.paperWidth,
                         )
-                    )
+                        val result = BluetoothThermalPrinterHelper.printBytes(context, activeConfig.address, payload)
+                        onNotify(
+                            result.fold(
+                                onSuccess = { "Receipt sent to ${activeConfig.name}." },
+                                onFailure = { err ->
+                                    android.util.Log.w("KiranaTap", "Thermal receipt print failed", err)
+                                    "Unable to print receipt. Check the Bluetooth printer connection and try again."
+                                },
+                            )
+                        )
+                    } finally {
+                        printerBusy = false
+                    }
                 }
             }
         } else if (!granted) {
@@ -4036,7 +4069,7 @@ fun ReceiptPage(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 SecondaryAction("Share on WhatsApp", Modifier.weight(1f)) {
-                    shareConfirmText = BillShareFormatter.formatDigitalBill(
+                    val message = BillShareFormatter.formatDigitalBill(
                         shopName = store.shopName,
                         shopPhone = store.shopPhone,
                         receiptHeader = store.receiptHeader,
@@ -4044,12 +4077,16 @@ fun ReceiptPage(
                         bill = bill,
                         customer = linkedCustomer,
                     )
+                    val phone = linkedCustomer?.phone
+                    if (!WhatsAppShareHelper.shareText(context, message, phone)) {
+                        onNotify("No sharing app is available on this device.")
+                    }
                 }
                 SecondaryAction("Print", Modifier.weight(1f)) {
                     if (!canSharePdfBill) {
                         receiptUpgradePrompt = ProLockPrompt(
-                            title = "PDF & system print paused",
-                            message = "PDF bill sharing and system printing require an active Solo Pro or Family Pro pass. Plain-text WhatsApp sharing stays unlocked forever.",
+                            title = "System print paused",
+                            message = "System printing requires an active Solo Pro or Family Pro pass. Plain-text WhatsApp sharing stays unlocked forever.",
                         )
                         return@SecondaryAction
                     }
@@ -4089,26 +4126,29 @@ fun ReceiptPage(
                 } else {
                     printerBusy = true
                     coroutineScope.launch {
-                        val payload = EscPosReceiptEncoder.encodeReceipt(
-                            shopName = store.shopName,
-                            shopPhone = store.shopPhone,
-                            receiptHeader = store.receiptHeader,
-                            receiptFooter = store.receiptFooter,
-                            bill = bill,
-                            customer = linkedCustomer,
-                            paperWidth = activeConfig.paperWidth,
-                        )
-                        val result = BluetoothThermalPrinterHelper.printBytes(context, activeConfig.address, payload)
-                        printerBusy = false
-                        onNotify(
-                            result.fold(
-                                onSuccess = { "Receipt sent to ${activeConfig.name}." },
-                                onFailure = { err ->
-                                    android.util.Log.w("KiranaTap", "Thermal receipt print failed", err)
-                                    "Unable to print receipt. Check the Bluetooth printer connection and try again."
-                                },
+                        try {
+                            val payload = EscPosReceiptEncoder.encodeReceipt(
+                                shopName = store.shopName,
+                                shopPhone = store.shopPhone,
+                                receiptHeader = store.receiptHeader,
+                                receiptFooter = store.receiptFooter,
+                                bill = bill,
+                                customer = linkedCustomer,
+                                paperWidth = activeConfig.paperWidth,
                             )
-                        )
+                            val result = BluetoothThermalPrinterHelper.printBytes(context, activeConfig.address, payload)
+                            onNotify(
+                                result.fold(
+                                    onSuccess = { "Receipt sent to ${activeConfig.name}." },
+                                    onFailure = { err ->
+                                        android.util.Log.w("KiranaTap", "Thermal receipt print failed", err)
+                                        "Unable to print receipt. Check the Bluetooth printer connection and try again."
+                                    },
+                                )
+                            )
+                        } finally {
+                            printerBusy = false
+                        }
                     }
                 }
             }
@@ -4121,26 +4161,6 @@ fun ReceiptPage(
                 prompt = receiptUpgradePrompt!!,
                 onDismiss = { receiptUpgradePrompt = null },
                 onViewPlans = onOpenPlans,
-            )
-        }
-        if (shareConfirmText != null && bill != null) {
-            val message = shareConfirmText.orEmpty()
-            val phone = bill.customerId?.let { store.customer(it)?.phone }
-            AlertDialog(
-                onDismissRequest = { shareConfirmText = null },
-                title = { Text("Share digital bill") },
-                text = { Text(message) },
-                confirmButton = {
-                    TextButton(onClick = {
-                        shareConfirmText = null
-                        if (!WhatsAppShareHelper.shareText(context, message, phone)) {
-                            onNotify("No sharing app is available on this device.")
-                        }
-                    }) { Text("Send via WhatsApp") }
-                },
-                dismissButton = {
-                    TextButton(onClick = { shareConfirmText = null }) { Text("Cancel") }
-                },
             )
         }
         PrimaryAction("Done / New Sale", Modifier.fillMaxWidth()) {
@@ -4500,9 +4520,16 @@ fun StockReceivePage(store: RetailStoreContract, productId: String?, onBack: () 
                 error = "Enter a valid quantity, total purchase cost and selling price."
             } else if (!hasValidUnitPrecision(product.unit, qty)) {
                 error = "Piece-item quantities must be whole numbers."
-            } else if (store.receiveStockBatch(product.id, qty, batchCost) && store.updateProductSellingPrice(product.id, price)) {
-                onSaved()
-            } else error = "Stock could not be received."
+            } else {
+                val received = store.receiveStockBatch(product.id, qty, batchCost)
+                if (!received) {
+                    error = "Stock could not be received."
+                } else if (!store.updateProductSellingPrice(product.id, price)) {
+                    error = "Stock was added, but the selling price could not be updated. Edit the product price directly."
+                } else {
+                    onSaved()
+                }
+            }
         }
         InfoBanner("Average purchase cost per unit is recalculated from existing stock value plus this batch's total cost.")
     }
@@ -4641,7 +4668,8 @@ fun StockAdjustPage(store: RetailStoreContract, productId: String?, onBack: () -
                         }
                         val activeFg = when {
                             !selected -> MaterialTheme.colorScheme.onSurfaceVariant
-                            else -> Color.White
+                            activeBg.luminance() > 0.5f -> MaterialTheme.colorScheme.onSurface
+                            else -> MaterialTheme.colorScheme.onPrimary
                         }
                         Surface(
                             onClick = { reason = option },
@@ -4698,10 +4726,10 @@ fun StockAdjustPage(store: RetailStoreContract, productId: String?, onBack: () -
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ExpensePage(store: RetailStoreContract, onBack: () -> Unit, onSaved: () -> Unit) {
-    var title by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf("Utilities") }
-    var amount by remember { mutableStateOf("") }
-    var paymentMethod by remember { mutableStateOf("Cash") }
+    var title by rememberSaveable { mutableStateOf("") }
+    var category by rememberSaveable { mutableStateOf("Utilities") }
+    var amount by rememberSaveable { mutableStateOf("") }
+    var paymentMethod by rememberSaveable { mutableStateOf("Cash") }
     var error by remember { mutableStateOf<String?>(null) }
     OverlayFrame("Add expense", "Record a shop operating cost", onBack) {
         SurfaceCard {
@@ -4744,23 +4772,23 @@ fun ExpensePage(store: RetailStoreContract, onBack: () -> Unit, onSaved: () -> U
 @Composable
 fun ReturnPage(store: RetailStoreContract, initialBillId: String?, onBack: () -> Unit, onSaved: () -> Unit) {
     val firstBillId = initialBillId ?: store.bills.firstOrNull()?.id.orEmpty()
-    var selectedBillId by remember(initialBillId) { mutableStateOf(firstBillId) }
-    var showBillPicker by remember(initialBillId) { mutableStateOf(firstBillId.isBlank()) }
-    var billQuery by remember { mutableStateOf("") }
+    var selectedBillId by rememberSaveable(initialBillId) { mutableStateOf(firstBillId) }
+    var showBillPicker by rememberSaveable(initialBillId) { mutableStateOf(firstBillId.isBlank()) }
+    var billQuery by rememberSaveable { mutableStateOf("") }
     val initialProductId = store.bill(firstBillId)?.lines?.firstOrNull()?.productId.orEmpty()
-    var selectedProductId by remember(selectedBillId) { mutableStateOf(initialProductId) }
+    var selectedProductId by rememberSaveable(initialBillId) { mutableStateOf(initialProductId) }
     val defaultReturnQty: (String, String) -> String = { billId, productId ->
         val line = store.bill(billId)?.lines?.firstOrNull { it.productId == productId }
         val rem = line?.let { (it.quantity - store.returnedQuantity(billId, it.productId)).coerceAtLeast(0.0) } ?: 0.0
         quantityLabel(if (rem <= 0.0) 0.0 else minOf(1.0, rem))
     }
-    var quantity by remember(selectedBillId, selectedProductId) { mutableStateOf(defaultReturnQty(selectedBillId, selectedProductId)) }
-    var reason by remember { mutableStateOf("Customer returned item") }
-    var refundMethod by remember(initialBillId) {
+    var quantity by rememberSaveable(selectedBillId, selectedProductId) { mutableStateOf(defaultReturnQty(selectedBillId, selectedProductId)) }
+    var reason by rememberSaveable { mutableStateOf("Customer returned item") }
+    var refundMethod by rememberSaveable(initialBillId) {
         mutableStateOf(
             store.bill(firstBillId)?.let { sale ->
                 when {
-                    sale.method == "Udhaar" && sale.id !in store.paidCreditBillIds -> "Udhaar reduction"
+                    sale.method == "Udhaar" && sale.customerId != null && sale.id !in store.paidCreditBillIds -> "Udhaar reduction"
                     sale.method == "UPI" -> "UPI"
                     else -> "Cash"
                 }
@@ -4769,7 +4797,7 @@ fun ReturnPage(store: RetailStoreContract, initialBillId: String?, onBack: () ->
     }
     var error by remember { mutableStateOf<String?>(null) }
     var successReturn by remember { mutableStateOf<DemoReturn?>(null) }
-    var showAllBills by remember { mutableStateOf(false) }
+    var showAllBills by rememberSaveable { mutableStateOf(false) }
     val bill = store.bill(selectedBillId)
     val query = billQuery.trim()
     val matchingBills = store.bills.filter { item ->
@@ -4812,7 +4840,7 @@ fun ReturnPage(store: RetailStoreContract, initialBillId: String?, onBack: () ->
                         selectedBillId = item.id
                         selectedProductId = item.lines.firstOrNull()?.productId.orEmpty()
                         refundMethod = when {
-                            item.method == "Udhaar" && item.id !in store.paidCreditBillIds -> "Udhaar reduction"
+                            item.method == "Udhaar" && item.customerId != null && item.id !in store.paidCreditBillIds -> "Udhaar reduction"
                             item.method == "UPI" -> "UPI"
                             else -> "Cash"
                         }
@@ -4896,7 +4924,7 @@ fun ReturnPage(store: RetailStoreContract, initialBillId: String?, onBack: () ->
         if (error != null) {
             Text(error.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
-        PrimaryAction("Record return", Modifier.fillMaxWidth(), enabled = bill != null && selectedRemaining > 0.0) {
+        PrimaryAction("Record return", Modifier.fillMaxWidth(), enabled = bill != null && selectedRemaining > 0.0 && successReturn == null) {
             val qty = quantity.toDoubleOrNull()
             val lineUnit = selectedLine?.unit ?: "pc"
             if (bill == null || qty == null || !qty.isFinite() || qty <= 0.0 || reason.isBlank()) {

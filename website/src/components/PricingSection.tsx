@@ -25,7 +25,7 @@ export function PricingSection({ onNavigate }: PricingSectionProps) {
         <div className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
           <div className="max-w-2xl">
             <h2 className="text-3xl font-extrabold tracking-tight text-ink sm:text-4xl">
-              Prepaid UPI passes. Zero AutoPay.
+              Simple prepaid plans. No AutoPay.
             </h2>
             <p className="mt-3 text-base leading-relaxed text-muted sm:text-lg">
               Start with a 15-day full Family Pro trial—no card or UPI required. Compare Solo Pro
@@ -151,8 +151,8 @@ export function PricingSection({ onNavigate }: PricingSectionProps) {
         <p className="mt-4 flex flex-wrap items-center justify-center gap-2 text-center text-xs font-semibold text-muted">
           <ShieldCheck className="h-4 w-4 text-emerald-deep" aria-hidden="true" />
           <span>
-            One-time Razorpay UPI checkout—renew early anytime and remaining pass days stack onto
-            your expiry date automatically.
+            One-time prepaid payment—renew early anytime and unused days add to your expiry date
+            automatically.
           </span>
         </p>
 

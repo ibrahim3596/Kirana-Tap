@@ -167,6 +167,7 @@ class GlobalCatalogRepository(
                    is_cost_estimated, gst_slab_pct, hsn_code, search_aliases_en_hi, source
             FROM global_catalog
             WHERE barcode IN ($placeholders)
+            ORDER BY CASE WHEN source = 'KIRANA_CORE_PACKED' THEN 0 ELSE 1 END, id ASC
             LIMIT 1
             """.trimIndent(),
             candidates.toTypedArray(),
@@ -244,8 +245,15 @@ class GlobalCatalogRepository(
                     val rowPack = cursor.getString(2).orEmpty().lowercase().replace(" ", "")
                     val rowBrand = cursor.getString(3).orEmpty().lowercase()
                     var score = 0
+                    var tokenMatches = 0
                     if (cleanBrand.isNotBlank() && rowBrand.contains(cleanBrand.lowercase())) score += 3
-                    tokens.forEach { t -> if (rowName.contains(t)) score += 2 }
+                    tokens.forEach { t ->
+                        if (rowName.contains(t)) {
+                            tokenMatches += 1
+                            score += 2
+                        }
+                    }
+                    if (tokens.isNotEmpty() && tokenMatches < 1) continue
                     if (cleanPack.isNotBlank() && (rowPack == cleanPack || rowName.replace(" ", "").contains(cleanPack))) {
                         score += 4
                     }

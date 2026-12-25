@@ -136,9 +136,10 @@ private fun analyzeLumaAndSharpness(imageProxy: ImageProxy): FrameQuality {
     val centerTop = height / 4
     val centerBottom = (height * 3) / 4
 
+    val basePos = buffer.position()
     var idx = 0
     while (idx < length) {
-        val yVal = buffer.get(idx).toInt() and 0xFF
+        val yVal = buffer.get(basePos + idx).toInt() and 0xFF
         lumaSum += yVal
         sampleCount += 1
         if (prevVal >= 0) {
@@ -278,6 +279,7 @@ fun LiveBarcodeScannerCard(
 
     val executor = remember { Executors.newSingleThreadExecutor() }
     val isDisposed = remember { AtomicBoolean(false) }
+    val activeTasks = remember { java.util.concurrent.atomic.AtomicInteger(0) }
     val cameraHandle = remember { BoundCameraHandle() }
     val barcodeClient = remember {
         val options = BarcodeScannerOptions.Builder()
@@ -291,14 +293,22 @@ fun LiveBarcodeScannerCard(
             .build()
         BarcodeScanning.getClient(options)
     }
+    val cleanupIfIdle = remember(executor, barcodeClient) {
+        {
+            if (isDisposed.get() && activeTasks.get() <= 0) {
+                runCatching { barcodeClient.close() }
+                runCatching { executor.shutdown() }
+            }
+        }
+    }
 
     DisposableEffect(Unit) {
         isDisposed.set(false)
         onDispose {
             isDisposed.set(true)
+            cameraHandle.disableTorch()
             cameraHandle.unbind()
-            runCatching { barcodeClient.close() }
-            executor.shutdown()
+            cleanupIfIdle()
         }
     }
 
@@ -306,6 +316,7 @@ fun LiveBarcodeScannerCard(
 
     LaunchedEffect(previewView, lifecycleOwner, isPaused) {
         if (isPaused) {
+            cameraHandle.disableTorch()
             cameraHandle.unbind()
             boundCamera = null
             torchEnabled = false
@@ -319,10 +330,22 @@ fun LiveBarcodeScannerCard(
             executor = executor,
             handle = cameraHandle,
             isDisposed = isDisposed,
-            onCameraBound = { camera -> boundCamera = camera },
+            onCameraBound = { camera ->
+                cameraHandle.camera = camera
+                boundCamera = camera
+            },
             onCameraFailed = { cameraUnavailable = true }
         ) { imageProxy ->
-            analyzeBarcodeFrame(imageProxy, barcodeClient, isDisposed) { detected ->
+            activeTasks.incrementAndGet()
+            analyzeBarcodeFrame(
+                imageProxy = imageProxy,
+                scanner = barcodeClient,
+                isDisposed = isDisposed,
+                onTaskDone = {
+                    activeTasks.decrementAndGet()
+                    cleanupIfIdle()
+                },
+            ) { detected ->
                 val now = SystemClock.elapsedRealtime()
                 if (detected != lastCode || now - lastScanAtMs >= DUPLICATE_SCAN_COOLDOWN_MS) {
                     lastCode = detected
@@ -576,7 +599,14 @@ fun LiveProductCaptureCard(
 
     var previewView by remember { mutableStateOf<PreviewView?>(null) }
 
-    LaunchedEffect(previewView, lifecycleOwner) {
+    LaunchedEffect(previewView, lifecycleOwner, idlePaused) {
+        if (idlePaused) {
+            cameraHandle.disableTorch()
+            cameraHandle.unbind()
+            boundCamera = null
+            torchEnabled = false
+            return@LaunchedEffect
+        }
         val pv = previewView ?: return@LaunchedEffect
         bindCameraAnalysis(
             context = context,
@@ -611,6 +641,7 @@ fun LiveProductCaptureCard(
             if (shouldAttemptOcr) {
                 lastOcrAtMs.set(now)
             }
+            activeTasks.incrementAndGet()
             analyzeProductPackFrame(
                 context = context,
                 imageProxy = imageProxy,
@@ -632,6 +663,10 @@ fun LiveProductCaptureCard(
                     latestOnResult(suggestion)
                 },
                 onThumbnailCaptured = latestOnThumbnail,
+                onTaskDone = {
+                    activeTasks.decrementAndGet()
+                    cleanupIfIdle()
+                },
             )
         }
     }
@@ -736,7 +771,8 @@ fun LiveProductCaptureCard(
             )
         }
         // Low-light flash prompt pill
-        if (isLowLight && !torchEnabled && isScanning && !idlePaused) {
+        val hasFlash = boundCamera?.cameraInfo?.hasFlashUnit() == true
+        if (hasFlash && isLowLight && !torchEnabled && isScanning && !idlePaused) {
             Surface(
                 onClick = {
                     torchEnabled = true
@@ -784,21 +820,23 @@ fun LiveProductCaptureCard(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                 )
             }
-            IconButton(
-                onClick = {
-                    val next = !torchEnabled
-                    torchEnabled = next
-                    runCatching { boundCamera?.cameraControl?.enableTorch(next) }
-                },
-                colors = IconButtonDefaults.iconButtonColors(
-                    containerColor = Color.Black.copy(alpha = 0.45f),
-                    contentColor = Color.White
-                )
-            ) {
-                Icon(
-                    imageVector = if (torchEnabled) Icons.Rounded.FlashlightOn else Icons.Rounded.FlashlightOff,
-                    contentDescription = if (torchEnabled) "Turn off flash" else "Turn on flash"
-                )
+            if (hasFlash) {
+                IconButton(
+                    onClick = {
+                        val next = !torchEnabled
+                        torchEnabled = next
+                        runCatching { boundCamera?.cameraControl?.enableTorch(next) }
+                    },
+                    colors = IconButtonDefaults.iconButtonColors(
+                        containerColor = Color.Black.copy(alpha = 0.45f),
+                        contentColor = Color.White
+                    )
+                ) {
+                    Icon(
+                        imageVector = if (torchEnabled) Icons.Rounded.FlashlightOn else Icons.Rounded.FlashlightOff,
+                        contentDescription = if (torchEnabled) "Turn off flash" else "Turn on flash"
+                    )
+                }
             }
         }
         if (idlePaused) {
@@ -995,15 +1033,18 @@ private fun analyzeBarcodeFrame(
     imageProxy: ImageProxy,
     scanner: com.google.mlkit.vision.barcode.BarcodeScanner,
     isDisposed: AtomicBoolean,
+    onTaskDone: () -> Unit = {},
     onBarcode: (String) -> Unit
 ) {
     if (isDisposed.get()) {
         imageProxy.close()
+        onTaskDone()
         return
     }
     val mediaImage = imageProxy.image
     if (mediaImage == null) {
         imageProxy.close()
+        onTaskDone()
         return
     }
     try {
@@ -1011,16 +1052,16 @@ private fun analyzeBarcodeFrame(
         scanner.process(inputImage)
             .addOnSuccessListener { barcodes ->
                 if (isDisposed.get()) return@addOnSuccessListener
-                val match = barcodes.firstNotNullOfOrNull { item ->
-                    item.rawValue?.trim()?.takeIf { RetailUnits.isValidRetailBarcode(it) }
-                }
+                val match = pickPriorityBarcode(barcodes)
                 if (match != null) onBarcode(match)
             }
             .addOnCompleteListener {
                 imageProxy.close()
+                onTaskDone()
             }
     } catch (_: Throwable) {
         imageProxy.close()
+        onTaskDone()
     }
 }
 
@@ -1038,10 +1079,12 @@ private fun analyzeProductPackFrame(
     onBarcodeHit: (String) -> Unit = {},
     onResult: (ParsedProductSuggestion) -> Unit,
     onThumbnailCaptured: (String) -> Unit = {},
+    onTaskDone: () -> Unit = {},
 ) {
     val mainExecutor = ContextCompat.getMainExecutor(context)
     if (isDisposed.get()) {
         imageProxy.close()
+        onTaskDone()
         return
     }
     val mediaImage = imageProxy.image
@@ -1050,6 +1093,7 @@ private fun analyzeProductPackFrame(
         if (runOcr) {
             mainExecutor.execute { onResult(ProductOcrParser.parse(emptyList(), null)) }
         }
+        onTaskDone()
         return
     }
     val rotation = imageProxy.imageInfo.rotationDegrees
@@ -1063,35 +1107,45 @@ private fun analyzeProductPackFrame(
             .addOnSuccessListener(executor) { barcodes ->
                 detectedBarcode.set(pickPriorityBarcode(barcodes))
             }
-            .addOnCompleteListener(mainExecutor) {
+            .addOnCompleteListener(executor) {
                 if (isDisposed.get()) {
                     imageProxy.close()
+                    onTaskDone()
                     return@addOnCompleteListener
                 }
                 val barcodeFound = detectedBarcode.get()
                 if (barcodeFound != null) {
-                    onBarcodeHit(barcodeFound)
+                    mainExecutor.execute {
+                        if (!isDisposed.get()) onBarcodeHit(barcodeFound)
+                    }
                 }
                 if (shouldCaptureThumbnail || barcodeFound != null) {
                     val savedThumb = runCatching {
                         ProductThumbnailHelper.saveSquareThumbnail(context, imageProxy, barcodeFound)
                     }.getOrNull()
                     if (savedThumb != null && !isDisposed.get()) {
-                        onThumbnailGatePassed()
-                        onThumbnailCaptured(savedThumb)
+                        mainExecutor.execute {
+                            if (!isDisposed.get()) {
+                                onThumbnailGatePassed()
+                                onThumbnailCaptured(savedThumb)
+                            }
+                        }
                     }
                 }
                 if (!runOcr || barcodeFound != null) {
                     imageProxy.close()
                     if (barcodeFound != null && !isDisposed.get()) {
                         val parsed = ProductOcrParser.parseBoxes(emptyList(), barcodeFound)
-                        onResult(parsed)
+                        mainExecutor.execute {
+                            if (!isDisposed.get()) onResult(parsed)
+                        }
                     }
+                    onTaskDone()
                     return@addOnCompleteListener
                 }
                 try {
                     textClient.process(inputImage)
-                        .addOnSuccessListener { visionText ->
+                        .addOnSuccessListener(executor) { visionText ->
                             if (isDisposed.get()) return@addOnSuccessListener
                             val boxes = visionText.textBlocks.flatMap { block ->
                                 block.lines.map { line ->
@@ -1108,29 +1162,40 @@ private fun analyzeProductPackFrame(
                                 }
                             }
                             val parsed = ProductOcrParser.parseBoxes(boxes, detectedBarcode.get())
-                            mainExecutor.execute { onResult(parsed) }
+                            mainExecutor.execute {
+                                if (!isDisposed.get()) onResult(parsed)
+                            }
                         }
-                        .addOnFailureListener {
+                        .addOnFailureListener(executor) {
                             if (isDisposed.get()) return@addOnFailureListener
                             val fallback = ProductOcrParser.parseBoxes(emptyList(), detectedBarcode.get())
-                            mainExecutor.execute { onResult(fallback) }
+                            mainExecutor.execute {
+                                if (!isDisposed.get()) onResult(fallback)
+                            }
                         }
-                        .addOnCompleteListener {
+                        .addOnCompleteListener(executor) {
                             imageProxy.close()
+                            onTaskDone()
                         }
                 } catch (_: Throwable) {
                     imageProxy.close()
                     if (!isDisposed.get()) {
                         val fallback = ProductOcrParser.parseBoxes(emptyList(), detectedBarcode.get())
-                        mainExecutor.execute { onResult(fallback) }
+                        mainExecutor.execute {
+                            if (!isDisposed.get()) onResult(fallback)
+                        }
                     }
+                    onTaskDone()
                 }
             }
     } catch (_: Throwable) {
         imageProxy.close()
         if (!isDisposed.get()) {
             val fallback = ProductOcrParser.parseBoxes(emptyList(), null)
-            mainExecutor.execute { onResult(fallback) }
+            mainExecutor.execute {
+                if (!isDisposed.get()) onResult(fallback)
+            }
         }
+        onTaskDone()
     }
 }

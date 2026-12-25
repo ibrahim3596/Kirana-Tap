@@ -176,9 +176,6 @@ object RoomBackupManager {
     fun restoreSnapshotAtomically(database: RetailPosDatabase, snapshot: BackupSnapshot) {
         database.runInTransaction {
             val preservedUpiVpa = database.syncDao().getState("shop_upi_vpa")
-            val preservedDeviceId = database.syncDao().getState(SyncOutboxWriter.STATE_DEVICE_ID)
-            val preservedLinkedShopId = database.syncDao().getState(SyncOutboxWriter.STATE_LINKED_SHOP_ID)
-            val preservedUserId = database.syncDao().getState(SyncOutboxWriter.STATE_USER_ID)
 
             database.cartDao().clearLines()
             database.cartDao().clearMeta()
@@ -193,20 +190,10 @@ object RoomBackupManager {
             database.productDao().clearAllProducts()
             database.shopProfileDao().clearAll()
             database.syncDao().clearOutbox()
-            database.syncDao().clearAllState()
 
             val restoredUpiVpa = snapshot.shopProfile.shopUpiVpa.takeIf { it.isNotBlank() } ?: preservedUpiVpa
             if (!restoredUpiVpa.isNullOrBlank()) {
                 database.syncDao().putState(SyncStateEntity("shop_upi_vpa", restoredUpiVpa))
-            }
-            if (!preservedDeviceId.isNullOrBlank()) {
-                database.syncDao().putState(SyncStateEntity(SyncOutboxWriter.STATE_DEVICE_ID, preservedDeviceId))
-            }
-            if (!preservedLinkedShopId.isNullOrBlank()) {
-                database.syncDao().putState(SyncStateEntity(SyncOutboxWriter.STATE_LINKED_SHOP_ID, preservedLinkedShopId))
-            }
-            if (!preservedUserId.isNullOrBlank()) {
-                database.syncDao().putState(SyncStateEntity(SyncOutboxWriter.STATE_USER_ID, preservedUserId))
             }
 
             val p = snapshot.shopProfile

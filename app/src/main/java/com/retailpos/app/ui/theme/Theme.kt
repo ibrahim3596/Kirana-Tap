@@ -116,36 +116,47 @@ private val LightColors = lightColorScheme(
     onSurface = DeepCharcoal,               // #1C221B — 15.32:1 on BrightIvoryCard
     surfaceVariant = SageIvory,             // #E5E8CE — Top bar & Bottom nav container
     onSurfaceVariant = MutedInk,            // #495446 — 6.35:1 on #E5E8CE, 7.51:1 on #F8F9F2
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFF8F9F2),
+    surfaceContainer = Color(0xFFECEEE0),
+    surfaceContainerHigh = Color(0xFFE5E8CE),
+    surfaceContainerHighest = Color(0xFFDCE0C4),
     outline = MutedForestSage,              // #789575 — Secondary borders & outlines
     outlineVariant = BorderDivider,         // #CFD5BC — Subtle dividers & card borders
     error = WarmTerracottaUdhaar,           // #8C2D19 — Udhaar / Error primary
-    onError = BrightIvoryCard,              // #F8F9F2 — 7.92:1 on WarmTerracottaUdhaar
+    onError = Color.White,                  // #FFFFFF — >= 7.9:1 on WarmTerracottaUdhaar
     errorContainer = UdhaarContainer,       // #F4E6DF — Udhaar / Error container
     onErrorContainer = OnUdhaarContainer    // #7A2414 — 8.24:1 on UdhaarContainer
 )
 
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFF34D399),
-    onPrimary = Color(0xFF022C22),
-    primaryContainer = Color(0xFF064E3B),
-    onPrimaryContainer = Color(0xFFD1FAE5),
-    secondary = Color(0xFF94A3B8),
-    onSecondary = Color(0xFF0F172A),
-    secondaryContainer = Color(0xFF1E293B),
-    onSecondaryContainer = Color(0xFFF1F5F9),
-    tertiary = Color(0xFF34D399),
-    onTertiary = Color(0xFF022C22),
-    background = Color(0xFF0B0F14),
-    onBackground = Color(0xFFF8FAFC),
-    surface = Color(0xFF131A22),
-    onSurface = Color(0xFFF8FAFC),
-    surfaceVariant = Color(0xFF1C2530),
-    onSurfaceVariant = Color(0xFF94A3B8),
-    outline = Color(0xFF334155),
-    outlineVariant = Color(0xFF222D3B),
-    error = Color(0xFFFCA5A5),
-    errorContainer = Color(0xFF7F1D1D),
-    onErrorContainer = Color(0xFFFEE2E2)
+    primary = Color(0xFF8CE6C2),
+    onPrimary = Color(0xFF0C2218),
+    primaryContainer = Color(0xFF1F4E3D),
+    onPrimaryContainer = Color(0xFFD6E6D9),
+    secondary = Color(0xFFB8C4B4),
+    onSecondary = Color(0xFF141914),
+    secondaryContainer = Color(0xFF242C23),
+    onSecondaryContainer = Color(0xFFECEEE0),
+    tertiary = Color(0xFF8CE6C2),
+    onTertiary = Color(0xFF0C2218),
+    background = Color(0xFF141914),
+    onBackground = Color(0xFFECEEE0),
+    surface = Color(0xFF1C221B),
+    onSurface = Color(0xFFECEEE0),
+    surfaceVariant = Color(0xFF242C23),
+    onSurfaceVariant = Color(0xFFB8C4B4),
+    surfaceContainerLowest = Color(0xFF0E120E),
+    surfaceContainerLow = Color(0xFF141914),
+    surfaceContainer = Color(0xFF1C221B),
+    surfaceContainerHigh = Color(0xFF242C23),
+    surfaceContainerHighest = Color(0xFF2D362B),
+    outline = Color(0xFF4A5D48),
+    outlineVariant = Color(0xFF2D362B),
+    error = Color(0xFFF2B8B5),
+    onError = Color(0xFF601410),
+    errorContainer = Color(0xFF5C1E14),
+    onErrorContainer = Color(0xFFF9DEDC)
 )
 
 val KiranaTapFontFamily = FontFamily(
@@ -207,7 +218,7 @@ data class RetailSemanticColors(
 )
 
 private val LightSemanticColors = RetailSemanticColors(
-    marigold = WarmMarigold,
+    marigold = Color(0xFF8A5300),              // >= 4.5:1 contrast on white/ivory/sage surfaces
     marigoldContainer = MarigoldContainer,
     onMarigoldContainer = OnMarigoldContainer, // MUST be #78350F for >= 4.5:1 AA (Wave 3 fix)
     info = Color(0xFF0369A1),
@@ -234,18 +245,18 @@ private val DarkSemanticColors = RetailSemanticColors(
     info = Color(0xFF7DD3FC),
     infoContainer = Color(0xFF0C2D3E),
     onInfoContainer = Color(0xFFBAE6FD),
-    udhaar = Color(0xFFFCA5A5),
-    udhaarContainer = Color(0xFF450A0A),
-    onUdhaarContainer = Color(0xFFFECACA),
-    success = Color(0xFF6EE7B7),
-    successContainer = Color(0xFF064E3B),
-    onSuccessContainer = Color(0xFFD1FAE5),
-    heroContainer = Color(0xFF064E3B),
-    onHeroContainer = Color(0xFFF8FAFC),
+    udhaar = Color(0xFFF2B8B5),
+    udhaarContainer = Color(0xFF5C1E14),
+    onUdhaarContainer = Color(0xFFF9DEDC),
+    success = Color(0xFF8CE6C2),
+    successContainer = Color(0xFF1F4E3D),
+    onSuccessContainer = Color(0xFFD6E6D9),
+    heroContainer = Color(0xFF1F4E3D),
+    onHeroContainer = Color(0xFFECEEE0),
     cafeContainer = Color(0xFF2E2218),
     onCafeContainer = Color(0xFFE0B089),
-    snackContainer = Color(0xFF1F2937),
-    onSnackContainer = Color(0xFFD1D5DB)
+    snackContainer = Color(0xFF242C23),
+    onSnackContainer = Color(0xFFECEEE0)
 )
 
 val LocalRetailSemanticColors = staticCompositionLocalOf { LightSemanticColors }

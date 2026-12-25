@@ -76,7 +76,7 @@ function AboutContent({ onNavigate }: { onNavigate: (path: RoutePath) => void })
       <header className="border-b border-border pb-5">
         <h1 className="text-3xl font-extrabold tracking-tight text-ink">About KiranaTap</h1>
         <p className="mt-2 text-xs font-semibold text-muted">
-          Android App ID: {SITE.packageId} · Based in {SITE.location}
+          Based in {SITE.location}
         </p>
       </header>
 
@@ -104,7 +104,7 @@ function AboutContent({ onNavigate }: { onNavigate: (path: RoutePath) => void })
           </li>
           <li>
             <strong className="text-ink">Thermal receipt printing &amp; WhatsApp bills:</strong>{' '}
-            Standard 58mm/80mm ESC/POS Bluetooth thermal printers plus PDF/text WhatsApp receipts.
+            Standard 58mm/80mm Bluetooth thermal printers plus PDF/text WhatsApp receipts.
           </li>
           <li>
             <strong className="text-ink">Optional Family Pro multi-phone sync:</strong> Keep
@@ -114,13 +114,12 @@ function AboutContent({ onNavigate }: { onNavigate: (path: RoutePath) => void })
       </section>
 
       <section className="space-y-2.5">
-        <h2 className="text-lg font-extrabold text-ink">Simple prepaid pricing, zero AutoPay</h2>
+        <h2 className="text-lg font-extrabold text-ink">Simple prepaid pricing, no AutoPay</h2>
         <p>
           Every new shop starts with a 15-day full Family Pro free trial (no card or UPI required),
           followed by a 7-day grace period and a permanent free tier of 15 bills per day. When you
-          want unlimited billing or multi-phone team sync, you can purchase a prepaid one-time UPI
-          pass via Razorpay (Solo Pro or Family Pro, 30-day or 1-year)—with zero recurring AutoPay
-          mandates.{' '}
+          want unlimited billing or multi-phone team sync, you can purchase a one-time prepaid plan
+          online (Solo Pro or Family Pro, 30-day or 1-year)—with no recurring AutoPay mandates.{' '}
           <a
             href="/pricing"
             onClick={(e) => {
@@ -179,7 +178,7 @@ function PrivacyContent({ onNavigate }: { onNavigate: (path: RoutePath) => void 
         <p>
           KiranaTap is built to run locally on your Android device. Your shop catalog, bills, stock
           quantities, expenses, and customer khata records are stored in a local database directly
-          on your phone (SQLite).
+          on your phone.
         </p>
         <p>
           If you choose to sign in or enable Family Pro multi-phone sync, we process the following account
@@ -202,7 +201,7 @@ function PrivacyContent({ onNavigate }: { onNavigate: (path: RoutePath) => void 
           </li>
           <li>
             <strong>Bluetooth:</strong> Used solely to connect and print receipts to paired 58mm or
-            80mm thermal receipt printers (ESC/POS compatible).
+            80mm thermal receipt printers.
           </li>
           <li>
             <strong>Notifications:</strong> Used for optional pass expiry reminders and sync status.
@@ -256,7 +255,7 @@ function PrivacyContent({ onNavigate }: { onNavigate: (path: RoutePath) => void 
           KiranaTap does not run third-party advertising pixels, cross-site trackers, or marketing
           analytics cookies. This website uses only strictly essential session data required to
           keep you signed in on Manage Plan, remember that you dismissed the cookie notice, and
-          complete Razorpay UPI checkout.
+          complete secure online checkout.
         </p>
       </section>
 
@@ -369,10 +368,10 @@ function TermsContent({ onNavigate }: { onNavigate: (path: RoutePath) => void })
       </section>
 
       <section className="space-y-2.5">
-        <h2 className="text-lg font-extrabold text-ink">3. Prepaid UPI passes</h2>
+        <h2 className="text-lg font-extrabold text-ink">3. Prepaid plans</h2>
         <p>
-          Paid access is sold exclusively as prepaid one-time UPI passes processed via Razorpay.
-          There is no automatic bank debit (no UPI AutoPay mandate). Current pass prices:
+          Paid access is sold exclusively as one-time prepaid plans. There is no automatic bank
+          debit (no UPI AutoPay mandate). Current plan prices:
         </p>
         <ul className="list-disc space-y-1.5 pl-5 text-ink">
           <li>
@@ -384,8 +383,8 @@ function TermsContent({ onNavigate }: { onNavigate: (path: RoutePath) => void })
           </li>
         </ul>
         <p>
-          Purchasing a pass before your active pass expires extends your expiry date by stacking the
-          new pass duration onto your remaining days. See our{' '}
+          Purchasing a plan before your active plan expires extends your expiry date by adding the
+          new duration onto your remaining days. See our{' '}
           <a
             href="/refund"
             onClick={(e) => {
@@ -435,7 +434,7 @@ function RefundContent() {
           Refund &amp; Cancellation Policy
         </h1>
         <p className="mt-2 text-xs font-semibold text-muted">
-          Effective: {SITE.effectiveDate} · Prepaid One-Time UPI Passes
+          Effective: {SITE.effectiveDate} · One-Time Prepaid Plans
         </p>
       </header>
 
@@ -443,8 +442,8 @@ function RefundContent() {
         <h2 className="text-lg font-extrabold text-ink">1. Cancellation (No AutoPay)</h2>
         <p>
           KiranaTap does not use recurring subscriptions or automatic bank debits (UPI AutoPay
-          mandates). Every Solo Pro or Family Pro pass is a one-time prepaid purchase for 30 days or
-          365 days. You do not need to cancel anything to stop future charges—when your pass
+          mandates). Every Solo Pro or Family Pro plan is a one-time prepaid purchase for 30 days or
+          365 days. You do not need to cancel anything to stop future charges—when your plan
           expires, you are never billed automatically and your shop safely moves to the free tier.
         </p>
       </section>
@@ -453,14 +452,14 @@ function RefundContent() {
         <h2 className="text-lg font-extrabold text-ink">2. Refund eligibility</h2>
         <p>
           Because KiranaTap provides a full 15-day free trial before any purchase is requested,
-          activated prepaid passes are generally non-refundable once used. However, we issue a full
+          activated prepaid plans are generally non-refundable once used. However, we issue a full
           refund in any of the following cases:
         </p>
         <ul className="list-disc space-y-1.5 pl-5 text-ink">
-          <li>Duplicate payment for the same pass or shop account</li>
+          <li>Duplicate payment for the same plan or shop account (not subject to the 7-day limit)</li>
           <li>
-            UPI amount was debited but the pass failed to activate and could not be credited after
-            verification
+            Amount was debited but the plan failed to activate and could not be credited after
+            verification (not subject to the 7-day limit)
           </li>
           <li>Accidental purchase reported within 7 days with minimal or no Pro usage</li>
         </ul>
@@ -476,9 +475,10 @@ function RefundContent() {
           >
             {SITE.supportEmail}
           </a>{' '}
-          within 7 days of the transaction with your registered email or shop name, payment date,
-          and Razorpay Payment ID or 12-digit UPI reference number (UTR). We respond within 24 to 48
-          business hours.
+          with your registered email or shop name, payment date, and Razorpay Payment ID or 12-digit
+          UPI reference number (UTR). Accidental-purchase requests must be submitted within 7 days
+          of the transaction; duplicate-payment and failed-debit claims may be reported anytime. We
+          respond within 24 to 48 business hours.
         </p>
       </section>
 

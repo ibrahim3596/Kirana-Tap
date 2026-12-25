@@ -33,7 +33,7 @@ interface SyncDao {
     @Query("SELECT * FROM sync_outbox WHERE attempts < :maxAttempts ORDER BY createdAtEpochMs ASC LIMIT :limit")
     fun pending(limit: Int = 100, maxAttempts: Int = 5): List<SyncOutboxEntity>
 
-    @Query("SELECT COUNT(*) FROM sync_outbox")
+    @Query("SELECT COUNT(*) FROM sync_outbox WHERE attempts < 5")
     fun pendingCount(): Int
 
     @Query("SELECT COUNT(*) FROM sync_outbox WHERE attempts >= :maxAttempts")

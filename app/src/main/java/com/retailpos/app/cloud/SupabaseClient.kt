@@ -135,12 +135,12 @@ class SupabaseClient(
         val merged = queryParams + fragmentParams
 
         val expectedState = consumePendingOAuthState?.invoke() ?: pendingOAuthState
-        val verifier = consumePendingPkce?.invoke() ?: pendingPkceVerifier
         pendingOAuthState = null
-        pendingPkceVerifier = null
 
         val callbackError = merged["error_description"] ?: merged["error"]
         if (!callbackError.isNullOrBlank()) {
+            consumePendingPkce?.invoke()
+            pendingPkceVerifier = null
             return CloudResult.Error(callbackError)
         }
 
@@ -148,6 +148,9 @@ class SupabaseClient(
         if (expectedState.isNullOrBlank() || returnedState != expectedState) {
             return CloudResult.Error("OAuth state validation failed. Please try signing in again.")
         }
+
+        val verifier = consumePendingPkce?.invoke() ?: pendingPkceVerifier
+        pendingPkceVerifier = null
 
         val authCode = merged["code"].orEmpty()
         if (authCode.isBlank() || verifier.isNullOrBlank()) {
@@ -180,17 +183,17 @@ class SupabaseClient(
         if (!res.isSuccessful) {
             return CloudResult.Error(extractError(res.body, "Could not load user profile"), res.statusCode)
         }
-        val obj = runCatching { json.parseToJsonElement(res.body).jsonObject }.getOrNull()
+        val obj = runCatching { json.parseToJsonElement(res.body) as? JsonObject }.getOrNull()
             ?: return CloudResult.Error("Invalid user payload")
-        val id = obj["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val id = (obj["id"] as? JsonPrimitive)?.contentOrNull.orEmpty()
         if (id.isBlank()) return CloudResult.Error("Missing user ID in Supabase response")
         return CloudResult.Success(
             SupabaseSession(
                 accessToken = accessToken,
                 refreshToken = refreshToken,
                 userId = id,
-                phone = obj["phone"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                email = obj["email"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                phone = (obj["phone"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
+                email = (obj["email"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
             )
         )
     }
@@ -208,18 +211,20 @@ class SupabaseClient(
             body = payload,
         )
         if (!res.isSuccessful) {
-            return CloudResult.Error("Session refresh failed (${res.statusCode})")
+            return CloudResult.Error("Session refresh failed (${res.statusCode})", res.statusCode)
         }
-        val obj = runCatching { json.parseToJsonElement(res.body).jsonObject }.getOrNull()
+        val obj = runCatching { json.parseToJsonElement(res.body) as? JsonObject }.getOrNull()
             ?: return CloudResult.Error("Invalid refresh response.")
-        val accessToken = obj["access_token"]?.jsonPrimitive?.contentOrNull
+        val accessToken = (obj["access_token"] as? JsonPrimitive)?.contentOrNull
             ?: return CloudResult.Error("Missing access token in refresh response.")
-        val newRefresh = obj["refresh_token"]?.jsonPrimitive?.contentOrNull ?: refreshToken
-        val userObj = obj["user"]?.jsonObject
-        val userId = userObj?.get("id")?.jsonPrimitive?.contentOrNull ?: return CloudResult.Error("Missing user id.")
-        val phone = userObj["phone"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        val email = userObj["email"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        val expiresAt = obj["expires_at"]?.jsonPrimitive?.longOrNull ?: 0L
+        val newRefresh = (obj["refresh_token"] as? JsonPrimitive)?.contentOrNull ?: refreshToken
+        val userObj = obj["user"] as? JsonObject
+        val userId = (userObj?.get("id") as? JsonPrimitive)?.contentOrNull ?: return CloudResult.Error("Missing user id.")
+        val phone = (userObj["phone"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val email = (userObj["email"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val expiresAt = (obj["expires_at"] as? JsonPrimitive)?.longOrNull
+            ?: (obj["expires_in"] as? JsonPrimitive)?.longOrNull?.let { (System.currentTimeMillis() / 1000L) + it }
+            ?: 0L
         return CloudResult.Success(
             SupabaseSession(
                 accessToken = accessToken,
@@ -355,9 +360,10 @@ class SupabaseClient(
         shopId: String,
     ): CloudResult<List<CloudMemberInfo>> {
         requireConfigured()?.let { return it }
+        val encodedShopId = URLEncoder.encode(shopId, "UTF-8")
         val res = transport.request(
             method = "GET",
-            url = "${config.normalizedUrl}/rest/v1/shop_members?shop_id=eq.$shopId&select=user_id,display_name,phone,joined_at",
+            url = "${config.normalizedUrl}/rest/v1/shop_members?shop_id=eq.$encodedShopId&select=user_id,display_name,phone,joined_at",
             headers = baseHeaders(session.accessToken),
         )
         if (!res.isSuccessful) {
@@ -513,9 +519,9 @@ class SupabaseClient(
         if (!res.isSuccessful) {
             return CloudResult.Error(extractError(res.body, "Could not load subscription"), res.statusCode)
         }
-        val arr = runCatching { json.parseToJsonElement(res.body).jsonArray }.getOrNull()
+        val arr = runCatching { json.parseToJsonElement(res.body) as? JsonArray }.getOrNull()
             ?: return CloudResult.Error("Invalid subscription payload")
-        val obj = arr.firstOrNull()?.jsonObject ?: return CloudResult.Success(null)
+        val obj = (arr.firstOrNull() as? JsonObject) ?: return CloudResult.Success(null)
         return CloudResult.Success(parseSubscriptionSnapshot(obj, shopId))
     }
 
@@ -541,15 +547,15 @@ class SupabaseClient(
         if (!res.isSuccessful) {
             return CloudResult.Error(extractError(res.body, "Could not start subscription checkout"), res.statusCode)
         }
-        val obj = runCatching { json.parseToJsonElement(res.body).jsonObject }.getOrNull()
+        val obj = runCatching { json.parseToJsonElement(res.body) as? JsonObject }.getOrNull()
             ?: return CloudResult.Error("Invalid checkout response")
-        val orderId = obj["order_id"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        val amountPaise = obj["amount_paise"]?.jsonPrimitive?.longOrNull ?: 0L
-        val currency = obj["currency"]?.jsonPrimitive?.contentOrNull ?: "INR"
-        val subId = obj["subscription_id"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        val shortUrl = obj["short_url"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        val resolvedPlan = obj["plan_code"]?.jsonPrimitive?.contentOrNull ?: planCode
-        val keyId = obj["key_id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val orderId = (obj["order_id"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val amountPaise = (obj["amount_paise"] as? JsonPrimitive)?.longOrNull ?: 0L
+        val currency = (obj["currency"] as? JsonPrimitive)?.contentOrNull ?: "INR"
+        val subId = (obj["subscription_id"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val shortUrl = (obj["short_url"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val resolvedPlan = (obj["plan_code"] as? JsonPrimitive)?.contentOrNull ?: planCode
+        val keyId = (obj["key_id"] as? JsonPrimitive)?.contentOrNull.orEmpty()
         val hasOrder = orderId.isNotBlank() && keyId.isNotBlank()
         val hasSub = subId.isNotBlank() && (shortUrl.isNotBlank() || keyId.isNotBlank())
         if (!hasOrder && !hasSub) {
@@ -596,7 +602,7 @@ class SupabaseClient(
         if (!res.isSuccessful) {
             return CloudResult.Error(extractError(res.body, "Could not verify subscription"), res.statusCode)
         }
-        val obj = runCatching { json.parseToJsonElement(res.body).jsonObject }.getOrNull()
+        val obj = runCatching { json.parseToJsonElement(res.body) as? JsonObject }.getOrNull()
             ?: return CloudResult.Error("Invalid subscription verification payload")
         val subObj = (obj["subscription"] as? JsonObject) ?: obj
         return CloudResult.Success(parseSubscriptionSnapshot(subObj, shopId))
@@ -604,13 +610,13 @@ class SupabaseClient(
 
     private fun parseSubscriptionSnapshot(obj: JsonObject, fallbackShopId: String): SubscriptionSnapshot =
         SubscriptionSnapshot(
-            shopId = obj["shop_id"]?.jsonPrimitive?.contentOrNull ?: fallbackShopId,
-            planCode = obj["plan_code"]?.jsonPrimitive?.contentOrNull ?: "trial",
-            status = obj["status"]?.jsonPrimitive?.contentOrNull ?: "trial",
-            currentPeriodEndEpochMs = parseIsoEpochMs(obj["current_period_end"]?.jsonPrimitive?.contentOrNull),
-            graceUntilEpochMs = parseIsoEpochMs(obj["grace_until"]?.jsonPrimitive?.contentOrNull),
-            trialEndsAtEpochMs = parseIsoEpochMs(obj["trial_ends_at"]?.jsonPrimitive?.contentOrNull),
-            updatedAtEpochMs = parseIsoEpochMs(obj["updated_at"]?.jsonPrimitive?.contentOrNull) ?: 0L,
+            shopId = (obj["shop_id"] as? JsonPrimitive)?.contentOrNull ?: fallbackShopId,
+            planCode = (obj["plan_code"] as? JsonPrimitive)?.contentOrNull ?: "trial",
+            status = (obj["status"] as? JsonPrimitive)?.contentOrNull ?: "trial",
+            currentPeriodEndEpochMs = parseIsoEpochMs((obj["current_period_end"] as? JsonPrimitive)?.contentOrNull),
+            graceUntilEpochMs = parseIsoEpochMs((obj["grace_until"] as? JsonPrimitive)?.contentOrNull),
+            trialEndsAtEpochMs = parseIsoEpochMs((obj["trial_ends_at"] as? JsonPrimitive)?.contentOrNull),
+            updatedAtEpochMs = parseIsoEpochMs((obj["updated_at"] as? JsonPrimitive)?.contentOrNull) ?: 0L,
         )
 
     internal fun parseIsoEpochMs(raw: String?): Long? {
@@ -624,23 +630,26 @@ class SupabaseClient(
         if (!res.isSuccessful) {
             return CloudResult.Error(extractError(res.body, fallbackErr), res.statusCode)
         }
-        val obj = runCatching { json.parseToJsonElement(res.body).jsonObject }.getOrNull()
+        val obj = runCatching { json.parseToJsonElement(res.body) as? JsonObject }.getOrNull()
             ?: return CloudResult.Error("Invalid auth response")
-        val accessToken = obj["access_token"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        val refreshToken = obj["refresh_token"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val accessToken = (obj["access_token"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val refreshToken = (obj["refresh_token"] as? JsonPrimitive)?.contentOrNull.orEmpty()
         val userObj = obj["user"] as? JsonObject
-        val userId = userObj?.get("id")?.jsonPrimitive?.contentOrNull.orEmpty()
+        val userId = (userObj?.get("id") as? JsonPrimitive)?.contentOrNull.orEmpty()
         if (accessToken.isBlank() || userId.isBlank()) {
             return CloudResult.Error("Incomplete session returned by Supabase")
         }
+        val expiresAt = (obj["expires_at"] as? JsonPrimitive)?.longOrNull
+            ?: (obj["expires_in"] as? JsonPrimitive)?.longOrNull?.let { (System.currentTimeMillis() / 1000L) + it }
+            ?: 0L
         return CloudResult.Success(
             SupabaseSession(
                 accessToken = accessToken,
                 refreshToken = refreshToken,
                 userId = userId,
-                phone = userObj?.get("phone")?.jsonPrimitive?.contentOrNull.orEmpty(),
-                email = userObj?.get("email")?.jsonPrimitive?.contentOrNull.orEmpty(),
-                expiresAtEpochSec = obj["expires_at"]?.jsonPrimitive?.longOrNull ?: 0L,
+                phone = (userObj?.get("phone") as? JsonPrimitive)?.contentOrNull.orEmpty(),
+                email = (userObj?.get("email") as? JsonPrimitive)?.contentOrNull.orEmpty(),
+                expiresAtEpochSec = expiresAt,
             )
         )
     }
@@ -649,27 +658,27 @@ class SupabaseClient(
         if (!res.isSuccessful) {
             return CloudResult.Error(extractError(res.body, fallbackErr), res.statusCode)
         }
-        val obj = runCatching { json.parseToJsonElement(res.body).jsonObject }.getOrNull()
+        val obj = runCatching { json.parseToJsonElement(res.body) as? JsonObject }.getOrNull()
             ?: return CloudResult.Error("Invalid shop response")
-        val id = obj["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val id = (obj["id"] as? JsonPrimitive)?.contentOrNull.orEmpty()
         if (id.isBlank()) return CloudResult.Error("Shop ID missing in response")
         return CloudResult.Success(
             CloudShopInfo(
                 id = id,
-                name = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                phone = obj["phone"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                receiptHeader = obj["receipt_header"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                receiptFooter = obj["receipt_footer"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                name = (obj["name"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
+                phone = (obj["phone"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
+                receiptHeader = (obj["receipt_header"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
+                receiptFooter = (obj["receipt_footer"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
             )
         )
     }
 
     private fun extractError(body: String, fallback: String): String {
-        val obj = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull() ?: return fallback
-        val msg = obj["msg"]?.jsonPrimitive?.contentOrNull
-            ?: obj["message"]?.jsonPrimitive?.contentOrNull
-            ?: obj["error_description"]?.jsonPrimitive?.contentOrNull
-            ?: obj["error"]?.jsonPrimitive?.contentOrNull
+        val obj = runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull() ?: return fallback
+        val msg = (obj["msg"] as? JsonPrimitive)?.contentOrNull
+            ?: (obj["message"] as? JsonPrimitive)?.contentOrNull
+            ?: (obj["error_description"] as? JsonPrimitive)?.contentOrNull
+            ?: (obj["error"] as? JsonPrimitive)?.contentOrNull
         return msg?.takeIf { it.isNotBlank() } ?: fallback
     }
 
@@ -678,8 +687,8 @@ class SupabaseClient(
         return raw.split("&").mapNotNull { pair ->
             val idx = pair.indexOf('=')
             if (idx <= 0) return@mapNotNull null
-            val key = URLDecoder.decode(pair.substring(0, idx), "UTF-8")
-            val value = URLDecoder.decode(pair.substring(idx + 1), "UTF-8")
+            val key = runCatching { URLDecoder.decode(pair.substring(0, idx), "UTF-8") }.getOrNull() ?: return@mapNotNull null
+            val value = runCatching { URLDecoder.decode(pair.substring(idx + 1), "UTF-8") }.getOrNull() ?: return@mapNotNull null
             key to value
         }.toMap()
     }

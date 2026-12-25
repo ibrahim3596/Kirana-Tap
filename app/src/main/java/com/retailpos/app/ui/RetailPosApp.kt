@@ -161,28 +161,6 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
         }
         return
     }
-    if (!store.isPrototypePreview && store.isAppLocked) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-                .statusBarsPadding()
-                .navigationBarsPadding(),
-        ) {
-            AppLockGate(store = store)
-        }
-        return
-    }
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, store.appLockEnabled, store.isPrototypePreview) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP && !store.isPrototypePreview && store.appLockEnabled) {
-                store.lockApp()
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
     val cloudCoordinator = remember(store.isPrototypePreview) {
         if (store.isPrototypePreview) null
         else RetailStoreProvider.cloudCoordinator(context)
@@ -191,10 +169,6 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
     val cloudSession = cloudState?.session
     var openPlanOnSettingsOpen by rememberSaveable { mutableStateOf(false) }
     var showLaunchPlanModal by remember { mutableStateOf(false) }
-    val notificationPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-        contract = androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
-    ) { /* optional permission; reminders fail gracefully if denied */ }
-
     var selectedTab by rememberSaveable { mutableStateOf(MainTab.Shop) }
     var overlayStack by rememberSaveable(stateSaver = RetailOverlayStackSaver) {
         mutableStateOf<List<RetailOverlay>>(
@@ -207,8 +181,59 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
             }
         )
     }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarScope = rememberCoroutineScope()
+    val showSnackbar: (String) -> Unit = { message ->
+        snackbarScope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(message = message, duration = SnackbarDuration.Short)
+        }
+    }
+    val showSnackbarWithAction: (String, String, () -> Unit) -> Unit = { message, actionLabel, onAction ->
+        snackbarScope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val result = snackbarHostState.showSnackbar(
+                message = message,
+                actionLabel = actionLabel,
+                duration = SnackbarDuration.Short
+            )
+            if (result == SnackbarResult.ActionPerformed) onAction()
+        }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, store.appLockEnabled, store.isPrototypePreview) {
+        val observer = LifecycleEventObserver { _, event ->
+            val isConfigChange = (context as? android.app.Activity)?.isChangingConfigurations == true
+            if (event == Lifecycle.Event.ON_STOP && !store.isPrototypePreview && store.appLockEnabled && !isConfigChange) {
+                store.lockApp()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    if (!store.isPrototypePreview && store.isAppLocked) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+        ) {
+            AppLockGate(store = store)
+        }
+        return
+    }
+
+    val notificationPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { /* optional permission; reminders fail gracefully if denied */ }
+
     val currentOverlay = overlayStack.lastOrNull()
-    val pushOverlay: (RetailOverlay) -> Unit = { next -> overlayStack = overlayStack + next }
+    val pushOverlay: (RetailOverlay) -> Unit = { next ->
+        if (overlayStack.lastOrNull() != next) overlayStack = overlayStack + next
+    }
     val popOverlay: () -> Unit = { if (overlayStack.isNotEmpty()) overlayStack = overlayStack.dropLast(1) }
     val replaceOverlay: (RetailOverlay) -> Unit = { next ->
         overlayStack = if (overlayStack.isEmpty()) listOf(next) else overlayStack.dropLast(1) + next
@@ -218,6 +243,14 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
         openPlanOnSettingsOpen = true
         if (currentOverlay != RetailOverlay.Settings) {
             pushOverlay(RetailOverlay.Settings)
+        }
+    }
+
+    val pendingPlanOpen by com.retailpos.app.PlanNavigationBus.openPlanRequests.collectAsState()
+    LaunchedEffect(pendingPlanOpen, store.isPrototypePreview) {
+        if (pendingPlanOpen && !store.isPrototypePreview) {
+            com.retailpos.app.PlanNavigationBus.consume()
+            openPlans()
         }
     }
 
@@ -265,25 +298,6 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
         currentOverlay == RetailOverlay.ShopSetup
     )
 
-    val snackbarHostState = remember { SnackbarHostState() }
-    val snackbarScope = rememberCoroutineScope()
-    val showSnackbar: (String) -> Unit = { message ->
-        snackbarScope.launch {
-            snackbarHostState.currentSnackbarData?.dismiss()
-            snackbarHostState.showSnackbar(message = message, duration = SnackbarDuration.Short)
-        }
-    }
-    val showSnackbarWithAction: (String, String, () -> Unit) -> Unit = { message, actionLabel, onAction ->
-        snackbarScope.launch {
-            snackbarHostState.currentSnackbarData?.dismiss()
-            val result = snackbarHostState.showSnackbar(
-                message = message,
-                actionLabel = actionLabel,
-                duration = SnackbarDuration.Short
-            )
-            if (result == SnackbarResult.ActionPerformed) onAction()
-        }
-    }
     val reduceMotion = remember(context) {
         runCatching {
             Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
@@ -643,7 +657,7 @@ fun RetailPosApp(storeOverride: RetailStoreContract? = null) {
                             "Exports and cloud sync are paused. Unlimited offline billing stays active during grace. Renew anytime with a one-time UPI pass."
                     else ->
                         "Free plan (15 bills/day)" to
-                            "Your shop data and Khata are completely safe. Renew Solo or Family Pro anytime for unlimited billing, Smart Scan, and exports."
+                            "Your shop data, Khata, and free phone backup stay completely safe. Renew Solo or Family Pro anytime for unlimited billing, Smart Scan, and CSV/PDF report exports."
                 }
                 ProUpgradeDialog(
                     prompt = ProLockPrompt(title = modalTitle, message = modalBody, actionLabel = "View Plans"),

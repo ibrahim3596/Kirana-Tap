@@ -11,6 +11,7 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 const ORDER_ID_REGEX = /^order_[A-Za-z0-9]+$/;
 const PAYMENT_ID_REGEX = /^pay_[A-Za-z0-9]+$/;
 const SIGNATURE_REGEX = /^[0-9a-f]{64}$/;
+const SUB_ID_REGEX = /^sub_[A-Za-z0-9]+$/;
 
 const PLAN_CATALOG: Record<string, { amountPaise: number; durationDays: number; tier: "solo" | "family" }> = {
   solo_monthly_99: { amountPaise: 9900, durationDays: 30, tier: "solo" },
@@ -73,7 +74,24 @@ Deno.serve(async (req: Request) => {
       return json({ error: "Only the shop owner can verify subscriptions" }, 403);
     }
 
+    const userId = userData.user.id;
     const admin = createClient(supabaseUrl, serviceRoleKey);
+
+    // Rate limit per user (fail-closed on RPC error).
+    const { data: allowed, error: rlErr } = await admin.rpc("check_and_record_checkout_rate_limit", {
+      p_user_id: userId,
+      p_shop_id: shopId,
+      p_max_requests: 6,
+      p_window_seconds: 600,
+    });
+    if (rlErr) {
+      console.error("Rate limit check error", rlErr.message);
+      return json({ error: "Billing rate limiter temporarily unavailable. Please try again shortly." }, 503);
+    }
+    if (allowed === false) {
+      return json({ error: "Too many verification attempts. Please wait a few minutes and try again." }, 429);
+    }
+
     const orderId = String(body?.order_id ?? "").trim();
     const paymentId = String(body?.payment_id ?? "").trim();
     const signature = String(body?.signature ?? "").trim().toLowerCase();
@@ -185,6 +203,9 @@ Deno.serve(async (req: Request) => {
     if (!subscriptionId) {
       return json({ error: "Missing order_id or subscription_id" }, 400);
     }
+    if (!SUB_ID_REGEX.test(subscriptionId)) {
+      return json({ error: "Invalid subscription_id format" }, 400);
+    }
 
     if (paymentId && signature) {
       const signedPayload = `${paymentId}|${subscriptionId}`;
@@ -209,6 +230,24 @@ Deno.serve(async (req: Request) => {
     const rzpNoteShopId = String(rzpSub?.notes?.shop_id ?? "").trim();
     if (!rzpNoteShopId || rzpNoteShopId !== shopId) {
       return json({ error: "Subscription does not belong to this shop" }, 403);
+    }
+
+    // Do not overwrite an active higher-tier Family Pro prepaid pass with a legacy subscription upsert.
+    const existingPlanSpec = PLAN_CATALOG[String(existingSub?.plan_code ?? "")];
+    const existingEndMs = existingSub?.current_period_end ? Date.parse(existingSub.current_period_end) : 0;
+    const hasActiveFamilyPrepaid =
+      existingSub?.status === "active" &&
+      existingPlanSpec?.tier === "family" &&
+      Number.isFinite(existingEndMs) &&
+      existingEndMs > Date.now() &&
+      Boolean(existingSub?.last_payment_id);
+
+    if (hasActiveFamilyPrepaid) {
+      return json({
+        ok: true,
+        preserved: true,
+        subscription: existingSub,
+      });
     }
 
     const notePlan = String(rzpSub?.notes?.plan_code ?? "").trim();

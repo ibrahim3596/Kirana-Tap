@@ -1,12 +1,15 @@
 package com.retailpos.app
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.DisposableEffect
 import androidx.fragment.app.FragmentActivity
 import com.razorpay.Checkout
 import com.razorpay.PaymentData
@@ -14,19 +17,42 @@ import com.razorpay.PaymentResultWithDataListener
 import com.retailpos.app.cloud.OAuthCallbackBus
 import com.retailpos.app.cloud.RazorpayCheckoutBus
 import com.retailpos.app.cloud.RazorpayCheckoutEvent
+import com.retailpos.app.cloud.TrialReminderWorker
 import com.retailpos.app.ui.RetailPosApp
 import com.retailpos.app.ui.theme.RetailPosTheme
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+
+object PlanNavigationBus {
+    private val _openPlanRequests = MutableStateFlow(false)
+    val openPlanRequests: StateFlow<Boolean> = _openPlanRequests.asStateFlow()
+
+    fun requestOpen() {
+        _openPlanRequests.value = true
+    }
+
+    fun consume() {
+        _openPlanRequests.value = false
+    }
+}
 
 internal fun formatRazorpayErrorMessage(
     code: Int,
     rawResponse: String?,
 ): Pair<String, String> {
     if (!rawResponse.isNullOrBlank()) {
-        runCatching { Log.w("KiranaTap", "Razorpay payment error (code=$code): $rawResponse") }
+        runCatching {
+            if (BuildConfig.DEBUG) {
+                Log.w("KiranaTap", "Razorpay payment error (code=$code): $rawResponse")
+            } else {
+                Log.w("KiranaTap", "Razorpay payment error (code=$code)")
+            }
+        }
     }
     if (code == Checkout.PAYMENT_CANCELED) {
         return "Payment cancelled" to "Payment cancelled. No amount was charged."
@@ -51,24 +77,24 @@ internal fun formatRazorpayErrorMessage(
 
 class MainActivity : FragmentActivity(), PaymentResultWithDataListener {
     private val sageIvoryArgb = AndroidColor.parseColor("#E5E8CE")
+    private val darkSageBgArgb = AndroidColor.parseColor("#141914")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.light(
-                scrim = sageIvoryArgb,
-                darkScrim = sageIvoryArgb,
-            ),
-            navigationBarStyle = SystemBarStyle.light(
-                scrim = sageIvoryArgb,
-                darkScrim = sageIvoryArgb,
-            ),
-        )
+        val initialDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        applySystemBarStyle(initialDark)
         if (savedInstanceState == null) {
             emitIfOAuthCallback(intent)
+            emitIfOpenPlan(intent)
         }
         setContent {
-            RetailPosTheme {
+            val darkTheme = isSystemInDarkTheme()
+            DisposableEffect(darkTheme) {
+                applySystemBarStyle(darkTheme)
+                onDispose {}
+            }
+            RetailPosTheme(darkTheme = darkTheme) {
                 RetailPosApp()
             }
         }
@@ -78,6 +104,22 @@ class MainActivity : FragmentActivity(), PaymentResultWithDataListener {
         super.onNewIntent(intent)
         setIntent(intent)
         emitIfOAuthCallback(intent)
+        emitIfOpenPlan(intent)
+    }
+
+    private fun applySystemBarStyle(darkTheme: Boolean) {
+        val barStyle = if (darkTheme) {
+            SystemBarStyle.dark(scrim = darkSageBgArgb)
+        } else {
+            SystemBarStyle.light(
+                scrim = sageIvoryArgb,
+                darkScrim = darkSageBgArgb,
+            )
+        }
+        enableEdgeToEdge(
+            statusBarStyle = barStyle,
+            navigationBarStyle = barStyle,
+        )
     }
 
     override fun onPaymentSuccess(razorpayPaymentId: String?, paymentData: PaymentData?) {
@@ -92,7 +134,7 @@ class MainActivity : FragmentActivity(), PaymentResultWithDataListener {
                 .putString("subscription_id", subscriptionId)
                 .putString("order_id", orderId)
                 .putString("signature", signature)
-                .apply()
+                .commit()
         }
         RazorpayCheckoutBus.emit(
             RazorpayCheckoutEvent.Success(
@@ -124,6 +166,13 @@ class MainActivity : FragmentActivity(), PaymentResultWithDataListener {
         if (isOAuthCallback) {
             OAuthCallbackBus.emit(uri)
             intent.data = null
+        }
+    }
+
+    private fun emitIfOpenPlan(intent: Intent?) {
+        if (intent?.getBooleanExtra(TrialReminderWorker.EXTRA_OPEN_PLAN, false) == true) {
+            intent.removeExtra(TrialReminderWorker.EXTRA_OPEN_PLAN)
+            PlanNavigationBus.requestOpen()
         }
     }
 }

@@ -27,6 +27,7 @@ import com.retailpos.app.database.ShopProfileEntity
 import com.retailpos.app.database.StockMovementEntity
 import com.retailpos.app.database.SyncOutboxEntity
 import com.retailpos.app.database.SyncStateEntity
+import com.retailpos.app.domain.EntitlementState
 import com.retailpos.app.domain.SubscriptionEvaluation
 import com.retailpos.app.domain.SubscriptionPolicy
 import com.retailpos.app.domain.SubscriptionSnapshot
@@ -269,6 +270,7 @@ class CloudSyncCoordinator(
                 }
             }
             if (encrypted == null) {
+                prefs.edit().remove(KEY_SESSION).apply()
                 _state.value = _state.value.copy(
                     session = session,
                     errorMessage = "Secure token storage unavailable on this device; session kept in memory only."
@@ -325,6 +327,10 @@ class CloudSyncCoordinator(
             }
             when (val res = client.refreshSession(latest.refreshToken)) {
                 is CloudResult.Success -> {
+                    val current = _state.value.session
+                    if (current == null || current.userId != latest.userId) {
+                        return@withLock null
+                    }
                     saveSession(res.value)
                     res.value.accessToken
                 }
@@ -365,6 +371,7 @@ class CloudSyncCoordinator(
         val key = getOrCreateKeystoreKey() ?: return null
         return runCatching {
             val combined = Base64.decode(stored.removePrefix(ENC_PREFIX), Base64.NO_WRAP)
+            if (combined.size <= 12) return@runCatching null
             val iv = combined.copyOfRange(0, 12)
             val ct = combined.copyOfRange(12, combined.size)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -445,7 +452,7 @@ class CloudSyncCoordinator(
         receiptHeader: String,
         receiptFooter: String,
     ): CloudResult<CloudShopInfo> = withContext(Dispatchers.IO) {
-        val session = _state.value.session ?: return@withContext CloudResult.Error("Sign in first to create a cloud shop.")
+        val session = ensureValidSession() ?: return@withContext CloudResult.Error("Sign in first to create a cloud shop.")
         _state.value = _state.value.copy(isBusy = true, statusMessage = null, errorMessage = null)
 
         // Reuse an existing shop with the same name before creating a new one (prevents duplicates).
@@ -492,25 +499,28 @@ class CloudSyncCoordinator(
     }
 
     suspend fun resolveExistingShopAndSync(): CloudResult<CloudShopInfo?> = withContext(Dispatchers.IO) {
-        val session = _state.value.session ?: return@withContext CloudResult.Error("Sign in first.")
+        val session = ensureValidSession() ?: return@withContext CloudResult.Error("Sign in first.")
         _state.value = _state.value.copy(isBusy = true, statusMessage = null, errorMessage = null)
-        when (val shopsRes = client.fetchUserShops(session)) {
-            is CloudResult.Error -> {
-                _state.value = _state.value.copy(isBusy = false, errorMessage = shopsRes.message)
-                shopsRes
-            }
-            is CloudResult.Success -> {
-                val shop = shopsRes.value.firstOrNull()
-                if (shop == null) {
-                    _state.value = _state.value.copy(isBusy = false)
-                    CloudResult.Success(null)
-                } else {
-                    saveLinkedShop(shop)
-                    hydrateLocalShopProfile(shop)
-                    syncNow()
-                    CloudResult.Success(shop)
+        try {
+            when (val shopsRes = client.fetchUserShops(session)) {
+                is CloudResult.Error -> {
+                    _state.value = _state.value.copy(errorMessage = shopsRes.message)
+                    shopsRes
+                }
+                is CloudResult.Success -> {
+                    val shop = shopsRes.value.firstOrNull()
+                    if (shop == null) {
+                        CloudResult.Success(null)
+                    } else {
+                        saveLinkedShop(shop)
+                        hydrateLocalShopProfile(shop)
+                        syncNow()
+                        CloudResult.Success(shop)
+                    }
                 }
             }
+        } finally {
+            _state.value = _state.value.copy(isBusy = false)
         }
     }
 
@@ -528,7 +538,7 @@ class CloudSyncCoordinator(
     }
 
     suspend fun generateInviteCode(): CloudResult<CloudInviteInfo> {
-        val session = _state.value.session ?: return CloudResult.Error("Sign in first.")
+        val session = ensureValidSession() ?: return CloudResult.Error("Sign in first.")
         val shop = _state.value.linkedShop ?: return CloudResult.Error("Create or join a cloud shop first.")
         _state.value = _state.value.copy(isBusy = true, statusMessage = null, errorMessage = null)
         val res = client.createShopInvite(session, shop.id)
@@ -545,7 +555,7 @@ class CloudSyncCoordinator(
 
     suspend fun joinByInviteCode(code: String, memberName: String): CloudResult<CloudShopInfo> =
         withContext(Dispatchers.IO) {
-            val session = _state.value.session ?: return@withContext CloudResult.Error("Sign in first to join a family shop.")
+            val session = ensureValidSession() ?: return@withContext CloudResult.Error("Sign in first to join a family shop.")
             _state.value = _state.value.copy(isBusy = true, statusMessage = null, errorMessage = null)
             val res = client.joinShopByCode(session, code, memberName.ifBlank { session.displayIdentity })
             when (res) {
@@ -649,7 +659,11 @@ class CloudSyncCoordinator(
                     _state.value.localTrialStartedAtEpochMs,
                 )
                 if (!entitlement.canUseCloudSync) {
-                    val msg = "Cloud sync paused. Renew your subscription in Settings to resume sync (offline billing stays active)."
+                    val msg = if (entitlement.state == EntitlementState.Active) {
+                        "Solo Pro uses local on-device storage. Upgrade to Family Pro to sync across phones."
+                    } else {
+                        "Cloud sync paused. Renew your subscription in Settings to resume sync (offline billing stays active)."
+                    }
                     _state.value = _state.value.copy(
                         pendingOutboxCount = db.syncDao().pendingCount(),
                         errorMessage = msg,
@@ -665,7 +679,8 @@ class CloudSyncCoordinator(
                     val orderedTables = PUSH_ORDER.filter { grouped.containsKey(it) } +
                         grouped.keys.filterNot { it in PUSH_ORDER }
                     for (table in orderedTables) {
-                        val activeSession = _state.value.session ?: initialSession
+                        val activeSession = _state.value.session
+                            ?: return@withContext CloudResult.Error("Signed out during sync.")
                         val items = grouped[table].orEmpty()
                         if (items.isEmpty()) continue
                         val batch = partitionOutboxItems(items, json)
@@ -689,7 +704,10 @@ class CloudSyncCoordinator(
                                 pushedCount += batch.validItems.size
                             }
                             is CloudResult.Error -> {
-                                batch.validItems.forEach { db.syncDao().markFailed(it.id, pushRes.message) }
+                                val isPermanent4xx = pushRes.code in 400..499
+                                if (isPermanent4xx) {
+                                    batch.validItems.forEach { db.syncDao().markFailed(it.id, pushRes.message) }
+                                }
                                 Log.w("CloudSyncCoordinator", "Push sync failed (${pushRes.code}): ${pushRes.message}")
                                 val friendlyMsg = when {
                                     pushRes.code == 0 -> "Couldn't sync right now. Check your internet and try again."
@@ -710,7 +728,8 @@ class CloudSyncCoordinator(
                 val pendingCursors = mutableListOf<Pair<String, Long>>()
                 var maxServerCursorMs = db.syncDao().getState(STATE_LAST_SYNC_MS)?.toLongOrNull() ?: 0L
                 for ((table, timeCol) in PULL_TABLES) {
-                    val activeSession = _state.value.session ?: initialSession
+                    val activeSession = _state.value.session
+                        ?: return@withContext CloudResult.Error("Signed out during sync.")
                     val cursorKey = "last_pull_$table"
                     val sinceMs = db.syncDao().getState(cursorKey)?.toLongOrNull() ?: 0L
                     val pullRes = pullAllTablePages(pageSize = PULL_PAGE_SIZE) { offset, size ->
@@ -741,16 +760,35 @@ class CloudSyncCoordinator(
                     }
                 }
 
-                val appliedCounts = applyRemoteDeltas(pulledByTable)
+                val deltaResult = applyRemoteDeltasDetailed(pulledByTable)
                 pendingCursors.forEach { (cursorKey, tableMaxMs) ->
-                    db.syncDao().putState(SyncStateEntity(cursorKey, tableMaxMs.toString()))
+                    val safeCursorMs = when (cursorKey) {
+                        "last_pull_stock_movements" -> {
+                            val earliestOrphan = deltaResult.earliestSkippedStockMs
+                            if (earliestOrphan != null) minOf(tableMaxMs, (earliestOrphan - 1L).coerceAtLeast(0L)) else tableMaxMs
+                        }
+                        "last_pull_customer_ledger_entries" -> {
+                            val earliestOrphan = deltaResult.earliestSkippedLedgerMs
+                            if (earliestOrphan != null) minOf(tableMaxMs, (earliestOrphan - 1L).coerceAtLeast(0L)) else tableMaxMs
+                        }
+                        else -> tableMaxMs
+                    }
+                    val existingCursor = db.syncDao().getState(cursorKey)?.toLongOrNull() ?: 0L
+                    if (safeCursorMs > existingCursor) {
+                        db.syncDao().putState(SyncStateEntity(cursorKey, safeCursorMs.toString()))
+                    }
                 }
                 if (maxServerCursorMs > 0L) {
-                    db.syncDao().putState(SyncStateEntity(STATE_LAST_SYNC_MS, maxServerCursorMs.toString()))
+                    val hasOrphans = deltaResult.earliestSkippedStockMs != null || deltaResult.earliestSkippedLedgerMs != null
+                    if (!hasOrphans) {
+                        db.syncDao().putState(SyncStateEntity(STATE_LAST_SYNC_MS, maxServerCursorMs.toString()))
+                    }
                 }
-                refreshMembersInternal(_state.value.session ?: initialSession, shop.id)
+                val finalSession = _state.value.session
+                    ?: return@withContext CloudResult.Error("Signed out during sync.")
+                refreshMembersInternal(finalSession, shop.id)
 
-                val totalUpdates = pushedCount + appliedCounts.first + appliedCounts.second
+                val totalUpdates = pushedCount + deltaResult.appliedStock + deltaResult.appliedLedger
                 val summary = if (totalUpdates == 0) {
                     "All synced up."
                 } else {
@@ -776,6 +814,10 @@ class CloudSyncCoordinator(
     private fun applyRemoteDeltas(
         pulledByTable: Map<String, JsonArray>,
     ): Pair<Int, Int> = applyRemoteDeltasToDb(db, deviceId, pulledByTable)
+
+    private fun applyRemoteDeltasDetailed(
+        pulledByTable: Map<String, JsonArray>,
+    ): RemoteDeltaApplyResult = applyRemoteDeltasToDbDetailed(db, deviceId, pulledByTable)
 
     suspend fun refreshSubscription(): CloudResult<SubscriptionSnapshot?> = withContext(Dispatchers.IO) {
         val session = ensureValidSession() ?: return@withContext CloudResult.Error("Sign in first.")
@@ -824,6 +866,8 @@ class CloudSyncCoordinator(
         )
         if (verifiedFallback is CloudResult.Success && verifiedFallback.value != null) {
             saveCachedSubscription(verifiedFallback.value)
+            clearPendingRazorpayVerification()
+        } else if (res is CloudResult.Error && res.code == 400) {
             clearPendingRazorpayVerification()
         }
         verifiedFallback
@@ -1030,20 +1074,46 @@ internal suspend fun pullAllTablePages(
     return CloudResult.Success(JsonArray(allRows))
 }
 
+internal data class RemoteDeltaApplyResult(
+    val appliedStock: Int,
+    val appliedLedger: Int,
+    val earliestSkippedStockMs: Long? = null,
+    val earliestSkippedLedgerMs: Long? = null,
+)
+
 internal fun applyRemoteDeltasToDb(
     db: RetailPosDatabase,
     localDevice: String,
     pulledByTable: Map<String, JsonArray>,
 ): Pair<Int, Int> {
+    val result = applyRemoteDeltasToDbDetailed(db, localDevice, pulledByTable)
+    return result.appliedStock to result.appliedLedger
+}
+
+internal fun applyRemoteDeltasToDbDetailed(
+    db: RetailPosDatabase,
+    localDevice: String,
+    pulledByTable: Map<String, JsonArray>,
+): RemoteDeltaApplyResult {
     var appliedStock = 0
     var appliedLedger = 0
+    var earliestSkippedStockMs: Long? = null
+    var earliestSkippedLedgerMs: Long? = null
 
     db.runInTransaction {
+            val syncDao = db.syncDao()
 
             val shopRows = pulledByTable["shops"] ?: JsonArray(emptyList())
             val shopDao = db.shopProfileDao()
             shopRows.forEach { el ->
                 val obj = el as? JsonObject ?: return@forEach
+                val shopId = obj["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val remoteUpdatedAt = obj["updated_at_ms"]?.jsonPrimitive?.longOrNull ?: 0L
+                val lwwKey = "lww_shops_$shopId"
+                val localUpdatedAt = syncDao.getState(lwwKey)?.toLongOrNull() ?: 0L
+                if (shopId.isNotBlank() && !shouldApplyRemoteLww(remoteUpdatedAt, localUpdatedAt)) {
+                    return@forEach
+                }
                 val existing = shopDao.getProfile() ?: ShopProfileEntity()
                 val name = obj["name"]?.jsonPrimitive?.contentOrNull
                 val phone = obj["phone"]?.jsonPrimitive?.contentOrNull
@@ -1057,9 +1127,11 @@ internal fun applyRemoteDeltasToDb(
                         receiptFooter = footer ?: existing.receiptFooter,
                     )
                 )
+                if (shopId.isNotBlank() && remoteUpdatedAt > 0L) {
+                    syncDao.putState(SyncStateEntity(lwwKey, remoteUpdatedAt.toString()))
+                }
             }
 
-            val syncDao = db.syncDao()
             val productDao = db.productDao()
             val productRows = pulledByTable["products"] ?: JsonArray(emptyList())
             val newlyInsertedProductIds = mutableSetOf<String>()
@@ -1110,9 +1182,28 @@ internal fun applyRemoteDeltasToDb(
             barcodeRows.forEach { el ->
                 val obj = el as? JsonObject ?: return@forEach
                 val barcode = obj["barcode"]?.jsonPrimitive?.contentOrNull ?: return@forEach
-                val productId = obj["product_id"]?.jsonPrimitive?.contentOrNull ?: return@forEach
-                if (productDao.getById(productId) != null) {
+                val productId = obj["product_id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val remoteUpdatedAt = obj["updated_at_ms"]?.jsonPrimitive?.longOrNull ?: 0L
+                val lwwKey = "lww_product_barcodes_$barcode"
+                val localUpdatedAt = syncDao.getState(lwwKey)?.toLongOrNull() ?: 0L
+                if (!shouldApplyRemoteLww(remoteUpdatedAt, localUpdatedAt)) {
+                    return@forEach
+                }
+                val isTombstone = productId.isBlank() ||
+                    obj["deleted"]?.jsonPrimitive?.booleanOrNull == true
+                if (isTombstone) {
+                    db.openHelper.writableDatabase.execSQL(
+                        "DELETE FROM product_barcodes WHERE barcode = ?",
+                        arrayOf(barcode),
+                    )
+                    if (remoteUpdatedAt > 0L) {
+                        syncDao.putState(SyncStateEntity(lwwKey, remoteUpdatedAt.toString()))
+                    }
+                } else if (productDao.getById(productId) != null) {
                     productDao.upsertBarcode(ProductBarcodeEntity(barcode = barcode, productId = productId))
+                    if (remoteUpdatedAt > 0L) {
+                        syncDao.putState(SyncStateEntity(lwwKey, remoteUpdatedAt.toString()))
+                    }
                 }
             }
 
@@ -1257,6 +1348,8 @@ internal fun applyRemoteDeltasToDb(
                         )
                     )
                     appliedStock += 1
+                } else {
+                    earliestSkippedStockMs = earliestSkippedStockMs?.let { minOf(it, createdMs) } ?: createdMs
                 }
             }
 
@@ -1292,6 +1385,8 @@ internal fun applyRemoteDeltasToDb(
                         )
                     )
                     appliedLedger += 1
+                } else {
+                    earliestSkippedLedgerMs = earliestSkippedLedgerMs?.let { minOf(it, createdMs) } ?: createdMs
                 }
             }
 
@@ -1346,5 +1441,10 @@ internal fun applyRemoteDeltasToDb(
             }
 
     }
-    return appliedStock to appliedLedger
+    return RemoteDeltaApplyResult(
+        appliedStock = appliedStock,
+        appliedLedger = appliedLedger,
+        earliestSkippedStockMs = earliestSkippedStockMs,
+        earliestSkippedLedgerMs = earliestSkippedLedgerMs,
+    )
 }

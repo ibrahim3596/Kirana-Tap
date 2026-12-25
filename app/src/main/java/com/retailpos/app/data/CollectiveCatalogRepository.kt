@@ -90,7 +90,7 @@ class CollectiveCatalogRepository(
                 category = suggestion.category.ifBlank { existing?.category.orEmpty() },
                 mrpPaise = suggestion.mrpPaise ?: existing?.mrpPaise,
                 iconPath = iconPath ?: existing?.iconPath,
-                contributorShopCount = (existing?.contributorShopCount ?: 0) + 1,
+                contributorShopCount = existing?.contributorShopCount ?: 1,
                 updatedAtMillis = System.currentTimeMillis(),
             )
             entries[cleanBarcode] = merged

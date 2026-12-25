@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -64,6 +65,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -105,7 +107,9 @@ import kotlinx.coroutines.withContext
 import com.retailpos.app.ui.theme.LocalRetailSemanticColors
 import com.retailpos.app.ui.theme.RetailRadii
 import com.retailpos.app.ui.theme.RetailSpacing
-import kotlin.math.roundToLong
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.time.LocalDate
 
 private enum class ShopSegment { Items, Pending }
 private enum class ShopFilter(val label: String) {
@@ -135,7 +139,9 @@ internal fun SegmentedPillBar(
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = Modifier.padding(4.dp),
+            modifier = Modifier
+                .padding(4.dp)
+                .selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             labels.forEachIndexed { idx, label ->
@@ -204,8 +210,6 @@ fun MyShopTab(
     onOpenPlans: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    val configuration = LocalConfiguration.current
-    val compact = configuration.screenHeightDp < 700 || configuration.screenWidthDp < 360
     val globalCatalog = remember(context) { GlobalCatalogRepository.getInstance(context) }
     val localPrefs = remember(context) { context.getSharedPreferences("retailpos_local_prefs", Context.MODE_PRIVATE) }
     val shopCloudCoordinator = remember(store.isPrototypePreview, context) {
@@ -215,8 +219,8 @@ fun MyShopTab(
     val shopCloudState = shopCloudCoordinator?.state?.collectAsState()?.value
     val canUseSmartScan = if (store.isPrototypePreview) true else (shopCloudState?.entitlement()?.canUseSmartScan ?: true)
     var shopUpgradePrompt by remember { mutableStateOf<ProLockPrompt?>(null) }
-    var segment by remember { mutableStateOf(ShopSegment.Items) }
-    var filter by remember { mutableStateOf(ShopFilter.All) }
+    var segment by rememberSaveable { mutableStateOf(ShopSegment.Items) }
+    var filter by rememberSaveable { mutableStateOf(ShopFilter.All) }
     var shopSearchQuery by rememberSaveable { mutableStateOf("") }
     var showReorderDialog by remember { mutableStateOf(false) }
     var distributorPhone by remember { mutableStateOf(localPrefs.getString("distributor_phone", "").orEmpty()) }
@@ -255,8 +259,8 @@ fun MyShopTab(
     val filteredItems = remember(allItems, filter) {
         when (filter) {
             ShopFilter.All -> allItems
-            ShopFilter.Packed -> allItems.filter { it.barcode.isNotBlank() || it.unit == "pc" }
-            ShopFilter.Loose -> allItems.filter { it.unit in listOf("kg", "g", "L", "ml") }
+            ShopFilter.Packed -> allItems.filter { !it.isLoose }
+            ShopFilter.Loose -> allItems.filter { it.isLoose }
             ShopFilter.LowStock -> allItems.filter { it.stock <= it.lowStockAt }
         }
     }
@@ -687,6 +691,7 @@ fun MyShopTab(
         )
     }
     if (showReorderDialog) {
+        var phoneError by remember { mutableStateOf<String?>(null) }
         val reorderText = BillShareFormatter.formatDistributorReorderList(
             shopName = store.shopName,
             shopPhone = store.shopPhone,
@@ -699,18 +704,32 @@ fun MyShopTab(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = distributorPhone,
-                        onValueChange = { distributorPhone = it.filter(Char::isDigit).take(10) },
+                        onValueChange = {
+                            distributorPhone = it.filter(Char::isDigit).take(10)
+                            phoneError = null
+                        },
                         label = { Text("Distributor phone (optional)") },
                         placeholder = { Text("10-digit mobile number") },
                         singleLine = true,
+                        isError = phoneError != null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    if (phoneError != null) {
+                        Text(
+                            phoneError.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                     PickContactButton(
                         label = "Pick distributor contact",
                         modifier = Modifier.fillMaxWidth(),
-                        onPicked = { _, pickedPhone -> distributorPhone = pickedPhone },
-                        onError = { onNotify(it) },
+                        onPicked = { _, pickedPhone ->
+                            distributorPhone = pickedPhone
+                            phoneError = null
+                        },
+                        onError = { phoneError = it },
                     )
                     Column(
                         modifier = Modifier
@@ -731,8 +750,9 @@ fun MyShopTab(
                             BillShareFormatter.normalizeIndianPhone(distributorPhone)
                         }
                         if (distributorPhone.isNotBlank() && validPhone == null) {
-                            onNotify("Enter a valid 10-digit Indian mobile number or leave blank to choose in WhatsApp.")
+                            phoneError = "Enter a valid 10-digit Indian mobile number or leave blank to choose in WhatsApp."
                         } else {
+                            phoneError = null
                             if (validPhone != null) {
                                 localPrefs.edit().putString("distributor_phone", validPhone).apply()
                             }
@@ -754,17 +774,32 @@ fun MyShopTab(
     if (activeQuickAdd != null) {
         val unit = activeQuickAdd.billingUnit.ifBlank { if (activeQuickAdd.itemType == "LOOSE") "kg" else "pc" }
         val isLoose = unit in listOf("kg", "g", "L", "ml")
+        val defaultOpeningStock = when (unit) {
+            "g", "ml" -> "500"
+            "kg", "L" -> "5"
+            else -> "10"
+        }
+        val defaultLowStockAt = when (unit) {
+            "g", "ml" -> 200.0
+            "kg", "L" -> 2.0
+            else -> 5.0
+        }
         val initialMrp = activeQuickAdd.mrpPaise?.takeIf { it > 0L } ?: activeQuickAdd.sellingPricePaise?.takeIf { it > 0L }
         var sellingInput by remember(activeQuickAdd.id) {
             mutableStateOf(if (initialMrp != null) formatRupeesInput(initialMrp) else "")
         }
         var totalPaidInput by remember(activeQuickAdd.id) { mutableStateOf("") }
         var openingStockInput by remember(activeQuickAdd.id) {
-            mutableStateOf(if (isLoose) "5" else "10")
+            mutableStateOf(defaultOpeningStock)
         }
         var quickAddError by remember(activeQuickAdd.id) { mutableStateOf<String?>(null) }
+        var saving by remember(activeQuickAdd.id) { mutableStateOf(false) }
+        val quickAddSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-        ModalBottomSheet(onDismissRequest = { quickAddEntry = null }) {
+        ModalBottomSheet(
+            onDismissRequest = { quickAddEntry = null },
+            sheetState = quickAddSheetState,
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -837,7 +872,8 @@ fun MyShopTab(
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
-                PrimaryAction("Add to shop stock", Modifier.fillMaxWidth()) {
+                PrimaryAction("Add to shop stock", Modifier.fillMaxWidth(), enabled = !saving) {
+                    if (saving) return@PrimaryAction
                     val sellingPaise = RetailMoney.parseRupeesToPaise(sellingInput)
                     val stockVal = openingStockInput.toDoubleOrNull()
                     val totalPaidPaise = if (totalPaidInput.isBlank()) null else RetailMoney.parseRupeesToPaise(totalPaidInput)
@@ -851,8 +887,11 @@ fun MyShopTab(
                         totalPaidInput.isNotBlank() && (totalPaidPaise == null || totalPaidPaise < 0L) ->
                             quickAddError = "Enter a valid distributor total or leave blank."
                         else -> {
-                            val unitCostPaise = if (totalPaidPaise != null && totalPaidPaise > 0L) {
-                                (totalPaidPaise / stockVal).roundToLong()
+                            saving = true
+                            val unitCostPaise = if (totalPaidPaise != null) {
+                                BigDecimal.valueOf(totalPaidPaise)
+                                    .divide(BigDecimal.valueOf(stockVal), 0, RoundingMode.HALF_UP)
+                                    .toLong()
                             } else {
                                 activeQuickAdd.estimatedPurchaseCostPaise ?: 0L
                             }
@@ -868,7 +907,7 @@ fun MyShopTab(
                                 sellingPricePaise = sellingPaise,
                                 unitCostPaise = unitCostPaise,
                                 stock = stockVal,
-                                lowStockAt = if (isLoose) 2.0 else 5.0,
+                                lowStockAt = defaultLowStockAt,
                                 image = "",
                                 category = activeQuickAdd.category.takeIf { it.isNotBlank() },
                             )
@@ -876,6 +915,7 @@ fun MyShopTab(
                                 quickAddEntry = null
                                 onNotify("Added to shop")
                             } else {
+                                saving = false
                                 quickAddError = "Could not add this item. Check the values and try again."
                             }
                         }
@@ -908,7 +948,8 @@ fun MakeBillTab(
     val billCloudState = billCloudCoordinator?.state?.collectAsState()?.value
     val billEval = if (store.isPrototypePreview) null else billCloudState?.entitlement()
     val dailyBillLimit = billEval?.dailyBillLimit
-    val todayBillCount = remember(store.bills.size) { store.billsForPeriod("Today").size }
+    val today = LocalDate.now()
+    val todayBillCount = remember(store.bills, today) { store.billsForPeriod("Today").size }
     var billUpgradePrompt by remember { mutableStateOf<ProLockPrompt?>(null) }
     val checkDailyBillLimit: () -> Boolean = {
         if (dailyBillLimit != null && todayBillCount >= dailyBillLimit) {
@@ -924,7 +965,6 @@ fun MakeBillTab(
     }
 
     var showSearch by remember { mutableStateOf(false) }
-    var scannerCollapsed by remember { mutableStateOf(false) }
     var billSearchQuery by rememberSaveable { mutableStateOf("") }
     var showLooseSheet by remember { mutableStateOf(false) }
     var initialLoosePickerProduct by remember { mutableStateOf<DemoProduct?>(null) }
@@ -933,13 +973,27 @@ fun MakeBillTab(
     var showUdhaarSheet by remember { mutableStateOf(false) }
     var checkoutError by remember { mutableStateOf<String?>(null) }
     var pendingRateEntry by remember { mutableStateOf<GlobalCatalogEntry?>(null) }
-    var discountInput by remember(store.billDiscountPaise) {
+    var discountInput by remember {
         mutableStateOf(if (store.billDiscountPaise > 0L) formatRupeesInput(store.billDiscountPaise) else "")
     }
+    var discountError by remember { mutableStateOf<String?>(null) }
     var quantityEditorProductId by remember { mutableStateOf<String?>(null) }
     var quantityEditorValue by remember { mutableStateOf("") }
     var quantityDialogError by remember { mutableStateOf<String?>(null) }
     var globalSearchMatches by remember { mutableStateOf<List<GlobalCatalogEntry>>(emptyList()) }
+
+    LaunchedEffect(showDiscount, store.cart.isEmpty()) {
+        if (showDiscount || store.cart.isEmpty()) {
+            discountInput = if (store.billDiscountPaise > 0L) formatRupeesInput(store.billDiscountPaise) else ""
+            discountError = null
+        }
+    }
+
+    LaunchedEffect(store.sellNotice) {
+        val notice = store.sellNotice ?: return@LaunchedEffect
+        onNotifyWithAction(notice, "OK", {})
+        store.sellNotice = null
+    }
 
     LaunchedEffect(billSearchQuery, showSearch) {
         val q = billSearchQuery.trim()
@@ -947,6 +1001,23 @@ fun MakeBillTab(
             globalCatalog.search(q, limit = 10)
         } else {
             emptyList()
+        }
+    }
+
+    val filteredGlobalSearchMatches by remember(store, globalSearchMatches) {
+        derivedStateOf {
+            val activeShopProducts = store.products.filter { !it.archived }
+            val stockedBarcodes = activeShopProducts
+                .mapNotNull { it.barcode.trim().takeIf(String::isNotEmpty) }
+                .toSet()
+            val stockedNameBrands = activeShopProducts
+                .map { it.name.trim().lowercase() to it.brand.trim().lowercase() }
+                .toSet()
+            globalSearchMatches.filter { entry ->
+                val barcodeTaken = entry.barcode.isNotBlank() && entry.barcode.trim() in stockedBarcodes
+                val nameBrandTaken = (entry.productName.trim().lowercase() to entry.brand.trim().lowercase()) in stockedNameBrands
+                !barcodeTaken && !nameBrandTaken
+            }
         }
     }
 
@@ -979,11 +1050,11 @@ fun MakeBillTab(
         }
 
         // Collapsible embedded scanner with torch toggle & 30s idle auto-pause
-        if (showSearch || scannerCollapsed) {
+        if (showSearch) {
             Surface(
                 onClick = {
-                    if (showSearch) showSearch = false
-                    scannerCollapsed = false
+                    showSearch = false
+                    billSearchQuery = ""
                 },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1089,7 +1160,10 @@ fun MakeBillTab(
                             )
                         }
                     }
-                    IconButton(onClick = { showSearch = !showSearch }) {
+                    IconButton(onClick = {
+                        if (showSearch) billSearchQuery = ""
+                        showSearch = !showSearch
+                    }) {
                         Icon(
                             if (showSearch) Icons.Rounded.Close else Icons.Rounded.Search,
                             contentDescription = "Search items"
@@ -1162,10 +1236,11 @@ fun MakeBillTab(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                val allowUntrackedStock = product.pendingSetup || product.isLoose || product.unit in RetailUnits.looseUnits
                                 OutlinedIconButton(
                                     onClick = {
                                         if (line.quantity <= 1.0) store.removeFromCart(product.id)
-                                        else store.setCartQuantity(product.id, line.quantity - 1.0)
+                                        else store.setCartQuantity(product.id, RetailUnits.addLooseQuantity(line.quantity, -1.0))
                                     }
                                 ) {
                                     Icon(
@@ -1187,7 +1262,12 @@ fun MakeBillTab(
                                     Text("${quantityLabel(line.quantity)} ${product.unit}", fontWeight = FontWeight.Bold)
                                 }
                                 OutlinedIconButton(
-                                    onClick = { store.addToCart(product.id) }
+                                    onClick = {
+                                        if (!store.addToCart(product.id)) {
+                                            onNotifyWithAction("Only ${quantityLabel(product.stock)} ${product.unit} in stock.", "OK", {})
+                                        }
+                                    },
+                                    enabled = allowUntrackedStock || line.quantity < product.stock
                                 ) {
                                     Icon(
                                         Icons.Rounded.Add,
@@ -1201,7 +1281,11 @@ fun MakeBillTab(
                                 val addPresets = when (product.unit) {
                                     "kg" -> listOf("+250g" to 0.25, "+500g" to 0.5, "+1kg" to 1.0, "+2kg" to 2.0)
                                     "L" -> listOf("+250ml" to 0.25, "+500ml" to 0.5, "+1L" to 1.0, "+2L" to 2.0)
-                                    else -> listOf("+100" to 100.0, "+250" to 250.0, "+500" to 500.0)
+                                    else -> listOf(
+                                        "+100${product.unit}" to 100.0,
+                                        "+250${product.unit}" to 250.0,
+                                        "+500${product.unit}" to 500.0
+                                    )
                                 }
                                 Spacer(Modifier.height(4.dp))
                                 Row(
@@ -1214,10 +1298,10 @@ fun MakeBillTab(
                                     addPresets.forEach { (label, delta) ->
                                         Surface(
                                             onClick = {
-                                                val nextQty = com.retailpos.app.domain.RetailUnits.addLooseQuantity(line.quantity, delta)
+                                                val nextQty = RetailUnits.addLooseQuantity(line.quantity, delta)
                                                 store.setCartQuantity(product.id, nextQty)
                                             },
-                                            modifier = Modifier.heightIn(min = 34.dp),
+                                            modifier = Modifier.heightIn(min = 48.dp),
                                             shape = CircleShape,
                                             color = semantic.marigoldContainer,
                                             border = BorderStroke(1.dp, semantic.marigold)
@@ -1289,15 +1373,39 @@ fun MakeBillTab(
                                 Spacer(Modifier.height(8.dp))
                                 OutlinedTextField(
                                     value = discountInput,
-                                    onValueChange = {
-                                        discountInput = it
-                                        store.setBillDiscountPaise(com.retailpos.app.domain.RetailMoney.parseRupeesToPaise(it) ?: 0L)
+                                    onValueChange = { raw ->
+                                        discountInput = raw
+                                        if (raw.isBlank()) {
+                                            store.setBillDiscountPaise(0L)
+                                            discountError = null
+                                        } else {
+                                            val parsed = RetailMoney.parseRupeesToPaise(raw)
+                                            when {
+                                                parsed == null || parsed < 0L -> {
+                                                    discountError = "Enter a valid discount amount."
+                                                }
+                                                !store.setBillDiscountPaise(parsed) -> {
+                                                    discountError = "Discount cannot exceed bill subtotal."
+                                                }
+                                                else -> {
+                                                    discountError = null
+                                                }
+                                            }
+                                        }
                                     },
                                     modifier = Modifier.fillMaxWidth(),
                                     singleLine = true,
+                                    isError = discountError != null,
                                     label = { Text("Discount amount (₹)") },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                                 )
+                                if (discountError != null) {
+                                    Text(
+                                        discountError.orEmpty(),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
                             }
                         }
                     }
@@ -1313,6 +1421,9 @@ fun MakeBillTab(
                         )
                     }
                     items(catalogItems.take(if (showSearch) 25 else 8), key = { "add_${it.id}" }) { product ->
+                        val allowUntrackedStock = product.pendingSetup || product.isLoose || product.unit in RetailUnits.looseUnits
+                        val currentQty = store.cart.firstOrNull { it.productId == product.id }?.quantity ?: 0.0
+                        val canAdd = allowUntrackedStock || currentQty < product.stock
                         SurfaceCard {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1328,8 +1439,15 @@ fun MakeBillTab(
                                     )
                                 }
                                 Button(
-                                    onClick = { store.addToCart(product.id) },
-                                    modifier = Modifier.testTag("sell-add-${product.id}"),
+                                    onClick = {
+                                        if (!store.addToCart(product.id)) {
+                                            onNotifyWithAction("Only ${quantityLabel(product.stock)} ${product.unit} in stock.", "OK", {})
+                                        }
+                                    },
+                                    enabled = canAdd,
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("sell-add-${product.id}"),
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                                 ) {
                                     Text("Add")
@@ -1338,9 +1456,9 @@ fun MakeBillTab(
                         }
                     }
 
-                    if (globalSearchMatches.isNotEmpty()) {
-                        item { SectionTitle("Global Catalog", "${globalSearchMatches.size} matches") }
-                        items(globalSearchMatches, key = { "bill_gc_${it.id}" }) { entry ->
+                    if (filteredGlobalSearchMatches.isNotEmpty()) {
+                        item { SectionTitle("Global Catalog", "${filteredGlobalSearchMatches.size} matches") }
+                        items(filteredGlobalSearchMatches, key = { "bill_gc_${it.id}" }) { entry ->
                             val pricePaise = entry.sellingPricePaise ?: entry.mrpPaise ?: 0L
                             val entryUnit = entry.billingUnit.ifBlank { if (entry.itemType == "LOOSE") "kg" else "pc" }
                             SurfaceCard {
@@ -1444,15 +1562,21 @@ fun MakeBillTab(
                         Surface(
                             shape = CircleShape,
                             color = if (remaining == 0) MaterialTheme.colorScheme.errorContainer else semanticDock.udhaarContainer,
-                            modifier = Modifier.clickable { onOpenPlans() },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clickable { onOpenPlans() },
                         ) {
-                            Text(
-                                text = if (remaining == 0) "Daily limit reached (15/15) · View Pro Plans" else "$remaining free bills left today",
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (remaining == 0) MaterialTheme.colorScheme.onErrorContainer else semanticDock.onUdhaarContainer,
-                            )
+                            Box(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (remaining == 0) "Daily limit reached ($dailyBillLimit/$dailyBillLimit) · View Pro Plans" else "$remaining free bills left today",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (remaining == 0) MaterialTheme.colorScheme.onErrorContainer else semanticDock.onUdhaarContainer,
+                                )
+                            }
                         }
                     }
                     if (checkoutError != null) {
@@ -1682,6 +1806,10 @@ fun MakeBillTab(
         )
     }
     if (showLooseSheet) {
+        val closeLooseSheet = {
+            showLooseSheet = false
+            initialLoosePickerProduct = null
+        }
         var selectedLooseProduct by remember(initialLoosePickerProduct?.id) {
             mutableStateOf(initialLoosePickerProduct)
         }
@@ -1691,10 +1819,7 @@ fun MakeBillTab(
         var loosePickerError by remember(selectedLooseProduct?.id, looseMode) { mutableStateOf<String?>(null) }
 
         ModalBottomSheet(
-            onDismissRequest = {
-                showLooseSheet = false
-                initialLoosePickerProduct = null
-            },
+            onDismissRequest = closeLooseSheet,
         ) {
             val looseItems = store.products.filter { !it.archived && (it.isLoose || it.unit in listOf("kg", "g", "L", "ml")) }
             Column(
@@ -1724,7 +1849,7 @@ fun MakeBillTab(
                             Text("All items")
                         }
                     } else {
-                        TextButton(onClick = { showLooseSheet = false; onStockLoose() }) {
+                        TextButton(onClick = { closeLooseSheet(); onStockLoose() }) {
                             Text("+ New Loose Item")
                         }
                     }
@@ -1756,8 +1881,11 @@ fun MakeBillTab(
                             presets.forEach { (label, qty) ->
                                 AssistChip(
                                     onClick = {
-                                        store.setCartQuantity(activeLoose.id, qty)
-                                        showLooseSheet = false
+                                        if (store.setCartQuantity(activeLoose.id, qty)) {
+                                            closeLooseSheet()
+                                        } else {
+                                            loosePickerError = "Could not set quantity for ${activeLoose.name}."
+                                        }
                                     },
                                     label = { Text(label, maxLines = 1, softWrap = false) }
                                 )
@@ -1778,9 +1906,10 @@ fun MakeBillTab(
                             val parsed = customQtyInput.toDoubleOrNull()
                             if (parsed == null || !parsed.isFinite() || parsed <= 0.0) {
                                 loosePickerError = "Enter a valid quantity greater than 0."
+                            } else if (store.setCartQuantity(activeLoose.id, parsed)) {
+                                closeLooseSheet()
                             } else {
-                                store.setCartQuantity(activeLoose.id, parsed)
-                                showLooseSheet = false
+                                loosePickerError = "Could not set quantity for ${activeLoose.name}."
                             }
                         }
                     } else {
@@ -1825,15 +1954,16 @@ fun MakeBillTab(
                             val qty = paise?.let { RetailMoney.quantityFromAmountPaise(it, activeLoose.sellingPricePaise) }
                             if (qty == null) {
                                 loosePickerError = "Enter a valid amount greater than ₹0."
+                            } else if (store.setCartQuantity(activeLoose.id, qty)) {
+                                closeLooseSheet()
                             } else {
-                                store.setCartQuantity(activeLoose.id, qty)
-                                showLooseSheet = false
+                                loosePickerError = "Could not set quantity for ${activeLoose.name}."
                             }
                         }
                     }
                 } else if (looseItems.isEmpty()) {
                     EmptyPanel("No loose items yet", "Add loose rice, atta, oil, or sugar to bill by weight or ₹ amount.", "Stock Loose Items") {
-                        showLooseSheet = false
+                        closeLooseSheet()
                         onStockLoose()
                     }
                 } else {
@@ -1870,8 +2000,11 @@ fun MakeBillTab(
                                     quickPresets.forEach { (label, qty) ->
                                         AssistChip(
                                             onClick = {
-                                                store.setCartQuantity(product.id, qty)
-                                                showLooseSheet = false
+                                                if (store.setCartQuantity(product.id, qty)) {
+                                                    closeLooseSheet()
+                                                } else {
+                                                    onNotifyWithAction("Could not set quantity for ${product.name}.", "OK", {})
+                                                }
                                             },
                                             label = { Text(label, maxLines = 1, softWrap = false) }
                                         )
@@ -1888,9 +2021,11 @@ fun MakeBillTab(
     // UPI QR Settlement Sheet
     if (showUpiSheet) {
         ModalBottomSheet(onDismissRequest = { showUpiSheet = false }) {
-            var upiInput by remember(store.shopUpiVpa) { mutableStateOf(store.shopUpiVpa) }
+            val savedVpa = store.shopUpiVpa.trim()
+            val hasValidSavedVpa = UpiPaymentHelper.isValidVpa(savedVpa)
+            var upiInput by remember(store.shopUpiVpa) { mutableStateOf(savedVpa) }
+            var editingUpi by remember(store.shopUpiVpa) { mutableStateOf(!hasValidSavedVpa) }
             var upiError by remember { mutableStateOf<String?>(null) }
-            val trimmedVpa = upiInput.trim()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1902,9 +2037,9 @@ fun MakeBillTab(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text("UPI Payment · ${moneyPaise(total)}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                if (UpiPaymentHelper.isValidVpa(trimmedVpa)) {
+                if (!editingUpi && hasValidSavedVpa) {
                     val upiUri = UpiPaymentHelper.buildUpiPayUri(
-                        vpa = trimmedVpa,
+                        vpa = savedVpa,
                         payeeName = store.shopName,
                         amountPaise = total
                     )
@@ -1914,19 +2049,37 @@ fun MakeBillTab(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    TextButton(onClick = {
+                        upiInput = savedVpa
+                        editingUpi = true
+                        upiError = null
+                    }) {
+                        Text("Edit UPI ID")
+                    }
                 } else {
-                    FormField("Shop UPI ID (VPA)", upiInput, { upiInput = it }, "e.g. sharmakirana@okaxis")
-                    if (upiError != null) Text(upiError.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    FormField(
+                        "Shop UPI ID (VPA)",
+                        upiInput,
+                        {
+                            upiInput = it
+                            upiError = null
+                        },
+                        "e.g. sharmakirana@okaxis"
+                    )
                     SecondaryAction("Save UPI ID & Show QR", Modifier.fillMaxWidth()) {
                         val clean = upiInput.trim()
                         if (UpiPaymentHelper.isValidVpa(clean)) {
                             store.shopUpiVpa = clean
                             upiInput = clean
+                            editingUpi = false
                             upiError = null
                         } else {
                             upiError = "Enter a valid UPI ID (example: shopname@okaxis)."
                         }
                     }
+                }
+                if (upiError != null) {
+                    Text(upiError.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
                 PrimaryAction("Mark Paid", Modifier.fillMaxWidth()) {
                     val sale = store.completeDemoSale("UPI", null)
@@ -1970,8 +2123,13 @@ fun MakeBillTab(
                                 .fillMaxWidth()
                                 .clickable {
                                     val sale = store.completeDemoSale("Udhaar", customer.id)
-                                    showUdhaarSheet = false
-                                    if (sale != null) onReceipt(sale.id)
+                                    if (sale != null) {
+                                        udhaarError = null
+                                        showUdhaarSheet = false
+                                        onReceipt(sale.id)
+                                    } else {
+                                        udhaarError = "Could not complete sale. Check stock for packaged items and try again."
+                                    }
                                 },
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
@@ -1985,8 +2143,8 @@ fun MakeBillTab(
                     }
                 }
                 SectionTitle("Or add new customer")
-                FormField("Customer name", newName, { newName = it }, "e.g. Ramesh Verma")
-                FormField("Phone number", newPhone, { newPhone = it }, "10-digit mobile", numeric = true)
+                FormField("Customer name", newName, { newName = it; udhaarError = null }, "e.g. Ramesh Verma")
+                FormField("Phone number", newPhone, { newPhone = it; udhaarError = null }, "10-digit mobile", numeric = true)
                 if (udhaarError != null) Text(udhaarError.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 PrimaryAction("Save Customer & Complete Udhaar", Modifier.fillMaxWidth()) {
                     val saved = store.saveCustomer(newName, newPhone)
@@ -1994,8 +2152,13 @@ fun MakeBillTab(
                         udhaarError = "Enter a valid customer name and phone number."
                     } else {
                         val sale = store.completeDemoSale("Udhaar", saved.id)
-                        showUdhaarSheet = false
-                        if (sale != null) onReceipt(sale.id)
+                        if (sale != null) {
+                            udhaarError = null
+                            showUdhaarSheet = false
+                            onReceipt(sale.id)
+                        } else {
+                            udhaarError = "Could not complete sale. Check stock for packaged items and try again."
+                        }
                     }
                 }
             }
@@ -2018,20 +2181,25 @@ fun MySalesTab(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var segment by remember { mutableStateOf(SalesSegment.Sales) }
-    var reportRange by remember { mutableStateOf("Today") }
-    var showBills by remember { mutableStateOf(true) }
-    var udhaarFilter by remember { mutableStateOf("All") }
+    var segment by rememberSaveable { mutableStateOf(SalesSegment.Sales) }
+    var reportRange by rememberSaveable { mutableStateOf("Today") }
+    var showBills by rememberSaveable { mutableStateOf(true) }
+    var udhaarFilter by rememberSaveable { mutableStateOf("All") }
     var customerSearchQuery by rememberSaveable { mutableStateOf("") }
     var reminderCustomer by remember { mutableStateOf<DemoCustomer?>(null) }
     var confirmMarkPaidBill by remember { mutableStateOf<DemoBill?>(null) }
-    var pendingCsv by remember { mutableStateOf<String?>(null) }
+    var pendingCsvKind by rememberSaveable { mutableStateOf<ReportCsvKind?>(null) }
     val saveCsvLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/csv")
     ) { uri ->
-        val payload = pendingCsv ?: return@rememberLauncherForActivityResult
-        pendingCsv = null
+        val kind = pendingCsvKind ?: return@rememberLauncherForActivityResult
+        pendingCsvKind = null
         if (uri != null) {
+            val payload = when (kind) {
+                ReportCsvKind.SALES -> ReportCsvExporter.salesRegisterCsv(store.billsForPeriod(reportRange), store::customer)
+                ReportCsvKind.STOCK -> ReportCsvExporter.stockValuationCsv(store.products)
+                ReportCsvKind.UDHAAR -> ReportCsvExporter.udhaarLedgerCsv(store.customers)
+            }
             scope.launch(Dispatchers.IO) {
                 val saved = runCatching {
                     context.contentResolver.openOutputStream(uri)?.use { out ->
@@ -2098,10 +2266,7 @@ fun MySalesTab(
                     KiranaTapBrandBadge(size = 34.dp)
                     Text("My Sales", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 }
-                IconButton(
-                    onClick = onSettings,
-                    modifier = Modifier.semantics { contentDescription = "Settings" }
-                ) {
+                IconButton(onClick = onSettings) {
                     Icon(Icons.Rounded.Settings, contentDescription = "Settings")
                 }
             }
@@ -2224,21 +2389,28 @@ fun MySalesTab(
                                         fontWeight = FontWeight.ExtraBold,
                                         color = semanticHero.onHeroContainer
                                     )
+                                    val profitBreakdown = buildList {
+                                        add("Gross ${moneyPaise(periodProfit)}")
+                                        if (periodExpenseTotal > 0L) add("− Expenses ${moneyPaise(periodExpenseTotal)}")
+                                        add("$costCoverage% cost known")
+                                    }.joinToString(" · ")
                                     Text(
-                                        "Gross ${moneyPaise(periodProfit)} · $costCoverage% cost known",
+                                        profitBreakdown,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = semanticHero.onHeroContainer.copy(alpha = 0.70f)
                                     )
                                 }
                             } else {
                                 Column(
-                                    modifier = Modifier.clickable {
-                                        salesUpgradePrompt = ProLockPrompt(
-                                            title = "Profit analytics paused",
-                                            message = "Profit & expense analytics require an active Solo Pro or Family Pro pass. Your bills and Khata remain unlocked forever.",
-                                        )
-                                    },
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clickable {
+                                            salesUpgradePrompt = ProLockPrompt(
+                                                title = "Profit analytics paused",
+                                                message = "Profit & expense analytics require an active Solo Pro or Family Pro pass. Your bills and Khata remain unlocked forever.",
+                                            )
+                                        },
+                                    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
                                 ) {
                                     Row(
                                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -2341,7 +2513,7 @@ fun MySalesTab(
                                                 message = "Sales, Stock, and Udhaar CSV exports require an active Solo Pro or Family Pro pass. Renew anytime with a one-time UPI payment.",
                                             )
                                         } else {
-                                            pendingCsv = ReportCsvExporter.salesRegisterCsv(periodBills, store::customer)
+                                            pendingCsvKind = ReportCsvKind.SALES
                                             saveCsvLauncher.launch(ReportCsvKind.SALES.defaultFileName)
                                         }
                                     }
@@ -2356,7 +2528,7 @@ fun MySalesTab(
                                                 message = "Sales, Stock, and Udhaar CSV exports require an active Solo Pro or Family Pro pass. Renew anytime with a one-time UPI payment.",
                                             )
                                         } else {
-                                            pendingCsv = ReportCsvExporter.stockValuationCsv(store.products)
+                                            pendingCsvKind = ReportCsvKind.STOCK
                                             saveCsvLauncher.launch(ReportCsvKind.STOCK.defaultFileName)
                                         }
                                     }
@@ -2371,7 +2543,7 @@ fun MySalesTab(
                                                 message = "Sales, Stock, and Udhaar CSV exports require an active Solo Pro or Family Pro pass. Renew anytime with a one-time UPI payment.",
                                             )
                                         } else {
-                                            pendingCsv = ReportCsvExporter.udhaarLedgerCsv(store.customers)
+                                            pendingCsvKind = ReportCsvKind.UDHAAR
                                             saveCsvLauncher.launch(ReportCsvKind.UDHAAR.defaultFileName)
                                         }
                                     }

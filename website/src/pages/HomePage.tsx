@@ -25,7 +25,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
               <p className="mt-5 max-w-xl text-base leading-relaxed text-muted sm:text-lg">
                 Bill packaged and loose items offline on Android, scan barcodes with your phone
                 camera, collect customer Udhaar, and print 58mm or 80mm thermal receipts—backed by
-                simple prepaid UPI passes with zero AutoPay.
+                simple prepaid plans with no AutoPay.
               </p>
 
               <div className="mt-8 flex flex-wrap items-center gap-3">
@@ -46,7 +46,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
                   }}
                   className="inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-full border border-outline bg-surface px-5 text-sm font-bold text-ink transition-colors hover:border-ink"
                 >
-                  See UPI passes
+                  See pricing
                   <ArrowDown className="h-4 w-4 text-muted" aria-hidden="true" />
                 </a>
               </div>
@@ -58,7 +58,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
                 </div>
                 <div>
                   <dt className="text-xs font-semibold text-muted">Printers</dt>
-                  <dd className="tnum mt-0.5 text-sm font-extrabold text-ink">58mm &amp; 80mm BT</dd>
+                  <dd className="tnum mt-0.5 text-sm font-extrabold text-ink">58mm &amp; 80mm Bluetooth</dd>
                 </div>
                 <div>
                   <dt className="text-xs font-semibold text-muted">After trial</dt>

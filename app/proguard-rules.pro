@@ -46,4 +46,7 @@
 # Razorpay native checkout SDK
 -keepattributes *Annotation*
 -keep class com.razorpay.** { *; }
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
 -dontwarn com.razorpay.**

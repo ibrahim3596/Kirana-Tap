@@ -284,7 +284,7 @@ fun AppLockSettingsDialog(
                                 onDismiss()
                                 onMessage(if (target) "App lock enabled. KiranaTap will ask for your PIN on launch." else "App lock turned off.")
                             } else {
-                                error = "Incorrect owner PIN. Tap 'Change PIN' to reset with your phone lock."
+                                error = "Incorrect owner PIN. Tap 'Forgot PIN? Verify with phone lock' below to reset."
                             }
                         }
                         "Change PIN" -> {

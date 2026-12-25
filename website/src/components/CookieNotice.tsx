@@ -40,7 +40,7 @@ export function CookieNotice({ onNavigate }: CookieNoticeProps) {
       <p className="text-xs leading-relaxed text-muted">
         <strong className="font-bold text-ink">Essential cookies only.</strong> KiranaTap uses no
         ad trackers or third-party analytics—only essential session cookies for signing in and
-        Razorpay UPI checkout.{' '}
+        secure checkout.{' '}
         <a
           href="/privacy"
           onClick={(e) => {

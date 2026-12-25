@@ -15,7 +15,7 @@ enum class SubscriptionPlan(
 
     companion object {
         fun fromCode(code: String?): SubscriptionPlan =
-            entries.firstOrNull { it.code == code } ?: Trial
+            entries.firstOrNull { it.code == code } ?: SoloMonthly99
     }
 }
 
@@ -64,17 +64,18 @@ object SubscriptionPolicy {
         nowEpochMs: Long,
         localTrialStartedAtEpochMs: Long? = null,
     ): SubscriptionEvaluation {
-        val localTrialEnd = localTrialStartedAtEpochMs?.let { it + DEFAULT_TRIAL_MS }
+        val localTrialEnd = localTrialStartedAtEpochMs?.let { saturatingAdd(it, DEFAULT_TRIAL_MS) }
 
         if (snapshot == null) {
-            val effectiveTrialEnd = localTrialEnd ?: (nowEpochMs + DEFAULT_TRIAL_MS)
+            val effectiveTrialEnd = localTrialEnd ?: saturatingAdd(nowEpochMs, DEFAULT_TRIAL_MS)
             return evaluateTrialWindow(
                 trialEnd = effectiveTrialEnd,
-                graceEnd = effectiveTrialEnd + DEFAULT_GRACE_MS,
+                graceEnd = saturatingAdd(effectiveTrialEnd, DEFAULT_GRACE_MS),
                 nowEpochMs = nowEpochMs,
             )
         }
 
+        val effectiveNow = maxOf(nowEpochMs, snapshot.updatedAtEpochMs)
         val status = snapshot.status.lowercase()
         val plan = SubscriptionPlan.fromCode(snapshot.planCode)
         val periodEnd = snapshot.currentPeriodEndEpochMs
@@ -85,19 +86,19 @@ object SubscriptionPolicy {
             else -> localTrialEnd
         }
         val graceEnd = snapshot.graceUntilEpochMs
-            ?: periodEnd?.plus(DEFAULT_GRACE_MS)
-            ?: effectiveTrialEnd?.plus(DEFAULT_GRACE_MS)
+            ?: periodEnd?.let { saturatingAdd(it, DEFAULT_GRACE_MS) }
+            ?: effectiveTrialEnd?.let { saturatingAdd(it, DEFAULT_GRACE_MS) }
+        val isPaidFamilyPlan = plan == SubscriptionPlan.Monthly199 || plan == SubscriptionPlan.Annual1999
 
         return when {
             status == "active" -> {
-                if (periodEnd == null || nowEpochMs <= periodEnd) {
-                    val days = periodEnd?.let { daysBetweenCeil(nowEpochMs, it) } ?: 30
-                    val isFamily = plan.isFamilyTier
+                if (periodEnd != null && effectiveNow <= periodEnd) {
+                    val days = daysBetweenCeil(effectiveNow, periodEnd)
                     SubscriptionEvaluation(
                         state = EntitlementState.Active,
                         activeTier = plan,
                         daysRemaining = days,
-                        canUseCloudSync = isFamily,
+                        canUseCloudSync = isPaidFamilyPlan,
                         canExportCsv = true,
                         canSharePdfBill = true,
                         canViewProfitAnalytics = true,
@@ -112,11 +113,12 @@ object SubscriptionPolicy {
                             null
                         },
                     )
-                } else if (graceEnd != null && nowEpochMs <= graceEnd) {
+                } else if (graceEnd != null && effectiveNow <= graceEnd) {
+                    val days = daysBetweenCeil(effectiveNow, graceEnd)
                     evaluateGrace(
                         plan = plan,
-                        days = daysBetweenCeil(nowEpochMs, graceEnd),
-                        banner = "${plan.label} ended · ${daysBetweenCeil(nowEpochMs, graceEnd)}d grace left. Exports & sync paused; unlimited billing active.",
+                        days = days,
+                        banner = "${plan.label} ended · ${days}d grace left. Exports & sync paused; unlimited billing active.",
                     )
                 } else {
                     evaluateSoftExpired(plan)
@@ -142,18 +144,18 @@ object SubscriptionPolicy {
                 } else {
                     evaluateTrialWindow(
                         trialEnd = effectiveTrialEnd,
-                        graceEnd = graceEnd ?: (effectiveTrialEnd + DEFAULT_GRACE_MS),
-                        nowEpochMs = nowEpochMs,
+                        graceEnd = graceEnd ?: saturatingAdd(effectiveTrialEnd, DEFAULT_GRACE_MS),
+                        nowEpochMs = effectiveNow,
                     )
                 }
             }
-            (status == "cancelled" || status == "completed") && periodEnd != null && nowEpochMs <= periodEnd -> {
-                val days = daysBetweenCeil(nowEpochMs, periodEnd)
+            (status == "cancelled" || status == "completed") && periodEnd != null && effectiveNow <= periodEnd -> {
+                val days = daysBetweenCeil(effectiveNow, periodEnd)
                 SubscriptionEvaluation(
                     state = EntitlementState.Active,
                     activeTier = plan,
                     daysRemaining = days,
-                    canUseCloudSync = plan.isFamilyTier,
+                    canUseCloudSync = isPaidFamilyPlan,
                     canExportCsv = true,
                     canSharePdfBill = true,
                     canViewProfitAnalytics = true,
@@ -165,8 +167,9 @@ object SubscriptionPolicy {
                     bannerText = null,
                 )
             }
-            graceEnd != null && nowEpochMs <= graceEnd -> {
-                val days = daysBetweenCeil(nowEpochMs, graceEnd)
+            (status == "halted" || status == "past_due" || status == "pending" || status == "grace") &&
+                graceEnd != null && effectiveNow <= graceEnd -> {
+                val days = daysBetweenCeil(effectiveNow, graceEnd)
                 evaluateGrace(
                     plan = plan,
                     days = days,
@@ -176,6 +179,9 @@ object SubscriptionPolicy {
             else -> evaluateSoftExpired(plan)
         }
     }
+
+    private fun saturatingAdd(a: Long, b: Long): Long =
+        if (b > 0L && a > Long.MAX_VALUE - b) Long.MAX_VALUE else a + b
 
     private fun evaluateTrialWindow(
         trialEnd: Long,

@@ -150,8 +150,34 @@ object BluetoothThermalPrinterHelper {
                 }
                 connectError.get()?.let { throw it }
                 val out = targetSocket.outputStream
-                out.write(payload)
-                out.flush()
+                val writeError = AtomicReference<Throwable?>(null)
+                try {
+                    withTimeout(CONNECT_TIMEOUT_MS) {
+                        coroutineScope {
+                            val writeJob = launch(Dispatchers.IO) {
+                                try {
+                                    out.write(payload)
+                                    out.flush()
+                                } catch (t: Throwable) {
+                                    writeError.set(t)
+                                }
+                            }
+                            try {
+                                writeJob.join()
+                            } finally {
+                                if (!writeJob.isCompleted) {
+                                    runCatching { targetSocket.close() }
+                                }
+                            }
+                        }
+                    }
+                } catch (ex: TimeoutCancellationException) {
+                    runCatching { targetSocket.close() }
+                    return@withLock Result.failure(
+                        IOException("Printer write timed out. Check that it is powered on and has paper.", ex)
+                    )
+                }
+                writeError.get()?.let { throw it }
                 delay(250L)
                 Result.success(Unit)
             } catch (_: SecurityException) {

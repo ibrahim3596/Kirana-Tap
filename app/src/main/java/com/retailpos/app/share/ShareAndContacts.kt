@@ -212,6 +212,7 @@ fun PickContactButton(
 ) {
     val context = LocalContext.current
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode != android.app.Activity.RESULT_OK) return@rememberLauncherForActivityResult
         val dataUri = result.data?.data ?: return@rememberLauncherForActivityResult
         try {
             val projection = arrayOf(

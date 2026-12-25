@@ -54,10 +54,9 @@ object RetailMoney {
     /** Formats signed integer paise with explicit minus prefix ("−₹") and Indian grouping. */
     fun formatPaise(value: Long): String {
         val prefix = if (value < 0L) "−₹" else "₹"
-        val absValue = if (value == Long.MIN_VALUE) Long.MAX_VALUE else abs(value)
-        val rupees = BigDecimal.valueOf(absValue, 2)
+        val rupees = BigDecimal.valueOf(value, 2).abs()
         val nf = java.text.NumberFormat.getNumberInstance(inLocale).apply {
-            minimumFractionDigits = if (absValue % 100L == 0L) 0 else 2
+            minimumFractionDigits = if (value % 100L == 0L) 0 else 2
             maximumFractionDigits = 2
         }
         return prefix + nf.format(rupees)
@@ -90,23 +89,30 @@ object RetailUnits {
     fun formatQuantity(value: Double): String {
         if (!value.isFinite()) return "0"
         val roundedInt = value.roundToLong()
-        if (abs(value - roundedInt.toDouble()) < 1e-6) return roundedInt.toString()
-        return String.format(Locale.ROOT, "%.3f", value).trimEnd('0').trimEnd('.')
+        if (abs(value - roundedInt.toDouble()) < 1e-6) {
+            return if (roundedInt == 0L) "0" else roundedInt.toString()
+        }
+        val formatted = String.format(Locale.ROOT, "%.3f", value).trimEnd('0').trimEnd('.')
+        return if (formatted == "-0") "0" else formatted
     }
 
     /** Adds `delta` to `current` using BigDecimal HALF_UP rounding to 3 decimals (zero float drift). */
-    fun addLooseQuantity(current: Double, delta: Double): Double =
-        BigDecimal.valueOf(current)
+    fun addLooseQuantity(current: Double, delta: Double): Double {
+        if (!current.isFinite() || !delta.isFinite()) return if (current.isFinite()) current else 0.0
+        return BigDecimal.valueOf(current)
             .add(BigDecimal.valueOf(delta))
             .setScale(3, RoundingMode.HALF_UP)
             .toDouble()
+    }
 
     /** Computes `targetCount - currentStock` using BigDecimal HALF_UP rounding to 3 decimals. */
-    fun adjustDelta(targetCount: Double, currentStock: Double): Double =
-        BigDecimal.valueOf(targetCount)
+    fun adjustDelta(targetCount: Double, currentStock: Double): Double {
+        if (!targetCount.isFinite() || !currentStock.isFinite()) return 0.0
+        return BigDecimal.valueOf(targetCount)
             .subtract(BigDecimal.valueOf(currentStock))
             .setScale(3, RoundingMode.HALF_UP)
             .toDouble()
+    }
 
     fun isValidRetailBarcode(value: String): Boolean {
         val barcode = value.trim()
