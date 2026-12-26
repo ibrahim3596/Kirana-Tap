@@ -990,7 +990,7 @@ fun SettingsPage(
                 }
                 backupBusy = false
                 showCreatePassphraseDialog = false
-                onNotify("Encrypted backup saved (${encrypted.size / 1024} KB). Keep your passphrase safe.")
+                onNotify("Phone backup saved (${encrypted.size / 1024} KB). Keep your backup password safe.")
             } catch (ex: Exception) {
                 android.util.Log.w("KiranaTap", "Encrypted backup export failed", ex)
                 backupBusy = false
@@ -1351,6 +1351,24 @@ fun SettingsPage(
                 subtitle = "Save or restore a password-protected copy",
                 onClick = { activeSheet = SettingsSheet.BackupRestore },
             )
+            ListDivider()
+            val gstPrefs = remember(context) {
+                context.getSharedPreferences("retailpos_local_prefs", android.content.Context.MODE_PRIVATE)
+            }
+            var gstShopMode by remember { mutableStateOf(gstPrefs.getBoolean("gst_shop_mode", false)) }
+            SettingsMenuRow(
+                icon = Icons.AutoMirrored.Rounded.ReceiptLong,
+                iconTint = slateAccent,
+                title = "GST Shop Mode",
+                subtitle = if (gstShopMode) "Showing GSTIN & GST slab hints on scans" else "Hidden for faster daily billing",
+                badge = if (gstShopMode) "On" else "Off",
+                badgeTone = if (gstShopMode) TagTone.Success else TagTone.Neutral,
+                onClick = {
+                    gstShopMode = !gstShopMode
+                    gstPrefs.edit().putBoolean("gst_shop_mode", gstShopMode).apply()
+                    onNotify(if (gstShopMode) "GST Shop Mode enabled" else "GST Shop Mode hidden")
+                },
+            )
         }
 
         // Group 3 — App & Support
@@ -1387,7 +1405,7 @@ fun SettingsPage(
         }
 
         Text(
-            "KiranaTap · Offline-first POS",
+            "KiranaTap · Works without internet",
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 8.dp),
@@ -1782,7 +1800,7 @@ fun SettingsPage(
                         Text("Shop name: ${store.shopName}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         FormField("Receipt header (optional)", receiptHeaderDraft, { receiptHeaderDraft = it }, "Store contact or short note")
                         FormField("Receipt footer", receiptFooterDraft, { receiptFooterDraft = it }, "Thank you for shopping with us!")
-                        FormField("Shop UPI ID (VPA, optional)", shopUpiVpaDraft, {
+                        FormField("Shop UPI ID (e.g. shop@okaxis, optional)", shopUpiVpaDraft, {
                             shopUpiVpaDraft = it
                             upiError = null
                         }, "e.g. sharmakirana@okaxis")
@@ -2018,7 +2036,7 @@ fun SettingsPage(
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text("Encrypted Backup & Restore", fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    "Save a passphrase-protected copy of your shop locally to restore anytime on a new phone.",
+                                    "Save a password-protected copy of your shop on this phone to restore anytime.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -2407,7 +2425,7 @@ fun SettingsPage(
                         } catch (ex: BackupFormatException) {
                             android.util.Log.w("KiranaTap", "Backup format error on restore", ex)
                             backupBusy = false
-                            backupError = "Incorrect passphrase or corrupted backup file."
+                            backupError = "Incorrect backup password or invalid backup file."
                         } catch (ex: Exception) {
                             android.util.Log.w("KiranaTap", "Backup restore failed", ex)
                             backupBusy = false
@@ -2653,14 +2671,13 @@ fun ProductEditorPage(
         }
     }
 
+    var showMoreProductDetails by remember { mutableStateOf(false) }
     OverlayFrame(if (original == null) "Add product" else "Product details", "Selling price is managed here, not in checkout", onBack) {
         SurfaceCard {
-            Text("Product information", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("Essential details", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             FormField("Product name", name, { name = it }, "e.g. Toor Dal")
-            FormField("Brand (optional)", brand, { brand = it }, "Brand or local")
-            FormField("Pack / variant (optional)", variant, { variant = it }, "e.g. 200 g")
-            FormField("SKU (optional)", sku, { sku = it }, "Your shop product code")
-            FormField("Barcode (optional)", barcode, { barcode = it }, "Scan or type barcode")
+            FormField("Selling price (₹ / ${unit})", selling, { selling = it }, "0.00", numeric = true)
+            FormField("Current stock (${unit})", stock, { stock = it }, "0", numeric = true)
             Text("Selling unit", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("pc", "kg", "g", "L", "ml").forEach { option ->
@@ -2671,14 +2688,21 @@ fun ProductEditorPage(
                     )
                 }
             }
-        }
-        SurfaceCard {
-            Text("Prices and stock", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            FormField("Selling price (₹ / ${unit})", selling, { selling = it }, "0.00", numeric = true)
-            FormField("MRP (optional ₹)", mrp, { mrp = it }, "Leave blank if not applicable", numeric = true)
-            FormField("Purchase / unit cost (₹ / ${unit}, optional)", cost, { cost = it }, "Leave blank if unknown", numeric = true)
-            FormField("Current stock (${unit})", stock, { stock = it }, "0", numeric = true)
-            FormField("Low-stock alert at (${unit})", low, { low = it }, "5", numeric = true)
+            TextButton(
+                onClick = { showMoreProductDetails = !showMoreProductDetails },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (showMoreProductDetails) "Hide extra details" else "More details (brand, barcode, cost, alert)")
+            }
+            if (showMoreProductDetails) {
+                FormField("Brand (optional)", brand, { brand = it }, "Brand or local")
+                FormField("Pack / variant (optional)", variant, { variant = it }, "e.g. 200 g")
+                FormField("Barcode (optional)", barcode, { barcode = it }, "Scan or type barcode")
+                FormField("Product code (optional)", sku, { sku = it }, "Optional shop code")
+                FormField("MRP (optional ₹)", mrp, { mrp = it }, "Leave blank if not applicable", numeric = true)
+                FormField("Purchase cost (₹ / ${unit}, optional)", cost, { cost = it }, "Leave blank if unknown", numeric = true)
+                FormField("Low-stock alert at (${unit})", low, { low = it }, "5", numeric = true)
+            }
             if (original != null) SecondaryAction("Archive product", Modifier.fillMaxWidth()) { showArchiveDialog = true }
         }
         if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
@@ -3759,7 +3783,11 @@ fun CaptureReviewPage(
                     Text("Reset")
                 }
             }
-            scannedEInvoiceQr?.let { qr ->
+            val gstModeEnabled = remember(context) {
+                context.getSharedPreferences("retailpos_local_prefs", android.content.Context.MODE_PRIVATE)
+                    .getBoolean("gst_shop_mode", false)
+            }
+            if (gstModeEnabled) scannedEInvoiceQr?.let { qr ->
                 SurfaceCard {
                     StatusTag("GST e-Invoice QR detected", TagTone.Success)
                     Text(
@@ -3821,8 +3849,8 @@ fun CaptureReviewPage(
                     }
                 }
             }
-            inferredGstSlabPct?.let { slab ->
-                StatusTag("GST 2.0 est.: $slab%", TagTone.Success)
+            if (gstModeEnabled) inferredGstSlabPct?.let { slab ->
+                StatusTag("GST est.: $slab%", TagTone.Success)
             }
             if (store.isPrototypePreview) {
                 Text("Try a sample result", style = MaterialTheme.typography.labelLarge)
@@ -3854,18 +3882,12 @@ fun CaptureReviewPage(
                 }
             }
         }
+        var showMoreCaptureDetails by remember { mutableStateOf(false) }
         SurfaceCard {
-            Text("Review suggested details", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("Review item", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             if (fieldSources.isNotEmpty()) {
                 Text(
-                    fieldSources.entries.joinToString(" · ") { (k, v) ->
-                        val label = when (k) {
-                            "packVariant" -> "Pack"
-                            "mrp" -> "Price"
-                            else -> k.replaceFirstChar { it.titlecase() }
-                        }
-                        "$label: $v"
-                    },
+                    "Auto-filled · check selling price before saving",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -3874,20 +3896,10 @@ fun CaptureReviewPage(
                 FormField("Product name", name, { name = it; userEditedFields.add("name"); fieldSources = fieldSources + ("name" to "You") })
             }
             Box(modifier = Modifier.onFocusChanged { if (it.isFocused) isScanning = false }) {
-                FormField("Brand", brand, { brand = it; userEditedFields.add("brand"); fieldSources = fieldSources + ("brand" to "You") })
+                FormField("Selling price (₹)", selling, { selling = it; userEditedFields.add("mrp"); fieldSources = fieldSources + ("mrp" to "You") }, numeric = true)
             }
             Box(modifier = Modifier.onFocusChanged { if (it.isFocused) isScanning = false }) {
-                FormField("Pack / variant", pack, { pack = it; userEditedFields.add("packVariant"); fieldSources = fieldSources + ("packVariant" to "You") })
-            }
-            Box(modifier = Modifier.onFocusChanged { if (it.isFocused) isScanning = false }) {
-                FormField("Barcode", barcode, {
-                    barcode = it
-                    verifiedCatalogHit = false
-                    capturedMrpPaise = null
-                    capturedCategory = ""
-                    userEditedFields.add("barcode")
-                    fieldSources = fieldSources + ("barcode" to "You")
-                }, "Optional")
+                FormField("Stock quantity (${unit}, optional)", openingStock, { openingStock = it }, "Blank = 0", numeric = true)
             }
             Text("Selling unit", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -3899,14 +3911,32 @@ fun CaptureReviewPage(
                     )
                 }
             }
-            Box(modifier = Modifier.onFocusChanged { if (it.isFocused) isScanning = false }) {
-                FormField("Opening stock (${unit}, optional)", openingStock, { openingStock = it }, "Blank = 0", numeric = true)
+            TextButton(
+                onClick = { showMoreCaptureDetails = !showMoreCaptureDetails },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (showMoreCaptureDetails) "Hide extra details" else "More details (brand, pack, barcode, cost)")
             }
-            Box(modifier = Modifier.onFocusChanged { if (it.isFocused) isScanning = false }) {
-                FormField("Selling price (₹)", selling, { selling = it; userEditedFields.add("mrp"); fieldSources = fieldSources + ("mrp" to "You") }, numeric = true)
-            }
-            Box(modifier = Modifier.onFocusChanged { if (it.isFocused) isScanning = false }) {
-                FormField("Purchase cost (₹, optional)", cost, { cost = it }, "Leave blank if unknown", numeric = true)
+            if (showMoreCaptureDetails) {
+                Box(modifier = Modifier.onFocusChanged { if (it.isFocused) isScanning = false }) {
+                    FormField("Brand", brand, { brand = it; userEditedFields.add("brand"); fieldSources = fieldSources + ("brand" to "You") })
+                }
+                Box(modifier = Modifier.onFocusChanged { if (it.isFocused) isScanning = false }) {
+                    FormField("Pack / variant", pack, { pack = it; userEditedFields.add("packVariant"); fieldSources = fieldSources + ("packVariant" to "You") })
+                }
+                Box(modifier = Modifier.onFocusChanged { if (it.isFocused) isScanning = false }) {
+                    FormField("Barcode", barcode, {
+                        barcode = it
+                        verifiedCatalogHit = false
+                        capturedMrpPaise = null
+                        capturedCategory = ""
+                        userEditedFields.add("barcode")
+                        fieldSources = fieldSources + ("barcode" to "You")
+                    }, "Optional")
+                }
+                Box(modifier = Modifier.onFocusChanged { if (it.isFocused) isScanning = false }) {
+                    FormField("Purchase cost (₹, optional)", cost, { cost = it }, "Leave blank if unknown", numeric = true)
+                }
             }
         }
         if (existingBarcodeProduct != null) {
@@ -4009,18 +4039,18 @@ fun CaptureReviewPage(
                     resetForNextPack(true)
                 }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                SecondaryAction("Save & done", Modifier.weight(1f)) {
+            SecondaryAction("Save & add to bill", Modifier.fillMaxWidth()) {
+                val saved = saveCurrent(1.0)
+                if (saved != null) onAddToBill(saved.id)
+            }
+            TextButton(
+                onClick = {
                     val saved = saveCurrent(0.0)
                     if (saved != null) onSaved(saved.id)
-                }
-                SecondaryAction("Save & add to bill", Modifier.weight(1f)) {
-                    val saved = saveCurrent(1.0)
-                    if (saved != null) onAddToBill(saved.id)
-                }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Save & finish")
             }
         }
     }

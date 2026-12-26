@@ -223,6 +223,7 @@ fun MyShopTab(
     var filter by rememberSaveable { mutableStateOf(ShopFilter.All) }
     var shopSearchQuery by rememberSaveable { mutableStateOf("") }
     var showShopVoiceSheet by remember { mutableStateOf(false) }
+    var showAddStockSheet by remember { mutableStateOf(false) }
     var showReorderDialog by remember { mutableStateOf(false) }
     var distributorPhone by remember { mutableStateOf(localPrefs.getString("distributor_phone", "").orEmpty()) }
     var globalMatches by remember { mutableStateOf<List<GlobalCatalogEntry>>(emptyList()) }
@@ -326,138 +327,64 @@ fun MyShopTab(
         if (segment == ShopSegment.Items) {
             item {
                 val semantic = LocalRetailSemanticColors.current
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // Row 1 — Primary quick-stock actions (wider tinted cards)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        onClick = { showAddStockSheet = true },
+                        modifier = Modifier.weight(1.35f),
+                        shape = RoundedCornerShape(14.dp),
+                        color = semantic.successContainer,
+                        border = BorderStroke(1.dp, semantic.success.copy(alpha = 0.25f))
                     ) {
-                        Surface(
-                            onClick = onStockBarcode,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp),
-                            color = semantic.successContainer,
-                            border = BorderStroke(1.dp, semantic.success.copy(alpha = 0.25f))
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    Icons.Rounded.QrCodeScanner,
-                                    contentDescription = null,
-                                    tint = semantic.success,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Text(
-                                    "Barcode",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = semantic.onSuccessContainer,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        Surface(
-                            onClick = onStockLoose,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp),
-                            color = semantic.marigoldContainer,
-                            border = BorderStroke(1.dp, semantic.marigold.copy(alpha = 0.30f))
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Scale,
-                                    contentDescription = null,
-                                    tint = semantic.marigold,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Text(
-                                    "Loose",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = semantic.onMarigoldContainer,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                            Icon(
+                                Icons.Rounded.Add,
+                                contentDescription = null,
+                                tint = semantic.success,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Text(
+                                "Add / Scan",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = semantic.onSuccessContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
-                    // Row 2 — Secondary quick-stock pills
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Surface(
+                        onClick = onStockLoose,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp),
+                        color = semantic.marigoldContainer,
+                        border = BorderStroke(1.dp, semantic.marigold.copy(alpha = 0.30f))
                     ) {
-                        Surface(
-                            onClick = {
-                                if (canUseSmartScan) {
-                                    onCapture()
-                                } else {
-                                    shopUpgradePrompt = ProLockPrompt(
-                                        title = "Smart Scan paused",
-                                        message = "Camera pack & MRP scanning requires an active Solo Pro or Family Pro pass. Renew anytime with a one-time UPI payment.",
-                                    )
-                                }
-                            },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(RetailRadii.pill),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    Icons.Rounded.DocumentScanner,
-                                    contentDescription = null,
-                                    tint = semantic.info,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    "Capture",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        Surface(
-                            onClick = onNewProduct,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(RetailRadii.pill),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    Icons.Rounded.EditNote,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    "Manual",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                            Icon(
+                                Icons.Rounded.Scale,
+                                contentDescription = null,
+                                tint = semantic.marigold,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Text(
+                                "Loose",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = semantic.onMarigoldContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -494,23 +421,7 @@ fun MyShopTab(
                 }
             }
 
-            if (hasActiveProducts) {
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        AssistChip(
-                            onClick = { onReceive(null) },
-                            label = { Text("Receive stock", maxLines = 1, softWrap = false) }
-                        )
-                        AssistChip(
-                            onClick = { onAdjust(null) },
-                            label = { Text("Adjust stock", maxLines = 1, softWrap = false) }
-                        )
-                    }
-                }
-            }
+
 
             if (lowStock.isNotEmpty()) {
                 item {
@@ -932,6 +843,70 @@ fun MyShopTab(
             }
         }
     }
+    if (showAddStockSheet) {
+        val addSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showAddStockSheet = false },
+            sheetState = addSheetState,
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = RetailSpacing.screenHorizontal)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Add or update stock", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                PrimaryAction("Scan Barcode", Modifier.fillMaxWidth()) {
+                    showAddStockSheet = false
+                    onStockBarcode()
+                }
+                SecondaryAction("Smart Pack Scan (Camera)", Modifier.fillMaxWidth()) {
+                    showAddStockSheet = false
+                    if (canUseSmartScan) {
+                        onCapture()
+                    } else {
+                        shopUpgradePrompt = ProLockPrompt(
+                            title = "Smart Scan paused",
+                            message = "Camera pack & MRP scanning requires an active Solo Pro or Family Pro pass. Renew anytime with a one-time UPI payment.",
+                        )
+                    }
+                }
+                SecondaryAction("Add Manually", Modifier.fillMaxWidth()) {
+                    showAddStockSheet = false
+                    onNewProduct()
+                }
+                if (hasActiveProducts) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                showAddStockSheet = false
+                                onReceive(null)
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        ) {
+                            Text("Receive stock", maxLines = 1, softWrap = false)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                showAddStockSheet = false
+                                onAdjust(null)
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        ) {
+                            Text("Adjust stock", maxLines = 1, softWrap = false)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     if (showShopVoiceSheet) {
         VoiceInputSheet(
             mode = VoiceSheetMode.INVENTORY,
@@ -1094,11 +1069,17 @@ fun MakeBillTab(
         }
 
         // Collapsible embedded scanner with torch toggle & 30s idle auto-pause
-        if (showSearch) {
+        var scannerManuallyShown by remember { mutableStateOf(false) }
+        LaunchedEffect(itemCount) {
+            if (itemCount == 0) scannerManuallyShown = false
+        }
+        val collapseScanner = showSearch || (itemCount >= 2 && !scannerManuallyShown)
+        if (collapseScanner) {
             Surface(
                 onClick = {
                     showSearch = false
                     billSearchQuery = ""
+                    scannerManuallyShown = true
                 },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1204,11 +1185,13 @@ fun MakeBillTab(
                             )
                         }
                     }
-                    VoiceMicIconButton(
-                        onMicReady = { showBillVoiceSheet = true },
-                        contentDescription = "Voice billing",
-                        onPermissionDenied = { onNotify("Microphone permission is required for voice billing") }
-                    )
+                    if (!showSearch) {
+                        VoiceMicIconButton(
+                            onMicReady = { showBillVoiceSheet = true },
+                            contentDescription = "Voice billing",
+                            onPermissionDenied = { onNotify("Microphone permission is required for voice billing") }
+                        )
+                    }
                     IconButton(onClick = {
                         if (showSearch) billSearchQuery = ""
                         showSearch = !showSearch
@@ -1217,9 +1200,6 @@ fun MakeBillTab(
                             if (showSearch) Icons.Rounded.Close else Icons.Rounded.Search,
                             contentDescription = "Search items"
                         )
-                    }
-                    IconButton(onClick = onScanBarcode) {
-                        Icon(Icons.Rounded.QrCodeScanner, contentDescription = "Scan barcode")
                     }
                     if (store.cart.isNotEmpty()) {
                         TextButton(
@@ -1267,22 +1247,18 @@ fun MakeBillTab(
                         p.isLoose || p.unit in RetailUnits.looseUnits || p.sellingPricePaise in 100L..1000L
                     }
                     val rest = active.filter { it !in fastLooseOrSachet }
-                    (fastLooseOrSachet + rest).take(8)
+                    (fastLooseOrSachet + rest).take(4)
                 }
             }
             if (quickGridItems.isNotEmpty()) {
-                val topRow = quickGridItems.filterIndexed { idx, _ -> idx % 2 == 0 }
-                val bottomRow = quickGridItems.filterIndexed { idx, _ -> idx % 2 == 1 }
-                Column(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
                         .padding(bottom = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    listOf(topRow, bottomRow).filter { it.isNotEmpty() }.forEach { rowItems ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            rowItems.forEach { p ->
+                    quickGridItems.forEach { p ->
                                 Surface(
                                     onClick = {
                                         if (p.isLoose || p.unit in RetailUnits.looseUnits) {
@@ -1321,8 +1297,6 @@ fun MakeBillTab(
                                         )
                                     }
                                 }
-                            }
-                        }
                     }
                 }
             }
@@ -1403,10 +1377,9 @@ fun MakeBillTab(
                             if (product.isLoose || product.unit in listOf("kg", "g", "L", "ml")) {
                                 val semantic = LocalRetailSemanticColors.current
                                 val addPresets = when (product.unit) {
-                                    "kg" -> listOf("+250g" to 0.25, "+500g" to 0.5, "+1kg" to 1.0, "+2kg" to 2.0)
-                                    "L" -> listOf("+250ml" to 0.25, "+500ml" to 0.5, "+1L" to 1.0, "+2L" to 2.0)
+                                    "kg" -> listOf("+250g" to 0.25, "+500g" to 0.5)
+                                    "L" -> listOf("+250ml" to 0.25, "+500ml" to 0.5)
                                     else -> listOf(
-                                        "+100${product.unit}" to 100.0,
                                         "+250${product.unit}" to 250.0,
                                         "+500${product.unit}" to 500.0
                                     )
@@ -1717,10 +1690,13 @@ fun MakeBillTab(
                         Button(
                             onClick = {
                                 if (!checkDailyBillLimit()) return@Button
+                                val paidTotal = total
                                 val sale = store.completeDemoSale("Cash", null)
                                 if (sale != null) {
                                     checkoutError = null
-                                    onReceipt(sale.id)
+                                    onNotifyWithAction("Saved ${moneyPaise(paidTotal)} · Cash", "Receipt") {
+                                        onReceipt(sale.id)
+                                    }
                                 } else {
                                     checkoutError = "Could not complete sale. Check stock for packaged items and try again."
                                 }
@@ -2182,7 +2158,7 @@ fun MakeBillTab(
                     }
                 } else {
                     FormField(
-                        "Shop UPI ID (VPA)",
+                        "Shop UPI ID (e.g. shop@okaxis)",
                         upiInput,
                         {
                             upiInput = it
@@ -2809,7 +2785,7 @@ fun MySalesTab(
                 val dueCount = store.customers.count { it.balancePaise > 0L }
                 item {
                     MetricCard(
-                        label = "Total Udhaar Receivable",
+                        label = "Total Due",
                         value = moneyPaise(store.totalReceivablePaise()),
                         supporting = if (overdue7dTotalPaise > 0L) {
                             "$dueCount customers · ${moneyPaise(overdue7dTotalPaise)} overdue 7d+"

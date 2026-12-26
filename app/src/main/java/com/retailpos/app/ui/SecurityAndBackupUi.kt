@@ -342,16 +342,16 @@ fun BackupPassphraseDialog(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     if (isRestore) {
-                        "Enter the backup passphrase. The file will be verified before replacing your current shop data."
+                        "Enter your backup password. The file will be checked before restoring your shop data."
                     } else {
-                        "Choose a passphrase (4+ characters). You will need this passphrase to restore on any phone."
+                        "Choose a backup password (4+ characters). You will need this password to restore on any phone."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                FormField("Backup passphrase", passphrase, { passphrase = it; localError = null }, "Passphrase", secure = true)
+                FormField("Backup password", passphrase, { passphrase = it; localError = null }, "Password", secure = true)
                 if (!isRestore) {
-                    FormField("Confirm passphrase", confirmPassphrase, { confirmPassphrase = it; localError = null }, "Re-enter passphrase", secure = true)
+                    FormField("Confirm password", confirmPassphrase, { confirmPassphrase = it; localError = null }, "Re-enter password", secure = true)
                 }
                 if (busy) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -369,8 +369,8 @@ fun BackupPassphraseDialog(
                 enabled = !busy,
                 onClick = {
                     when {
-                        passphrase.length < 4 -> localError = "Passphrase must be at least 4 characters."
-                        !isRestore && passphrase != confirmPassphrase -> localError = "Passphrases do not match."
+                        passphrase.length < 4 -> localError = "Password must be at least 4 characters."
+                        !isRestore && passphrase != confirmPassphrase -> localError = "Passwords do not match."
                         else -> onConfirm(passphrase)
                     }
                 }

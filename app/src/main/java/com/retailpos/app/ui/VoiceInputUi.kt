@@ -91,7 +91,7 @@ enum class VoiceSheetMode(val title: String, val hint: String, val primaryAction
     INVENTORY(
         title = "Voice stock & search",
         hint = "Try: \"10 packet surf excel aaya\" or \"toor dal rate\"",
-        primaryActionLabel = "Draft stock"
+        primaryActionLabel = "Add Stock"
     ),
     UDHAAR(
         title = "Voice Udhaar",
@@ -718,7 +718,7 @@ fun VoiceInputSheet(
 
                 Spacer(Modifier.height(4.dp))
                 PrimaryAction(
-                    text = if (mode == VoiceSheetMode.INVENTORY) "Draft Stock (${resolvedLines.size})" else "Add to Bill (${resolvedLines.size})",
+                    text = if (mode == VoiceSheetMode.INVENTORY) "Add Stock (${resolvedLines.size})" else "Add to Bill (${resolvedLines.size})",
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     if (mode == VoiceSheetMode.INVENTORY) {
