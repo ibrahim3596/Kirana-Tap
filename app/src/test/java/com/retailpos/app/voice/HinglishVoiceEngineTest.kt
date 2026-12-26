@@ -275,4 +275,49 @@ class HinglishVoiceEngineTest {
         assertEquals("sku-parle-5", res.best?.candidate?.id)
         assertTrue((res.best?.score ?: 0f) >= 0.50f)
     }
+
+    // --- 4. Regression Tests: "chanadal" / Hindi "चना दाल" / Pack-Size & Zero-Sales Catalog ---
+
+    @Test
+    fun regression_hindiChanaDalPreservesDaalToken() {
+        val intent = HinglishVoiceParser.parse("चना दाल") as VoiceIntent.AddToBill
+        assertEquals(1, intent.items.size)
+        assertTrue(
+            "Expected transliterated query to retain daal/dal, got: ${intent.items[0].query}",
+            intent.items[0].query.contains("daal") || intent.items[0].query.contains("dal"),
+        )
+    }
+
+    @Test
+    fun regression_chanadalSpacelessMatchesPackSuffixedAndBrandedSkuWithZeroSales() {
+        val zeroSalesCatalog = listOf(
+            VoiceSkuCandidate("sku-chana", "Chana Dal 1kg", sellingPricePaise = 9500L, unit = "kg", salesCount30d = 0),
+            VoiceSkuCandidate("sku-toor", "Toor Dal 1kg", sellingPricePaise = 16000L, unit = "kg", salesCount30d = 0),
+            VoiceSkuCandidate("sku-moong", "Moong Dal 1kg", sellingPricePaise = 12000L, unit = "kg", salesCount30d = 0),
+        )
+        val res = VoiceSkuMatcher.match(query = "chanadal", catalog = zeroSalesCatalog)
+        assertEquals(MatchAction.AUTO_ADD, res.action)
+        assertEquals("sku-chana", res.best?.candidate?.id)
+
+        val hindiIntent = HinglishVoiceParser.parse("1 kilo चना दाल") as VoiceIntent.AddToBill
+        assertEquals(1, hindiIntent.items.size)
+        assertEquals(1.0, hindiIntent.items[0].quantity, 0.001)
+        assertEquals("kg", hindiIntent.items[0].unit)
+        val hindiRes = VoiceSkuMatcher.match(query = hindiIntent.items[0].query, catalog = zeroSalesCatalog)
+        assertEquals(MatchAction.AUTO_ADD, hindiRes.action)
+        assertEquals("sku-chana", hindiRes.best?.candidate?.id)
+    }
+
+    @Test
+    fun regression_chanadalMatchesBrandedPackAndBengalGramSynonym() {
+        val brandedCatalog = listOf(
+            VoiceSkuCandidate("sku-tata-chana", "Tata Sampann Chana Dal 500g", sellingPricePaise = 7200L, unit = "pkt", salesCount30d = 0),
+            VoiceSkuCandidate("sku-bengal", "Bengal Gram Dal 1kg", sellingPricePaise = 9800L, unit = "kg", salesCount30d = 0),
+            VoiceSkuCandidate("sku-salt", "Tata Salt 1kg", sellingPricePaise = 2800L, unit = "pkt", salesCount30d = 0),
+        )
+        val res = VoiceSkuMatcher.match(query = "chanadal", catalog = brandedCatalog)
+        assertNotEquals(MatchAction.UNMATCHED, res.action)
+        assertTrue(res.candidates.any { it.candidate.id == "sku-tata-chana" })
+        assertTrue(res.candidates.any { it.candidate.id == "sku-bengal" })
+    }
 }

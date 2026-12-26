@@ -816,7 +816,25 @@ private fun parseItemsIntoState(
                     unmatched.add(item.query)
                 }
             }
-            MatchAction.UNMATCHED -> unmatched.add(item.query)
+            MatchAction.UNMATCHED -> {
+                val closeFallback = result.candidates
+                    .filter { it.score >= 0.28f }
+                    .take(3)
+                    .map { it.candidate }
+                if (closeFallback.isNotEmpty()) {
+                    ambiguousOut.add(
+                        AmbiguousVoiceLine(
+                            spokenQuery = item.query,
+                            quantity = item.quantity,
+                            unit = item.unit,
+                            unitCostPaise = unitCostPaise,
+                            options = closeFallback
+                        )
+                    )
+                } else {
+                    unmatched.add(item.query)
+                }
+            }
         }
     }
     onUnmatched(unmatched)

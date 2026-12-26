@@ -159,8 +159,10 @@ object HinglishVoiceParser {
     private val PACK_UNITS = setOf("pkt", "bottle", "box", "strip", "pc", "darjan")
     private val MEASURE_UNITS = setOf("kg", "g", "L", "ml")
     private val CURRENCY_TOKENS = setOf("rupaye", "rupye", "rupee", "rupees", "rs", "inr", "taka")
+    // Note: Do NOT include "daal" here — Devanagari "दाल" transliterates to "daal"
+    // and stripping it breaks every lentil SKU ("चना दाल", "तूर दाल", "मूंग दाल").
     private val NOISE_STOP_WORDS = setOf(
-        "ka", "ki", "ke", "ko", "ne", "de", "do", "dena", "dijiye", "lagao", "daal", "daalo",
+        "ka", "ki", "ke", "ko", "ne", "de", "do", "dena", "dijiye", "lagao", "daalo",
         "add", "mein", "me", "pe", "par", "se", "wala", "wali", "wale", "bhar", "ek",
         "please", "bhai", "ji",
     )
@@ -483,7 +485,7 @@ object HinglishVoiceParser {
                 i++
                 continue
             }
-            if (tok in setOf("ka", "ki", "ke", "ko", "mein", "me", "dena", "de", "dijiye", "lagao", "daal", "daalo", "add", "please", "bhar", "aaya", "aayi", "kharida", "kharidi", "stock", "godown")) {
+            if (tok in setOf("ka", "ki", "ke", "ko", "mein", "me", "dena", "de", "dijiye", "lagao", "daalo", "add", "please", "bhar", "aaya", "aayi", "kharida", "kharidi", "stock", "godown")) {
                 i++
                 continue
             }

@@ -34,16 +34,73 @@ data class VoiceMatchResult(
 /**
  * Pure-Kotlin <1 ms phonetic SKU matcher over an in-memory catalog.
  *
- * Scoring formula:
- * `0.35 * phoneticLevenshtein + 0.25 * trigramDice + 0.18 * packMrpBoost + 0.12 * salesFreqPrior + 0.10 * learnedAliasBoost`
- * with `-0.25` penalty on explicit `PACK_MRP` mismatch and `+0.15` bonus on exact learned alias match.
+ * Computes normalized text similarity (`[0, 1]`) combining:
+ * - Phonetic Levenshtein + trigram Dice against full and pack-size-stripped SKU names
+ * - Spaceless comparison (`"chanadal"` == `"chana dal 1kg"`)
+ * - Substring containment (`"chanadal"` inside `"Tata Sampann Chana Dal 500g"`)
+ * - Token-level fuzzy coverage (`"chane dal"` -> `"chana dal"`)
+ * - Kirana Hinglish/regional synonym expansion (`"chana dal"` <-> `"bengal gram"`, `"cheeni"` <-> `"sugar"`, etc.)
+ *
+ * Dynamically normalizes weights when `targetMrpInr == null` or `salesCount30d == 0` so exact
+ * matches cleanly clear [AUTO_ADD_THRESHOLD] while preserving explicit `PACK_MRP` boost/penalty
+ * and learned alias overrides.
  */
 object VoiceSkuMatcher {
 
     const val AUTO_ADD_THRESHOLD = 0.80f
     const val AUTO_ADD_GAP = 0.12f
-    const val DISAMBIGUATE_THRESHOLD = 0.50f
+    const val DISAMBIGUATE_THRESHOLD = 0.42f
     const val MAX_DISAMBIGUATE_CANDIDATES = 4
+
+    private val PACK_SUFFIX_REGEX = Regex(
+        "\\b(?:\\d+(?:\\.\\d+)?\\s*(?:kg|kilo|kilos|g|gm|gms|gram|grams|l|lt|ltr|liter|litre|ml|pc|pcs|pkt|pack|packet|pouch|bottle|box|strip)|loose|pkt|pack|packet|pouch|bottle|box|refill)\\b"
+    )
+
+    // Bidirectional Kirana synonym groups (already in kiranaPhoneticFold form).
+    private val SYNONYM_GROUPS: List<List<String>> = listOf(
+        listOf("chana dal", "chane dal", "bengal gram", "bengal gram dal", "senaga papu", "kadale bele", "kadalai parupu"),
+        listOf("tur dal", "arhar dal", "kandi papu", "tuwar dal", "togaribele"),
+        listOf("mung dal", "pesara papu", "pasi parupu", "hesaru bele"),
+        listOf("urad dal", "minapa papu", "ulundhu parupu", "udina bele"),
+        listOf("masur dal", "red lentil"),
+        listOf("chini", "sugar", "sakar", "chekera", "sakare"),
+        listOf("namak", "salt", "upu"),
+        listOf("ata", "wet flor", "wheat flour", "goduma pindi"),
+        listOf("besan", "gram flor", "gram flour"),
+        listOf("tel", "oil", "nune", "enai"),
+        listOf("dud", "milk", "palu", "pal"),
+        listOf("chawal", "ris", "rice", "biyam", "arisi"),
+        listOf("jira", "kumin", "cumin", "jilakara"),
+        listOf("haldi", "turmerik", "turmeric", "pasupu", "manjal"),
+        listOf("mirch", "chili", "chilli", "karam"),
+        listOf("sabun", "sop", "soap"),
+        listOf("chai", "ti", "tea"),
+        listOf("anda", "eg", "egg", "gudu"),
+        listOf("pyaj", "onion", "ulipaya"),
+        listOf("alu", "potato", "bangala dumpa"),
+    )
+
+    private val SYNONYM_LOOKUP: Map<String, List<String>> = buildMap {
+        for (group in SYNONYM_GROUPS) {
+            val foldedGroup = group.map { IndicTransliterator.kiranaPhoneticFold(it) }.distinct()
+            for (term in foldedGroup) {
+                put(term, foldedGroup.filter { it != term })
+                val spaceless = term.replace(" ", "")
+                if (spaceless != term) {
+                    put(spaceless, foldedGroup.filter { it != term })
+                }
+            }
+        }
+    }
+
+    private data class PreparedCandidate(
+        val candidate: VoiceSkuCandidate,
+        val foldedName: String,
+        val strippedName: String,
+        val spacelessFull: String,
+        val spacelessStripped: String,
+        val strippedTokens: List<String>,
+    )
 
     fun match(
         query: String,
@@ -75,11 +132,21 @@ object VoiceSkuMatcher {
             return VoiceMatchResult(MatchAction.UNMATCHED, null, emptyList())
         }
 
+        val hasSalesSignal = catalog.any { it.salesCount30d > 0 }
         val maxSalesLog = catalog.maxOfOrNull { ln((it.salesCount30d.coerceAtLeast(0) + 1).toDouble()) }
             ?.takeIf { it > 0.0 } ?: 1.0
 
-        val foldedCatalog = catalog.map { candidate ->
-            candidate to IndicTransliterator.kiranaPhoneticFold(candidate.name)
+        val preparedCatalog = catalog.map { candidate ->
+            val folded = IndicTransliterator.kiranaPhoneticFold(candidate.name)
+            val stripped = stripPackSuffixes(folded)
+            PreparedCandidate(
+                candidate = candidate,
+                foldedName = folded,
+                strippedName = stripped,
+                spacelessFull = folded.replace(" ", ""),
+                spacelessStripped = stripped.replace(" ", ""),
+                strippedTokens = stripped.split(' ').filter { it.isNotEmpty() },
+            )
         }
 
         val bestScoreById = HashMap<String, Float>(catalog.size)
@@ -92,13 +159,22 @@ object VoiceSkuMatcher {
             if (foldedQuery.isEmpty()) continue
 
             val rawConf = if (confidenceScores != null && k < confidenceScores.size) confidenceScores[k] else 0f
-            val weight = if (rawConf > 0.01f) rawConf else (1f / (1f + 0.15f * k))
+            // Guard against low Android STT confidence crushing a clean match on top-1 hypothesis:
+            // keep rank decay for missing/zero confidence, and floor top-1 valid confidence at 0.85f.
+            val weight = when {
+                rawConf > 0.01f -> if (k == 0) max(rawConf, 0.85f) else rawConf
+                else -> 1f / (1f + 0.15f * k)
+            }
 
-            val exactAlias = learnedAliases[foldedQuery]?.takeIf { it.targetType == AliasTargetType.PRODUCT }
+            val spacelessQuery = foldedQuery.replace(" ", "")
+            val exactAlias = (learnedAliases[foldedQuery] ?: learnedAliases[spacelessQuery])
+                ?.takeIf { it.targetType == AliasTargetType.PRODUCT }
 
-            for ((candidate, foldedName) in foldedCatalog) {
-                val phoneticSim = normalizedLevenshtein(foldedQuery, foldedName)
-                val diceSim = trigramDice(foldedQuery, foldedName)
+            val queryVariants = buildQueryVariants(foldedQuery, spacelessQuery)
+
+            for (prepared in preparedCatalog) {
+                val candidate = prepared.candidate
+                val textSim = computeBestTextSimilarity(queryVariants, prepared)
 
                 // Pack MRP boost / mismatch penalty
                 val targetPaise = targetMrpInr?.takeIf { it > 0.0 }?.let { (it * 100.0).toLong() }
@@ -114,22 +190,23 @@ object VoiceSkuMatcher {
                     }
                 }
 
-                val salesPrior = (ln((candidate.salesCount30d.coerceAtLeast(0) + 1).toDouble()) / maxSalesLog).toFloat()
+                val salesPrior = if (hasSalesSignal) {
+                    (ln((candidate.salesCount30d.coerceAtLeast(0) + 1).toDouble()) / maxSalesLog).toFloat()
+                } else {
+                    0.0f
+                }
 
                 val isExactAliasMatch = exactAlias != null && exactAlias.targetId == candidate.id
-                val aliasBase = if (isExactAliasMatch) 1.0f else 0.0f
-                val aliasBonus = if (isExactAliasMatch) 0.15f else 0.0f
 
-                var rawScore =
-                    0.35f * phoneticSim +
-                        0.25f * diceSim +
-                        mrpComponent +
-                        0.12f * salesPrior +
-                        0.10f * aliasBase +
-                        aliasBonus
+                var rawScore = when {
+                    targetPaise == null && !hasSalesSignal -> textSim
+                    targetPaise == null && hasSalesSignal -> 0.88f * textSim + 0.12f * salesPrior
+                    targetPaise != null && !hasSalesSignal -> 0.82f * textSim + mrpComponent
+                    else -> 0.70f * textSim + mrpComponent + 0.12f * salesPrior
+                }
 
                 if (isExactAliasMatch && !hasHardMrpConflict) {
-                    rawScore = maxOf(rawScore, 0.88f)
+                    rawScore = maxOf(rawScore, 0.92f)
                 }
 
                 val clamped = (rawScore * weight).coerceIn(0f, 1f)
@@ -169,6 +246,101 @@ object VoiceSkuMatcher {
                 candidates = ranked.take(MAX_DISAMBIGUATE_CANDIDATES),
             )
         }
+    }
+
+    private fun buildQueryVariants(foldedQuery: String, spacelessQuery: String): List<String> {
+        val variants = ArrayList<String>(4)
+        variants.add(foldedQuery)
+        val directSyns = SYNONYM_LOOKUP[foldedQuery] ?: SYNONYM_LOOKUP[spacelessQuery]
+        if (directSyns != null) {
+            variants.addAll(directSyns)
+        }
+        return variants.distinct()
+    }
+
+    private fun computeBestTextSimilarity(
+        queryVariants: List<String>,
+        prepared: PreparedCandidate,
+    ): Float {
+        var best = 0f
+        for (idx in queryVariants.indices) {
+            val q = queryVariants[idx]
+            val sim = singleQueryTextSimilarity(q, prepared)
+            // Slight 0.96 factor for expanded synonyms so exact-name SKUs still win ties
+            val weighted = if (idx == 0) sim else sim * 0.96f
+            if (weighted > best) best = weighted
+            if (best >= 0.999f) return 1f
+        }
+        return best
+    }
+
+    private fun singleQueryTextSimilarity(
+        foldedQuery: String,
+        prepared: PreparedCandidate,
+    ): Float {
+        val qNoSpace = foldedQuery.replace(" ", "")
+        if (qNoSpace.isEmpty() || prepared.spacelessFull.isEmpty()) return 0f
+
+        // 1. Exact or spaceless exact match against full or pack-stripped SKU name
+        if (foldedQuery == prepared.foldedName ||
+            foldedQuery == prepared.strippedName ||
+            qNoSpace == prepared.spacelessFull ||
+            qNoSpace == prepared.spacelessStripped
+        ) {
+            return 1.0f
+        }
+
+        // 2. Standard phonetic Levenshtein + trigram Dice (full & pack-stripped)
+        val fullSim = 0.55f * normalizedLevenshtein(foldedQuery, prepared.foldedName) +
+            0.45f * trigramDice(foldedQuery, prepared.foldedName)
+        val strippedSim = 0.55f * normalizedLevenshtein(foldedQuery, prepared.strippedName) +
+            0.45f * trigramDice(foldedQuery, prepared.strippedName)
+
+        // 3. Spaceless Levenshtein + Dice (handles "chanadal" vs "chana dal", "toordal" vs "toor dal")
+        val spacelessSim = 0.55f * normalizedLevenshtein(qNoSpace, prepared.spacelessStripped) +
+            0.45f * trigramDice(qNoSpace, prepared.spacelessStripped)
+
+        // 4. Containment boost (handles "chanadal" inside "Tata Sampann Chana Dal 500g")
+        val containmentSim = when {
+            qNoSpace.length >= 4 && prepared.spacelessStripped.contains(qNoSpace) -> {
+                val ratio = qNoSpace.length.toFloat() / max(prepared.spacelessStripped.length, 1).toFloat()
+                0.85f + 0.12f * ratio
+            }
+            prepared.spacelessStripped.length >= 4 && qNoSpace.contains(prepared.spacelessStripped) -> {
+                val ratio = prepared.spacelessStripped.length.toFloat() / max(qNoSpace.length, 1).toFloat()
+                0.82f + 0.12f * ratio
+            }
+            else -> 0f
+        }
+
+        // 5. Token-level fuzzy coverage (handles "chane dal" -> "chana dal", word-order swaps)
+        val qTokens = foldedQuery.split(' ').filter { it.isNotEmpty() }
+        val nTokens = prepared.strippedTokens
+        val tokenSim = if (qTokens.isNotEmpty() && nTokens.isNotEmpty()) {
+            var sum = 0f
+            for (qt in qTokens) {
+                var bestTok = 0f
+                for (nt in nTokens) {
+                    val s = normalizedLevenshtein(qt, nt)
+                    if (s > bestTok) bestTok = s
+                }
+                sum += bestTok
+            }
+            val avgCov = sum / qTokens.size.toFloat()
+            val lengthRatio = qTokens.size.toFloat() / max(qTokens.size, nTokens.size).toFloat()
+            avgCov * (0.80f + 0.20f * lengthRatio)
+        } else {
+            0f
+        }
+
+        return maxOf(fullSim, strippedSim, spacelessSim, containmentSim, tokenSim).coerceIn(0f, 1f)
+    }
+
+    internal fun stripPackSuffixes(foldedName: String): String {
+        val cleaned = PACK_SUFFIX_REGEX.replace(foldedName, " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        return cleaned.ifEmpty { foldedName }
     }
 
     internal fun normalizedLevenshtein(a: String, b: String): Float {

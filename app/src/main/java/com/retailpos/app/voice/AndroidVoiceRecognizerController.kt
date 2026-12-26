@@ -2,6 +2,8 @@ package com.retailpos.app.voice
 
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -38,11 +40,15 @@ sealed interface VoiceRecognizerState {
 /**
  * Lifecycle-safe wrapper around Android [SpeechRecognizer] (0 KB native binaries).
  *
- * - Gates `createOnDeviceSpeechRecognizer` on API 31+ (`Build.VERSION_CODES.S`) with fallback
- *   to `createSpeechRecognizer` on Nokia 8.1 (Android 11 / API 30).
+ * - Network-aware: uses standard `createSpeechRecognizer` without forcing `EXTRA_PREFER_OFFLINE`
+ *   when online (critical for Indian grocery terms on Android 11 / Nokia 8.1 and devices without
+ *   downloaded offline language packs), and enables offline/on-device recognition when offline.
+ * - Automatic one-shot online fallback if an on-device recognizer reports `ERROR_LANGUAGE_UNAVAILABLE`
+ *   or `ERROR_LANGUAGE_NOT_SUPPORTED` while internet is available.
+ * - Rescues non-blank partial transcripts if `ERROR_NO_MATCH` / `ERROR_SPEECH_TIMEOUT` fires after
+ *   speech was already partially recognized.
  * - Gates `EXTRA_BIASING_STRINGS` (top 100 SKU names) on API 33+ (`Build.VERSION_CODES.TIRAMISU`).
- * - Gates `checkRecognitionSupport` / `triggerModelDownload` on API 33+ / 34+.
- * - NEVER auto-restarts on `ERROR_NO_MATCH` / `ERROR_SPEECH_TIMEOUT` to avoid 3s beep loops.
+ * - NEVER auto-restarts in a tight loop on `ERROR_NO_MATCH` / `ERROR_SPEECH_TIMEOUT`.
  */
 class AndroidVoiceRecognizerController(
     context: Context,
@@ -54,6 +60,10 @@ class AndroidVoiceRecognizerController(
     private var isUsingOnDevice = false
     private var isDestroyed = false
     private var latestPartialText = ""
+    private var lastLocale = VoiceAliasRepository.DEFAULT_LOCALE
+    private var lastBiasingSkuNames: List<String> = emptyList()
+    private var lastSegmentedSession = false
+    private var retriedOnlineFallback = false
 
     private val _state = MutableStateFlow<VoiceRecognizerState>(VoiceRecognizerState.Idle)
     val state: StateFlow<VoiceRecognizerState> = _state.asStateFlow()
@@ -79,8 +89,20 @@ class AndroidVoiceRecognizerController(
                 return@runOnMain
             }
 
-            ensureRecognizer()
-            val intent = buildRecognizerIntent(locale, biasingSkuNames, segmentedSession)
+            lastLocale = locale
+            lastBiasingSkuNames = biasingSkuNames
+            lastSegmentedSession = segmentedSession
+            retriedOnlineFallback = false
+
+            val online = isNetworkConnected()
+            val preferOffline = !online
+            ensureRecognizer(preferOnDevice = preferOffline)
+            val intent = buildRecognizerIntent(
+                locale = locale,
+                biasingSkuNames = biasingSkuNames,
+                segmentedSession = segmentedSession,
+                preferOffline = preferOffline,
+            )
             latestPartialText = ""
             _state.value = VoiceRecognizerState.Listening(rmsDb = 0f, partialText = "")
             runCatching {
@@ -141,7 +163,7 @@ class AndroidVoiceRecognizerController(
                 onResult(false, false)
                 return@runOnMain
             }
-            ensureRecognizer()
+            ensureRecognizer(preferOnDevice = true)
             val rec = recognizer
             if (rec == null) {
                 onResult(false, false)
@@ -201,7 +223,7 @@ class AndroidVoiceRecognizerController(
                 onComplete(false)
                 return@runOnMain
             }
-            ensureRecognizer()
+            ensureRecognizer(preferOnDevice = true)
             val rec = recognizer ?: run {
                 onComplete(false)
                 return@runOnMain
@@ -255,12 +277,28 @@ class AndroidVoiceRecognizerController(
         onComplete(true)
     }
 
-    private fun ensureRecognizer() {
-        if (recognizer != null) return
-        val created = if (
+    private fun isNetworkConnected(): Boolean {
+        return runCatching {
+            val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return false
+            val network = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(network) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        }.getOrDefault(false)
+    }
+
+    private fun ensureRecognizer(preferOnDevice: Boolean) {
+        val wantOnDevice = preferOnDevice &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext)
-        ) {
+
+        if (recognizer != null && isUsingOnDevice == wantOnDevice) return
+
+        runCatching { recognizer?.cancel() }
+        runCatching { recognizer?.destroy() }
+        recognizer = null
+
+        val created = if (wantOnDevice) {
             isUsingOnDevice = true
             createOnDeviceRecognizerApi31()
         } else {
@@ -280,13 +318,19 @@ class AndroidVoiceRecognizerController(
         locale: String,
         biasingSkuNames: List<String>,
         segmentedSession: Boolean,
+        preferOffline: Boolean,
     ): Intent {
         return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale)
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, locale)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+            if (preferOffline) {
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 if (biasingSkuNames.isNotEmpty()) {
                     putStringArrayListExtra(
@@ -328,6 +372,38 @@ class AndroidVoiceRecognizerController(
 
         override fun onError(error: Int) {
             if (isDestroyed) return
+
+            // Rescue partial transcript if the user already spoke recognizable words before timeout/no-match
+            if ((error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) &&
+                latestPartialText.isNotBlank()
+            ) {
+                val rescued = latestPartialText.trim()
+                latestPartialText = ""
+                _state.value = VoiceRecognizerState.Result(
+                    hypotheses = listOf(rescued),
+                    scores = floatArrayOf(0.85f),
+                )
+                return
+            }
+
+            // One-shot online fallback if an on-device language pack is missing while online
+            if ((error == ERROR_LANGUAGE_UNAVAILABLE || error == ERROR_LANGUAGE_NOT_SUPPORTED) &&
+                isUsingOnDevice && !retriedOnlineFallback && isNetworkConnected()
+            ) {
+                retriedOnlineFallback = true
+                ensureRecognizer(preferOnDevice = false)
+                val retryIntent = buildRecognizerIntent(
+                    locale = lastLocale,
+                    biasingSkuNames = lastBiasingSkuNames,
+                    segmentedSession = lastSegmentedSession,
+                    preferOffline = false,
+                )
+                latestPartialText = ""
+                _state.value = VoiceRecognizerState.Listening(rmsDb = 0f, partialText = "")
+                runCatching { recognizer?.startListening(retryIntent) }
+                return
+            }
+
             // NEVER auto-restart in a tight loop on ERROR_NO_MATCH / ERROR_SPEECH_TIMEOUT.
             _state.value = VoiceRecognizerState.Error(
                 code = error,
@@ -338,14 +414,25 @@ class AndroidVoiceRecognizerController(
         override fun onResults(results: Bundle?) {
             if (isDestroyed) return
             val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+                .filter { it.isNotBlank() }
             val scores = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)
                 ?: FloatArray(matches.size) { 0f }
             if (matches.isEmpty()) {
-                _state.value = VoiceRecognizerState.Error(
-                    code = SpeechRecognizer.ERROR_NO_MATCH,
-                    userFriendlyMessage = friendlyErrorMessage(SpeechRecognizer.ERROR_NO_MATCH),
-                )
+                if (latestPartialText.isNotBlank()) {
+                    val rescued = latestPartialText.trim()
+                    latestPartialText = ""
+                    _state.value = VoiceRecognizerState.Result(
+                        hypotheses = listOf(rescued),
+                        scores = floatArrayOf(0.85f),
+                    )
+                } else {
+                    _state.value = VoiceRecognizerState.Error(
+                        code = SpeechRecognizer.ERROR_NO_MATCH,
+                        userFriendlyMessage = friendlyErrorMessage(SpeechRecognizer.ERROR_NO_MATCH),
+                    )
+                }
             } else {
+                latestPartialText = ""
                 _state.value = VoiceRecognizerState.Result(matches, scores)
             }
         }
@@ -369,7 +456,7 @@ class AndroidVoiceRecognizerController(
 
     private fun friendlyErrorMessage(code: Int): String {
         return when (code) {
-            ERROR_LANGUAGE_UNAVAILABLE -> "Offline voice pack not downloaded for this language. Please download it or switch to online."
+            ERROR_LANGUAGE_UNAVAILABLE -> "Offline voice pack not downloaded for this language. Connect to internet or download the voice pack."
             ERROR_LANGUAGE_NOT_SUPPORTED -> "Selected language is not supported on this device."
             SpeechRecognizer.ERROR_NO_MATCH -> "Didn't catch that. Tap mic to try again."
             SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech heard. Tap mic when ready."
