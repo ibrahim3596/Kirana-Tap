@@ -144,8 +144,14 @@ class SupabaseClient(
             return CloudResult.Error(callbackError)
         }
 
+        // Supabase GoTrue mints and validates its own signed JWT state with Google,
+        // then redirects to `redirect_to?code=<uuid>` without echoing a top-level `state`.
+        // Enforce exact match whenever a `state` param is present; otherwise rely on the
+        // mandatory local PKCE `code_verifier` binding for CSRF / code-injection protection.
         val returnedState = merged["state"].orEmpty()
-        if (expectedState.isNullOrBlank() || returnedState != expectedState) {
+        if (returnedState.isNotBlank() && (expectedState.isNullOrBlank() || returnedState != expectedState)) {
+            consumePendingPkce?.invoke()
+            pendingPkceVerifier = null
             return CloudResult.Error("OAuth state validation failed. Please try signing in again.")
         }
 
@@ -153,8 +159,11 @@ class SupabaseClient(
         pendingPkceVerifier = null
 
         val authCode = merged["code"].orEmpty()
-        if (authCode.isBlank() || verifier.isNullOrBlank()) {
+        if (authCode.isBlank()) {
             return CloudResult.Error("Google sign-in did not return an authorization code.")
+        }
+        if (verifier.isNullOrBlank()) {
+            return CloudResult.Error("Sign-in session expired. Please try signing in again.")
         }
 
         val body = buildJsonObject {

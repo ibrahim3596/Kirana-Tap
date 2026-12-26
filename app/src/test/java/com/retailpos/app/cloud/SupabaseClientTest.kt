@@ -196,7 +196,7 @@ class SupabaseClientTest {
     }
 
     @Test
-    fun googleOAuthCallbackWithMatchingStateExchangesPkceAndRejectsMissingOrMismatchedState() = runBlocking {
+    fun googleOAuthCallbackExchangesPkceWithoutStateAndRejectsMismatchedStateOrUnsolicitedCallback() = runBlocking {
         var persistedVerifier: String? = null
         var persistedState: String? = null
         val transport = FakeSupabaseTransport { _, url, _, _ ->
@@ -226,16 +226,6 @@ class SupabaseClientTest {
                 s
             },
         )
-        val oauthUrl = startClient.buildGoogleOAuthUrl()
-        assertNotNull(oauthUrl)
-        assertTrue(oauthUrl!!.contains("code_challenge="))
-        assertTrue(oauthUrl.contains("code_challenge_method=s256"))
-        assertTrue(oauthUrl.contains("&state="))
-        assertNotNull(persistedVerifier)
-        assertNotNull(persistedState)
-        val generatedState = persistedState!!
-
-        // Missing or mismatched state must be rejected.
         val callbackClient = SupabaseClient(
             config = configured,
             transport = transport,
@@ -252,19 +242,43 @@ class SupabaseClientTest {
                 s
             },
         )
-        val missingStateRes = callbackClient.handleOAuthCallbackUrl("retailpos://auth/callback?code=auth-123")
-        assertTrue(missingStateRes is CloudResult.Error)
 
-        // Re-arm and test matching state succeeds.
+        // 1. Real Supabase GoTrue PKCE redirect omits top-level `state`; must succeed via PKCE verifier.
+        val oauthUrl = startClient.buildGoogleOAuthUrl()
+        assertNotNull(oauthUrl)
+        assertTrue(oauthUrl!!.contains("code_challenge="))
+        assertTrue(oauthUrl.contains("code_challenge_method=s256"))
+        assertNotNull(persistedVerifier)
+        assertNotNull(persistedState)
+        val pkceOnlyRes = callbackClient.handleOAuthCallbackUrl("retailpos://auth/callback?code=auth-123")
+        assertTrue(pkceOnlyRes is CloudResult.Success)
+        val pkceSession = (pkceOnlyRes as CloudResult.Success).value
+        assertEquals("g-jwt", pkceSession.accessToken)
+        assertEquals("owner@example.com", pkceSession.email)
+        assertEquals(null, persistedVerifier)
+        assertEquals(null, persistedState)
+
+        // 2. Unsolicited callback with no pending PKCE verifier must be rejected.
+        val unsolicitedRes = callbackClient.handleOAuthCallbackUrl("retailpos://auth/callback?code=stolen-123")
+        assertTrue(unsolicitedRes is CloudResult.Error)
+
+        // 3. Mismatched `state` parameter (when present) must be rejected and clear pending PKCE.
         startClient.buildGoogleOAuthUrl()
-        val okRes = callbackClient.handleOAuthCallbackUrl("retailpos://auth/callback?code=auth-123&state=${persistedState}")
+        val badStateRes = callbackClient.handleOAuthCallbackUrl("retailpos://auth/callback?code=auth-123&state=wrong-state")
+        assertTrue(badStateRes is CloudResult.Error)
+        assertEquals(null, persistedVerifier)
+        assertEquals(null, persistedState)
+
+        // 4. Matching `state` parameter (when present) succeeds.
+        startClient.buildGoogleOAuthUrl()
+        val generatedState = persistedState!!
+        val okRes = callbackClient.handleOAuthCallbackUrl("retailpos://auth/callback?code=auth-123&state=$generatedState")
         assertTrue(okRes is CloudResult.Success)
         val session = (okRes as CloudResult.Success).value
         assertEquals("g-jwt", session.accessToken)
         assertEquals("g-ref", session.refreshToken)
         assertEquals("u-g1", session.userId)
         assertEquals("owner@example.com", session.email)
-        assertTrue(generatedState.isNotBlank())
         assertEquals(null, persistedVerifier)
         assertEquals(null, persistedState)
     }
